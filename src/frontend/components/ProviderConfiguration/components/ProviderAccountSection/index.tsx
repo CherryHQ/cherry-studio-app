@@ -99,12 +99,15 @@ export function ProviderAccountSection({
         </>
       ) : (
         <Section.Item
-          description={t(
-            account.capabilities.apiKeys
-              ? 'settings.provider.config.accountKeysHint'
-              : 'settings.provider.account.signInHint',
-          )}
-          disabled={state.busy}
+          description={
+            account.signInHint ??
+            t(
+              account.capabilities.apiKeys
+                ? 'settings.provider.config.accountKeysHint'
+                : 'settings.provider.account.signInHint',
+            )
+          }
+          disabled={state.busy || account.signInHint !== undefined}
           label={t('settings.provider.account.login', { name: providerName })}
           onPress={() => void state.login()}
           testID="provider-account-login"

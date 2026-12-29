@@ -108,8 +108,9 @@ Mobile adds only login-based providers that the desktop app already supports.
 The backend's `providers/account/ProviderAccountRuntime` owns attempts, callback validation,
 credential persistence, refresh, logout and provider deletion cleanup. `providerOauth` supplies the
 shared PKCE authorization-code client. Adapters own client configuration and account API response
-parsing. The composition root currently registers only CherryIN. The desktop app's Codex and Grok
-CLI logins are not available on mobile: their upstream clients accept only loopback callbacks.
+parsing. The composition root registers CherryIN and OpenAI (OIDC) with this runtime. The desktop
+app's Codex and Grok CLI logins are not available on mobile: their upstream clients accept only
+loopback callbacks.
 
 An in-progress attempt (state, PKCE verifier and deadline) exists only in runtime memory. A callback
 must match that attempt's registered redirect URL exactly, so one provider's callback cannot
@@ -129,7 +130,15 @@ OAuth/model protocols are not enabled merely by catalog metadata.
 Each adapter declares the desktop app's registered client ID and redirect URL. CherryIN shares
 `cherrystudio://oauth/callback` with desktop; a custom-scheme callback only reaches the app on the
 device that opened the browser. Only production builds register the `cherrystudio` scheme, so
-development and preview builds cannot complete provider sign-in.
+development and preview builds cannot complete CherryIN sign-in.
+
+OpenAI (OIDC) signs in to the identity provider saved in `settings.oidc` (issuer, client ID and
+optional scopes) and sends the access token to the configured gateway, for example LiteLLM. Its
+callback uses the running build's own scheme, so register `cherrystudio://oauth/callback` and, for
+development and preview builds, `cherrystudio-dev://oauth/callback` and
+`cherrystudio-preview://oauth/callback` as public-client redirect URIs. The identity settings are
+locked while signed in, and a grant from another issuer or client ID is never used. Signing out
+removes the local grant only; it does not end the browser session.
 
 ## Regional Discovery
 

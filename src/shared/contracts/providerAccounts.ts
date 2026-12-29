@@ -9,7 +9,15 @@ export type ProviderAccountCapabilities = {
   balance: boolean;
   flow?: 'interactive';
   enterpriseDomain?: boolean;
+  /** The signed-in session itself authenticates model requests. */
+  session?: boolean;
+  /** Shown where the user registers this app with their own identity provider. */
+  redirectUrl?: string;
 };
+
+export function accountAuthenticatesModels(capabilities?: ProviderAccountCapabilities): boolean {
+  return capabilities?.flow === 'interactive' || capabilities?.session === true;
+}
 
 /** Credential-free interaction data; vendor protocol types stay inside the backend. */
 export type ProviderSignInEvent =
@@ -32,6 +40,7 @@ export const PROVIDER_ACCOUNT_ERROR_REASONS = [
   'configuration',
   'authorization',
   'callback',
+  'discovery',
   'network',
   'request',
   'storage',

@@ -5,7 +5,7 @@ import {
   resolveProviderConnection,
   type ResolvedProviderConnection,
 } from '@/backend/ai/provider/providerConnection';
-import { getPiOAuthProviderId } from '@/shared/data/providerOAuth';
+import { supportsAccountModels } from '@/shared/data/providerOAuth';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -95,7 +95,7 @@ export function resolvePiLanguageBinding(
 
   if (
     !supportsVertex &&
-    !getPiOAuthProviderId(provider) &&
+    !supportsAccountModels(provider) &&
     provider.authMethods?.length &&
     !provider.authMethods.includes('api-key')
   ) {

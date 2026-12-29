@@ -20,10 +20,11 @@ import {
 import type { ProviderAccountAdapter } from './providerAccountAdapter';
 import {
   getAccountCapabilities,
+  type ProviderAccountConnection,
   type ProviderAccountDefinition,
 } from './providerAccountDefinition';
 import { providerAccountStorage, type StoredProviderAccount } from './providerAccountStorage';
-import { providerAccountError, type ProviderOauthApplication } from './providerOauth';
+import { providerAccountError } from './providerOauth';
 
 const SIGNED_OUT: ProviderAccountStatus = {
   signedIn: false,
@@ -36,7 +37,7 @@ type AccountProvider = Awaited<ReturnType<ProviderAccountService['get']>>;
 /** Held in memory only: if the app is killed during sign-in, the user signs in again. */
 type PendingAuthorization = {
   definitionId: string;
-  application: ProviderOauthApplication;
+  connection: ProviderAccountConnection;
   state: string;
   verifier: string;
   providerId: string;
@@ -53,6 +54,10 @@ function accountStatus(account: StoredProviderAccount | null): ProviderAccountSt
         updatedAt: account.updatedAt,
       }
     : { ...SIGNED_OUT };
+}
+
+function needsRenewal({ tokens }: StoredProviderAccount): boolean {
+  return tokens.expiresAt !== undefined && tokens.expiresAt <= Date.now() + 60_000;
 }
 
 /** Owns provider grants and browser attempts; vendor adapters never manage local session state. */
@@ -99,7 +104,7 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       if (this.adapter?.getCapabilities(provider)) return this.adapter.getStatus(providerId);
       const definition = this.definitions.get(provider.presetProviderId ?? provider.id);
       return definition
-        ? accountStatus(await this.readAccount(provider, definition.id))
+        ? accountStatus(await this.readAccount(provider, definition))
         : { ...SIGNED_OUT };
     });
   }
@@ -107,12 +112,13 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
   begin(providerId: string) {
     return this.run(async (signal) => {
       const { provider, definition } = await this.requireProvider(providerId);
-      const { application } = definition;
-      const challenge = await definition.oauth.challenge(application);
+      const connection = await this.connect(definition, provider, signal);
+      const { application } = connection;
+      const challenge = await connection.oauth.challenge(application);
       signal.throwIfAborted();
       this.pending = {
         definitionId: definition.id,
-        application,
+        connection,
         providerId,
         providerCreatedAt: provider.createdAt,
         state: challenge.state,
@@ -160,7 +166,7 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       const { pending } = this;
       if (!pending || pending.state !== state) throw new ProviderAccountError('callback');
       // Each provider owns its registered callback; another provider's route cannot complete it.
-      const expected = new URL(pending.application.redirectUrl);
+      const expected = new URL(pending.connection.application.redirectUrl);
       if (
         url.protocol !== expected.protocol ||
         url.host !== expected.host ||
@@ -190,34 +196,14 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       if (this.adapter?.getCapabilities(provider)) return this.adapter.refresh(providerId);
       const definition = this.definitions.get(provider.presetProviderId ?? provider.id);
       if (!definition) throw new ProviderAccountError('unsupported');
-      let account = await this.readAccount(provider, definition.id);
+      let account = await this.readAccount(provider, definition);
       if (!account?.authorized) return { ...SIGNED_OUT };
       if (!definition.getBalance && !definition.getProfile) return accountStatus(account);
       const refresh = async () => {
-        try {
-          const tokens = await definition.oauth.refresh(
-            account!.application,
-            account!.tokens,
-            signal,
-          );
-          account = { ...account!, tokens };
-          await providerAccountStorage.writeAccount(providerId, account);
-          signal.throwIfAborted();
-        } catch (error) {
-          const safe = providerAccountError(error, signal);
-          if (safe.reason === 'authorization')
-            await providerAccountStorage.writeAccount(providerId, {
-              ...account!,
-              authorized: false,
-            });
-          throw safe;
-        }
+        account = await this.renew(provider, definition, account!, signal);
       };
       let refreshed = false;
-      if (
-        account.tokens.expiresAt !== undefined &&
-        account.tokens.expiresAt <= Date.now() + 60_000
-      ) {
+      if (needsRenewal(account)) {
         await refresh();
         refreshed = true;
       }
@@ -256,17 +242,40 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     return result;
   }
 
+  /**
+   * The current access token of a session that authenticates model requests; undefined when this
+   * provider authenticates them another way. The shared queue makes concurrent callers renew once.
+   */
+  async getAccessToken(
+    identity: ProviderAccountIdentity,
+    signal?: AbortSignal,
+  ): Promise<string | undefined> {
+    if (!this.definitions.get(identity.presetProviderId ?? identity.id)?.session) return undefined;
+    signal?.throwIfAborted();
+    // The caller's signal must not cancel a renewal: the issuer may already have rotated the grant.
+    const token = await this.run(async (runSignal) => {
+      const { provider, definition } = await this.requireProvider(identity.id);
+      const account = await this.readAccount(provider, definition);
+      if (!account?.authorized)
+        throw new ProviderAccountError('authorization', { detail: 'not_signed_in' });
+      const current = needsRenewal(account)
+        ? await this.renew(provider, definition, account, runSignal)
+        : account;
+      return current.tokens.accessToken;
+    });
+    signal?.throwIfAborted();
+    return token;
+  }
+
   async logout(providerId: string) {
     await this.adapter?.logout(providerId);
     this.active?.abort();
     return this.run(async (signal) => {
       const account = await providerAccountStorage.readAccount(providerId);
       await this.clearAccount(providerId, account);
-      if (account)
-        await this.definitions
-          .get(account.definitionId)
-          ?.oauth.revoke(account.tokens.accessToken, signal)
-          .catch(() => undefined);
+      const definition = account && this.definitions.get(account.definitionId);
+      if (definition && 'oauth' in definition)
+        await definition.oauth.revoke(account.tokens.accessToken, signal).catch(() => undefined);
     });
   }
 
@@ -286,6 +295,36 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     return { provider, definition };
   }
 
+  private connect(
+    definition: ProviderAccountDefinition,
+    provider: AccountProvider,
+    signal: AbortSignal,
+  ): Promise<ProviderAccountConnection> | ProviderAccountConnection {
+    return 'connect' in definition ? definition.connect(provider, signal) : definition;
+  }
+
+  /** Renews and stores the grant. A rejected grant signs the account out. */
+  private async renew(
+    provider: AccountProvider,
+    definition: ProviderAccountDefinition,
+    account: StoredProviderAccount,
+    signal: AbortSignal,
+  ): Promise<StoredProviderAccount> {
+    try {
+      const { oauth } = await this.connect(definition, provider, signal);
+      const tokens = await oauth.refresh(account.application, account.tokens, signal);
+      const renewed = { ...account, tokens };
+      await providerAccountStorage.writeAccount(provider.id, renewed);
+      signal.throwIfAborted();
+      return renewed;
+    } catch (error) {
+      const safe = providerAccountError(error, signal);
+      if (safe.reason === 'authorization')
+        await providerAccountStorage.writeAccount(provider.id, { ...account, authorized: false });
+      throw safe;
+    }
+  }
+
   private async clearAccount(providerId: string, account: StoredProviderAccount | null) {
     if (this.pending?.providerId === providerId) this.pending = undefined;
     if (!account) return;
@@ -298,11 +337,13 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     }
   }
 
-  private async readAccount(provider: AccountProvider, definitionId: string) {
+  private async readAccount(provider: AccountProvider, definition: ProviderAccountDefinition) {
     const account = await providerAccountStorage.readAccount(provider.id);
     if (
       account &&
-      (account.providerCreatedAt !== provider.createdAt || account.definitionId !== definitionId)
+      (account.providerCreatedAt !== provider.createdAt ||
+        account.definitionId !== definition.id ||
+        ('isCurrent' in definition && !definition.isCurrent(account, provider)))
     ) {
       await providerAccountStorage.writeAccount(provider.id, null);
       return null;
@@ -314,15 +355,14 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     const { provider, definition } = await this.requireProvider(pending.providerId);
     if (provider.createdAt !== pending.providerCreatedAt || definition.id !== pending.definitionId)
       throw new ProviderAccountError('callback');
-    const tokens = await definition.oauth.exchange(
-      pending.application,
-      code,
-      pending.verifier,
-      signal,
-    );
+    const { application, issuer, oauth } = pending.connection;
+    // The user may have edited the identity provider while the browser was open.
+    if ('isCurrent' in definition && !definition.isCurrent({ application, issuer }, provider))
+      throw new ProviderAccountError('callback');
+    const tokens = await oauth.exchange(application, code, pending.verifier, signal);
     const keys = (await definition.getApiKeys?.(tokens.accessToken, signal)) ?? [];
     if (definition.getApiKeys && !keys.length) throw new ProviderAccountError('no-keys');
-    const previous = await this.readAccount(provider, definition.id);
+    const previous = await this.readAccount(provider, definition);
     const ownedKeys = keys.map((key) => ({
       id: randomUUID(),
       key,
@@ -331,7 +371,8 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     }));
     const account: StoredProviderAccount = {
       definitionId: definition.id,
-      application: pending.application,
+      application,
+      ...(issuer ? { issuer } : {}),
       tokens,
       providerCreatedAt: pending.providerCreatedAt,
       ownedKeys,

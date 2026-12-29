@@ -8,6 +8,12 @@ export type ProviderVertexAuth = {
   save: (config: VertexAuthConfig) => Promise<boolean>;
 };
 
+export type OidcConfig = NonNullable<Provider['settings']['oidc']>;
+export type ProviderOidc = {
+  config: OidcConfig;
+  save: (config: OidcConfig) => Promise<boolean>;
+};
+
 /** Where requests go: one editable address, a set of protocol addresses, or nothing editable. */
 export type ProviderAddress =
   | { kind: 'none' }
@@ -41,6 +47,8 @@ export type ProviderConfigurationActions = {
 
 export type ProviderConfigurationAccount = {
   signedIn?: boolean;
+  /** Why sign-in cannot start yet. */
+  signInHint?: string;
   capabilities: ProviderAccountCapabilities;
   onBusyChange: (busy: boolean) => void;
 };
@@ -50,6 +58,7 @@ export type ProviderConfigurationValue = {
   /** Ephemeral fingerprint: a probe result never survives a changed connection or credential. */
   connectionKey?: string;
   vertexAuth?: ProviderVertexAuth;
+  oidc?: ProviderOidc;
   account?: ProviderConfigurationAccount;
   actions: ProviderConfigurationActions;
   address: ProviderAddress;

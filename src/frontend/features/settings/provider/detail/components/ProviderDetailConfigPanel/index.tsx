@@ -8,6 +8,7 @@ import {
   ProviderAccountSection,
   ProviderAddressSection,
   ProviderApiKeysSection,
+  ProviderOidcSection,
   ProviderVertexAuthSection,
 } from '@/frontend/components/ProviderConfiguration/fields';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -84,7 +85,7 @@ function ConfigDrawer({
   value: ProviderConfigurationValue;
 }) {
   const { t } = useI18n();
-  const { account, actions, address, apiKeys, vertexAuth } = value;
+  const { account, actions, address, apiKeys, oidc, vertexAuth } = value;
 
   const commitSetup = useCommittedCallback((next: ProviderConfigurationValue) => {
     if (!isProviderConfigurationReady(next)) return;
@@ -159,7 +160,9 @@ function ConfigDrawer({
   const needsPrimaryAddress =
     address.kind === 'primary' &&
     value.provider?.authType !== 'iam-gcp' &&
-    (!address.baseUrl.trim() || Boolean(value.provider?.authOptional && isVirtualPreset));
+    (Boolean(oidc) ||
+      !address.baseUrl.trim() ||
+      Boolean(value.provider?.authOptional && isVirtualPreset));
   const showQuickKey = !isConfigured && apiKeys?.length === 0;
   const needsSortable = !showQuickKey && apiKeys !== null;
 
@@ -175,13 +178,13 @@ function ConfigDrawer({
             ? {
                 rowCount: apiKeys.length,
                 summary: Boolean(account),
-                form: Boolean(vertexAuth),
+                form: Boolean(vertexAuth || oidc),
                 footer: Boolean(value.apiKeyUrl),
               }
             : undefined
         }
       >
-        {accountSection}
+        {oidc ? null : accountSection}
         {vertexAuth ? (
           <ProviderVertexAuthSection
             auth={{
@@ -197,6 +200,21 @@ function ConfigDrawer({
         ) : null}
         {!isConfigured && (needsCustomAddress || needsPrimaryAddress) ? (
           <ProviderAddressSection value={drawerValue} />
+        ) : null}
+        {oidc ? (
+          <>
+            <ProviderOidcSection
+              disabled={value.isBusy}
+              oidc={{
+                config: oidc.config,
+                save: (config) =>
+                  saveSetup(() => oidc.save(config), { ...value, oidc: { ...oidc, config } }),
+              }}
+              redirectUrl={account?.capabilities.redirectUrl}
+              signedIn={account?.signedIn}
+            />
+            {accountSection}
+          </>
         ) : null}
         {value.provider?.authOptional && isVirtualPreset ? (
           <Button

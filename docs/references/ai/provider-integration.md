@@ -206,7 +206,8 @@ preset lineage cannot select this transport.
 
 CherryIN uses the normal endpoint configuration and API-key path.
 
-Mobile provider account sign-in has two bindings: CherryIN retains its account-to-API-key flow;
+Mobile provider account sign-in has three bindings: CherryIN retains its account-to-API-key flow;
+OpenAI (OIDC) uses its session token directly, as described below;
 Pi supplies GitHub Copilot, OpenAI Codex, Kimi Code, xAI/Grok, and OpenRouter through a
 runtime-owned `ProviderAccountAdapter`. Registry OAuth flags alone do not enable a login flow.
 The first four use the official device-code flows. OpenRouter uses official PKCE with the manual
@@ -240,6 +241,13 @@ catalogs supply API/compatibility metadata; Copilot filters them by the account'
 IDs. OpenRouter keeps ordinary API-key model discovery. Codex uses its dedicated Responses API over
 SSE. These account credentials currently serve conversation models; non-conversation AI SDK
 features retain their existing credential path.
+
+OpenAI (OIDC) (`openai-oidc`) is an OpenAI-compatible gateway behind the user's own OpenID Connect
+provider. `ProviderAccountRuntime.getAccessToken` supplies the bearer token for conversation requests
+and model discovery and renews it before expiry. Renewals are serialized per provider, and a caller's
+abort does not cancel one in progress because the identity provider may already have rotated the
+refresh token. Saved API keys and a configured `Authorization` header are not sent. Image generation
+is not available through this provider.
 
 Meta account login is excluded because subscription credentials are restricted to the official
 Muse Code client. Anthropic account login is not enabled. The newer OpenAI ChatGPT OAuth route still

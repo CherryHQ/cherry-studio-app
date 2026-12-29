@@ -12,6 +12,10 @@
 - Open More on a saved provider. For a single address, `tap testID:provider-base-url`. For multiple
   endpoints, choose the protocol row. In `testID:provider-address-sheet`,
   `fill testID:provider-address-sheet-input` and `tap testID:provider-address-sheet-submit`.
+- On an OpenAI (OIDC) provider, set the address with `tap testID:provider-base-url`, then the rows
+  `testID:provider-oidc-issuer` and `testID:provider-oidc-clientId`. Each opens
+  `testID:provider-oidc-sheet`. `testID:provider-oidc-scope` is optional. `tap testID:provider-account-login`
+  is enabled once all three required values are saved.
 - To check a connection in More, choose a key if offered (`tap testID:provider-connection-test-key`,
   then select from `testID:provider-connection-test-key-picker`) and `tap testID:provider-connection-test`.
 - To add a model from More, `tap testID:provider-detail-more-add-model`, `fill testID:model-add-id`,

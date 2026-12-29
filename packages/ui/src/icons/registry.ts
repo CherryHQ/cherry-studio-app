@@ -38,6 +38,9 @@ export function resolveProviderIcon(providerId: string): IconSource | undefined 
     return resolveGeneralIcon('open-code');
   }
 
+  // Mobile-only until the desktop routing table names it.
+  if (providerId === 'openai-oidc') return resolveProviderIcon('openai');
+
   const providerIcon = resolveProviderAssetIcon(providerId);
   if (providerIcon) {
     return providerIcon;

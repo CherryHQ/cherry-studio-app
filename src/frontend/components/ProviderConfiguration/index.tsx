@@ -10,6 +10,7 @@ import { ProviderAddressSection } from './components/ProviderAddressSection';
 import { ProviderApiKeysSection } from './components/ProviderApiKeysSection';
 import { ProviderConnectionTestSection } from './components/ProviderConnectionTestSection';
 import { ProviderIdentitySection } from './components/ProviderIdentitySection';
+import { ProviderOidcSection } from './components/ProviderOidcSection';
 import { ProviderVertexAuthSection } from './components/ProviderVertexAuthSection';
 import { isVertexAuthConfigured } from './utils/providerVertexAuth';
 
@@ -62,6 +63,14 @@ function ProviderSections({
   const vertexAuth = value.vertexAuth ? (
     <ProviderVertexAuthSection auth={value.vertexAuth} disabled={value.isBusy} />
   ) : null;
+  const oidc = value.oidc ? (
+    <ProviderOidcSection
+      disabled={value.isBusy}
+      oidc={value.oidc}
+      redirectUrl={value.account?.capabilities.redirectUrl}
+      signedIn={value.account?.signedIn}
+    />
+  ) : null;
   const address = <ProviderAddressSection value={value} />;
   const connectionTest =
     value.models && (value.apiKeys || value.account?.signedIn || value.vertexAuth) ? (
@@ -92,6 +101,7 @@ function ProviderSections({
           <PolicyGroup>
             {apiKeys}
             {vertexAuth}
+            {oidc}
             {address}
           </PolicyGroup>
           {connectionTest}
@@ -110,6 +120,7 @@ function ProviderSections({
       ) : null}
       {apiKeys}
       {vertexAuth}
+      {oidc}
       {connectionTest}
       {address}
       {footer}

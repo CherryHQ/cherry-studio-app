@@ -18,6 +18,7 @@ const KeySchema = z.object({
 export const StoredProviderAccountSchema = z.object({
   definitionId: z.string().min(1),
   application: ProviderOauthApplicationSchema,
+  issuer: z.string().optional(),
   tokens: ProviderOauthTokensSchema,
   providerCreatedAt: z.number(),
   ownedKeys: z.array(KeySchema),

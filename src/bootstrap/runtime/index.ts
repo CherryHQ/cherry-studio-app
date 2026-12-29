@@ -223,10 +223,15 @@ export function createAppBootstrapRuntime(
     }: typeof import('@/backend/services/providers/account/providers/cherryIn') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- load provider account definitions on demand
       require('@/backend/services/providers/account/providers/cherryIn');
+    const {
+      openAiOidcAccountDefinition,
+    }: typeof import('@/backend/services/providers/account/providers/openAiOidc') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- load provider account definitions on demand
+      require('@/backend/services/providers/account/providers/openAiOidc');
     const accounts = host.container.get<ProviderAccountRuntime>('ProviderAccountRuntime');
     accounts.configure(
       new ProviderAccountService(dbService),
-      [cherryInAccountDefinition],
+      [cherryInAccountDefinition, openAiOidcAccountDefinition],
       getRuntimeAccounts().port,
     );
     return (configuredProviderAccounts = accounts);

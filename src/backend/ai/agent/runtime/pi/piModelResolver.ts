@@ -49,6 +49,7 @@ import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+import { isOpenAiOidcProvider } from '@/shared/data/providerOAuth';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
@@ -155,6 +156,7 @@ function usesAdaptiveAnthropicWire(profile: ReasoningWireProfile): boolean {
 export function createPiModelResolver(
   accounts?: {
     resolveAuth(provider: Provider, signal?: AbortSignal): Promise<ResolvedPiOAuth | undefined>;
+    getAccessToken?(provider: Provider, signal?: AbortSignal): Promise<string | undefined>;
   },
   vertexAuth?: Pick<VertexAuthClient, 'getAccessToken'>,
 ): PiRuntimeDependencies {
@@ -244,6 +246,10 @@ export function createPiModelResolver(
         !vertex && apiKeyOverride === undefined
           ? await accounts?.resolveAuth(provider, signal)
           : undefined;
+      const sessionToken =
+        isOpenAiOidcProvider(provider) && apiKeyOverride === undefined
+          ? await accounts?.getAccessToken?.(provider, signal)
+          : undefined;
       if (oauth) requireOAuthEndpoint(provider, oauth.id, connection.baseUrl);
       const oauthModel = oauth
         ? await resolveOAuthPiModel(oauth, connection.wireModelId)
@@ -251,6 +257,7 @@ export function createPiModelResolver(
       if (
         !vertex &&
         !oauth &&
+        !sessionToken &&
         provider.authMethods?.includes('oauth') &&
         !provider.authMethods.includes('api-key')
       ) {
@@ -274,9 +281,11 @@ export function createPiModelResolver(
           }
         : oauth
           ? { value: oauth.auth.apiKey ?? '', apiKeySelection: { attribution: 'unknown' as const } }
-          : await providerService.resolveApiKey(provider.id, apiKeyOverride, {
-              affinityKey: sessionId,
-            });
+          : sessionToken
+            ? { value: sessionToken, apiKeySelection: { attribution: 'unknown' as const } }
+            : await providerService.resolveApiKey(provider.id, apiKeyOverride, {
+                affinityKey: sessionId,
+              });
       if (!vertex && !oauth && !provider.authOptional && !selectedApiKey.value.trim()) {
         throw new PiModelResolutionError(
           'invalid_api_key',
@@ -310,7 +319,7 @@ export function createPiModelResolver(
           ...new Set([...betas.split(',').filter(Boolean), 'files-api-2025-04-14']),
         ].join(',');
       }
-      if (vertex) {
+      if (vertex || sessionToken) {
         for (const name of Object.keys(headers)) {
           if (adapter.authHeaderNames.includes(name.toLowerCase())) delete headers[name];
         }

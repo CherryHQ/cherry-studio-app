@@ -10,6 +10,7 @@ import type {
   ProviderAddress,
   ProviderConfigurationValue,
 } from '@/frontend/types/providerConfiguration';
+import { accountAuthenticatesModels } from '@/shared/contracts/providerAccounts';
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { EndpointType } from '@/shared/data/types/model';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
@@ -38,6 +39,7 @@ import {
   providerDefaultEndpointNeedsRepair,
   resolveProviderConfigurationEndpointTypes,
 } from '../utils/providerConfigurationValues';
+import { canStartOidcSignIn, getOidcConfig } from '../utils/providerOidc';
 import { isVertexAuthConfigured } from '../utils/providerVertexAuth';
 
 export function useSavedProviderConfiguration(providerId: string) {
@@ -51,15 +53,15 @@ export function useSavedProviderConfiguration(providerId: string) {
     useProviderApiServiceQueries(providerId);
   const provider = providerQuery.data;
   const capabilities = provider ? accounts.getCapabilities(provider) : undefined;
+  const accountModels = accountAuthenticatesModels(capabilities);
   const accountQuery = useQueryResource({
     queryKey: queryKeys.providers.account(providerId),
     queryFn: () => accounts.getStatus(providerId),
-    enabled: capabilities?.flow === 'interactive',
+    enabled: accountModels,
     staleTime: Infinity,
     retry: false,
   });
-  const oauthSignedIn =
-    capabilities?.flow === 'interactive' && accountQuery.data?.signedIn === true;
+  const oauthSignedIn = accountModels && accountQuery.data?.signedIn === true;
   const modelsQuery = useQuery('/models', { enabled: Boolean(providerId), query: { providerId } });
   const models = useMemo(() => modelsQuery.data ?? [], [modelsQuery.data]);
   const [pendingCount, setPendingCount] = useState(0);
@@ -94,7 +96,7 @@ export function useSavedProviderConfiguration(providerId: string) {
     return run;
   }
   const reads = [providerQuery, apiKeysQuery, authConfigQuery, modelsQuery];
-  const required = capabilities?.flow === 'interactive' ? [...reads, accountQuery] : reads;
+  const required = accountModels ? [...reads, accountQuery] : reads;
   const isLoading = required.some((query) => query.isPending);
   const failed = required.filter((query) => query.isError);
   const isError = failed.length > 0;
@@ -264,6 +266,8 @@ export function useSavedProviderConfiguration(providerId: string) {
             }
           : { kind: 'none' };
 
+  const oidcConfig = provider ? getOidcConfig(provider) : undefined;
+
   // Every key edit replaces the complete list. Only a successful read can establish an empty one.
   const isReady = !!provider && !!apiKeys && !isLoading && !isError;
   const value: ProviderConfigurationValue | undefined = isReady
@@ -273,6 +277,7 @@ export function useSavedProviderConfiguration(providerId: string) {
             provider.defaultChatEndpoint,
             provider.endpointConfigs,
             provider.settings.extraHeaders,
+            provider.settings.oidc,
             effectiveAuth,
             apiKeys,
             oauthSignedIn,
@@ -281,10 +286,17 @@ export function useSavedProviderConfiguration(providerId: string) {
         vertexAuth: vertexConfig
           ? { config: vertexConfig, save: (authConfig) => save({ authConfig }) }
           : undefined,
+        oidc: oidcConfig
+          ? { config: oidcConfig, save: (oidc) => save({ providerSettings: { oidc } }) }
+          : undefined,
         account: capabilities?.signIn
           ? {
               capabilities,
               signedIn: oauthSignedIn,
+              signInHint:
+                oidcConfig && !oauthSignedIn && !canStartOidcSignIn(oidcConfig, address)
+                  ? t('settings.provider.oidc.incomplete')
+                  : undefined,
               onBusyChange: setIsAccountBusy,
             }
           : undefined,
@@ -384,7 +396,7 @@ export function useSavedProviderConfiguration(providerId: string) {
     ? undefined
     : vertexConfig && !isVertexAuthConfigured(vertexConfig)
       ? t('settings.provider.setup.issues.invalid-service-account')
-      : capabilities?.flow === 'interactive' && !oauthSignedIn && !showApiKeys
+      : accountModels && !oauthSignedIn && !showApiKeys
         ? t('settings.provider.setup.issues.missing-oauth')
         : requiresApiKey && allKeysDisabled
           ? t('settings.provider.setup.issues.disabled-api-keys')

@@ -21,11 +21,13 @@ export class ProviderAccountService {
         .limit(1),
     );
     if (!row) throw new ProviderAccountError('configuration', { detail: 'provider_not_found' });
+    const oidc = row.providerSettings?.oidc;
     return {
       id: row.providerId,
       presetProviderId: row.presetProviderId ?? undefined,
       name: row.name,
       createdAt: row.createdAt,
+      ...(oidc ? { oidc } : {}),
     };
   }
 
