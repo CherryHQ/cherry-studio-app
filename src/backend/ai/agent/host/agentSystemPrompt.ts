@@ -271,7 +271,7 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
     guide(
       'workspace:guidance',
       [workspace],
-      `Use run_workspace for local Linux. ${workspace.description} The npm and pip actions install into /data/project and may run package scripts. Node.js/npm and Python/pip are optional under Plugins. Check what is installed before requesting a toolchain. Never send user data to a service without authorization or replay an interrupted command automatically.`,
+      `Use run_workspace for local Linux. ${workspace.description} The npm and pip actions may run package scripts. Node.js/npm and Python/pip are optional under Plugins. Check what is installed before requesting a toolchain. Never send user data to a service without authorization or replay an interrupted command automatically.`,
       'For local Linux, downloads, Node.js/npm or Python/pip, load `run_workspace` via `tool_search` if needed.',
     );
   }

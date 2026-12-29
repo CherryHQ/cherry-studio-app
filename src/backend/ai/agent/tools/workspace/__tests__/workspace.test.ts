@@ -46,6 +46,42 @@ test('the captured folder owns the mount and the model only supplies the command
   expect(execute).toHaveBeenCalledWith('a', { kind: 'run', argv: call.input.args }, call.signal);
 });
 
+test('manual approval identifies the bound project and only the run receives turn attachments', async () => {
+  const { call, folder, execute } = setup();
+  const attachment = {
+    fileEntryId: id,
+    revision: 8,
+    name: 'data.csv',
+    size: 4,
+    mediaType: 'text/csv',
+  };
+  const tool = createWorkspaceTool(
+    { available: async () => true, execute, sharedLinux: () => true, projectFiles: () => true },
+    { folderId: 'a', library: { folder } },
+    'agent',
+    'Invoices',
+    new Map([[id, attachment]]),
+  );
+  expect(tool.description).toContain('/attachments');
+  expect(tool.description).toContain('Trash');
+  expect(tool.approvalInput?.(call.input)).toMatchObject({
+    projectName: 'Invoices',
+    attachments: ['data.csv'],
+  });
+  await tool.execute(call);
+  expect(execute).toHaveBeenCalledWith('a', { kind: 'run', argv: call.input.args }, call.signal, [
+    attachment,
+  ]);
+  const input = { action: 'npm', args: ['is-number'] };
+  expect(tool.approvalInput?.(input)).toEqual({ ...input, projectName: 'Invoices' });
+  await tool.execute({ ...call, input });
+  expect(execute).toHaveBeenLastCalledWith(
+    'a',
+    { kind: 'install', manager: 'npm', packages: input.args },
+    call.signal,
+  );
+});
+
 test('an unlinked chat uses the shared disk and never claims access to a Cherry folder', async () => {
   const { tool, call, execute, folder } = setup(null);
   expect(tool.description).toContain('No Cherry folder is mounted');

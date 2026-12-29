@@ -11,7 +11,7 @@ import {
   type PendingToolApproval,
   type ToolApprovalRespondInput,
 } from '../../ToolApprovalContent';
-import { summarizeToolApproval } from '../dockPresentation';
+import { summarizeToolApproval, workspaceApprovalName } from '../dockPresentation';
 import { DockHeader, DockPreviewStrip } from '../InteractionDockContent';
 
 type ApprovalChoice = 'once' | 'session' | 'deny';
@@ -89,6 +89,11 @@ export function LocalApprovalDock({
   const availability = operation ? runtime.availability() : undefined;
   const shared = availability?.status === 'supported' && availability.sharedLinux;
   const action = operation && 'action' in operation ? operation.action : undefined;
+  const projectName = workspaceApprovalName(currentApproval);
+  const attachments =
+    operation && 'attachments' in operation && Array.isArray(operation.attachments)
+      ? operation.attachments.filter((name) => typeof name === 'string').join(', ')
+      : undefined;
   const workspaceAction =
     currentApproval.canRemember && (action === 'run' || action === 'npm' || action === 'pip')
       ? action
@@ -195,7 +200,7 @@ export function LocalApprovalDock({
               : undefined
           }
           onCollapse={onCollapse}
-          subtitle={subtitle}
+          subtitle={[projectName, attachments, subtitle].filter(Boolean).join(' · ') || undefined}
           title={title}
         />
       }

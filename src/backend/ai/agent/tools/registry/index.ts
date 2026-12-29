@@ -127,7 +127,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'workspaceRuntime',
     capabilities: ['run_workspace'],
     delegated: false,
-    async create({ fileAccess, services, workspaceName, agentId }) {
+    async create({ fileAccess, services, workspaceName, agentId, resources }) {
       if (!services.projects) return [];
       if (fileAccess.folderId ? !workspaceName : !services.projects.sharedLinux?.()) return [];
       try {
@@ -136,7 +136,15 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         logger.warn('Could not read the local workspace environment');
         return [];
       }
-      return [createWorkspaceTool(services.projects, fileAccess, agentId)];
+      return [
+        createWorkspaceTool(
+          services.projects,
+          fileAccess,
+          agentId,
+          workspaceName,
+          resources.inputFiles,
+        ),
+      ];
     },
   },
   {

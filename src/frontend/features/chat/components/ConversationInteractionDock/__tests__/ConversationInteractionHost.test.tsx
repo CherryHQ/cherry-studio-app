@@ -376,12 +376,22 @@ it.each([
     test.read.mockResolvedValue({
       kind: 'json',
       complete: true,
-      value: { action, ...(mounted ? { projectMounted: true } : {}), args: ['process'] },
+      value: {
+        action,
+        ...(mounted
+          ? { projectMounted: true, projectName: 'Game Assets', attachments: ['icon.png'] }
+          : {}),
+        args: ['process', 'main file'],
+      },
     });
     await renderHost(test);
     expect(findByTestID('tool-approval-session')).toBeDefined();
     expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
     const content = JSON.stringify(renderer.toJSON());
+    if (mounted) {
+      expect(content).toContain('Game Assets');
+      expect(content).toContain('icon.png');
+    }
     if (hint) expect(content).toContain('chat.tool.approval.' + hint);
     if (!mounted) expect(content).not.toContain('chat.tool.approval.writeProjectHint');
     expect(content).toContain('chat.tool.approval.linuxHint');

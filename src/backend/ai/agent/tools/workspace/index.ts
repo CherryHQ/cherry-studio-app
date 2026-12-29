@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ProjectRunner } from '@/backend/services/runtimePlugins';
 import { RuntimePluginError } from '@/shared/contracts/runtimePlugins';
 
+import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
@@ -27,21 +28,39 @@ export function createWorkspaceTool(
     library: Pick<WorkspaceFileAccess['library'], 'folder'>;
   },
   agentId?: string,
+  workspaceName?: string,
+  inputFiles?: ReadonlyMap<string, ManagedFileFact>,
 ): RuntimeTool {
   const { folderId } = access;
   const shared = projects.sharedLinux?.() === true;
   const mounted = shared && !!folderId;
+  const projectFiles = shared && projects.projectFiles?.() === true;
+  const attachments = projectFiles && inputFiles ? [...inputFiles.values()] : [];
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
     providerName: 'run_workspace',
     deferred: true,
     // An approval from a read-only or explicitly imported mount cannot authorize this contract.
-    executionSettingsKey: JSON.stringify([folderId, shared, 'direct-project']),
+    executionSettingsKey: JSON.stringify([
+      folderId,
+      shared,
+      projectFiles ? 'linked-project' : 'direct-project',
+    ]),
     displayName: 'Run in workspace',
     description: shared
-      ? 'Commands run as root inside Linux with phone network access. Downloads in /data/project, system changes and installed packages persist across chats and folders. ' +
+      ? 'Commands run as root inside Linux with phone network access. Downloads in /data/project and system changes persist across chats and folders. ' +
+        (attachments.length
+          ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
+          : '') +
+        (mounted && projectFiles
+          ? 'npm and pip actions install for this project without reading project files. For package.json, lockfiles or an existing node_modules folder, run npm install or npm ci in /workspace. '
+          : 'npm and pip actions install in /data/project. ') +
         (mounted
-          ? 'Commands start in /workspace, the linked Cherry folder. Read and write nested files directly, including binary data. Exit 0 saves new directories and changed files together. Existing Cherry files cannot be deleted or moved. Use published.files[].fileEntryId for file tools or mini_app_pack.'
+          ? 'Commands start in /workspace, the linked Cherry folder. Read and write nested files directly, including binary data. Exit 0 saves changes together. ' +
+            (projectFiles
+              ? 'Moves keep file history. Deletions go to Trash. '
+              : 'Existing Cherry files cannot be deleted or moved. ') +
+            'Use published.files[].fileEntryId for file tools or mini_app_pack.'
           : 'Commands start in /data/project. No Cherry folder is mounted. Ask to link one only for tasks that need project files.')
       : 'Run offline in the persistent /data/project of this older Linux environment. This version cannot mount Cherry files. Only npm and pip actions go online.',
     inputSchema: toRuntimeInputSchema(schema),
@@ -53,9 +72,16 @@ export function createWorkspaceTool(
     },
     approvalInput(input) {
       const parsed = schema.safeParse(input);
-      return mounted && parsed.success && parsed.data.action === 'run'
-        ? { ...parsed.data, projectMounted: true }
-        : input;
+      if (!parsed.success) return input;
+      const run = parsed.data.action === 'run';
+      return {
+        ...parsed.data,
+        ...(mounted && run ? { projectMounted: true } : {}),
+        ...(mounted && workspaceName && (run || projectFiles)
+          ? { projectName: workspaceName }
+          : {}),
+        ...(run && attachments.length ? { attachments: attachments.map(({ name }) => name) } : {}),
+      };
     },
     async execute({ input, signal }): Promise<RuntimeToolResult> {
       const parsed = schema.safeParse(input);
@@ -74,6 +100,7 @@ export function createWorkspaceTool(
             ? { kind: 'run', argv: args }
             : { kind: 'install', manager: action, packages: args },
           signal,
+          ...(action === 'run' && attachments.length ? ([attachments] as const) : []),
         );
       } catch (cause) {
         signal.throwIfAborted();
