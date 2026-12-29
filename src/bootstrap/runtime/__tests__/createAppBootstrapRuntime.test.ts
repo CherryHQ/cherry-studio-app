@@ -395,6 +395,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'systemEntry', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'miniApps', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
+        { id: 'agentMemory', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'painting', backup: 'tracked', dispose: 'none' },
         { id: 'voice', backup: 'none', dispose: 'beforeHost' },
         { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },

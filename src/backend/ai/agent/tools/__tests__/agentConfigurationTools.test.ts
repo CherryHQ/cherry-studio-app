@@ -16,6 +16,7 @@ const agent: Agent = {
   id: agentId,
   name: 'Writer',
   instructions: 'x'.repeat(64_000),
+  memoryEnabled: true,
   mode: 'standard',
   model: null,
   modelName: null,

@@ -77,6 +77,7 @@ import type { SkillListItem } from '@/shared/data/types/skill';
 import { getChatModelPurpose, isAgentModelCompatible } from '@/shared/utils/modelPurpose';
 
 import { AgentInstructionsSection } from './components/AgentInstructionsSection';
+import { AgentMemorySection } from './components/AgentMemorySection';
 import { AgentSkillsSection } from './components/AgentSkillsSection';
 import { AgentToolsSection } from './components/AgentToolsSection';
 import { useAgentAutoSave } from './hooks/useAgentAutoSave';
@@ -289,6 +290,7 @@ function AgentEditForm({
     hasFailedSave,
     hasUnsavedDefaultSshProfile,
     hasUnsavedDefaultWorkspaceFolder,
+    hasUnsavedMemoryEnabled,
     retry,
     saveField,
     saveSkillBindings,
@@ -330,6 +332,16 @@ function AgentEditForm({
     if (!serverDefaultFolderId && form.defaultWorkspaceFolderId) {
       setForm((current) => ({ ...current, defaultWorkspaceFolderId: null }));
     }
+  }
+  const serverMemoryEnabled = agent?.memoryEnabled ?? true;
+  const [syncedMemoryEnabled, setSyncedMemoryEnabled] = useState(serverMemoryEnabled);
+  if (isEditing && !hasUnsavedMemoryEnabled && serverMemoryEnabled !== syncedMemoryEnabled) {
+    setSyncedMemoryEnabled(serverMemoryEnabled);
+    setForm((current) =>
+      current.memoryEnabled === serverMemoryEnabled
+        ? current
+        : { ...current, memoryEnabled: serverMemoryEnabled },
+    );
   }
   const defaultFolderId = form.defaultWorkspaceFolderId;
   const defaultFolder = useQuery('/files/folders/:id', {
@@ -846,6 +858,14 @@ function AgentEditForm({
               </AddProviderButton>
             ) : null}
           </ContentStack>
+          {form.mode !== 'pure' ? (
+            <AgentMemorySection
+              agentId={agentId}
+              memoryEnabled={form.memoryEnabled}
+              onToggleEnabled={(value) => updateForm('memoryEnabled', value)}
+              presentation={presentation.presentation ?? 'page'}
+            />
+          ) : null}
           {form.mode === 'standard' ? (
             <AgentToolsSection
               bindings={toolBindings}

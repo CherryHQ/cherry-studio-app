@@ -28,7 +28,8 @@ test('accepts the portable mobile snapshot contract without platform-specific ab
 test('admits both legacy portable backups and the explicit inline-quote format', () => {
   expect(
     validateManifest({ ...manifest(), formatVersion: BACKUP_FORMAT_VERSION }).formatVersion,
-  ).toBe(4);
+  ).toBe(5);
+  expect(validateManifest({ ...manifest(), formatVersion: 4 }).formatVersion).toBe(4);
   expect(validateManifest({ ...manifest(), formatVersion: 3 }).formatVersion).toBe(3);
   expect(validateManifest(manifest()).formatVersion).toBe(1);
 });
@@ -72,7 +73,7 @@ test('rejects another product or a future format instead of attempting replaceme
   expect(() => validateManifest({ ...manifest(), product: 'cherry-desktop' })).toThrow(
     'incompatible',
   );
-  expect(() => validateManifest({ ...manifest(), formatVersion: 5 })).toThrow('incompatible');
+  expect(() => validateManifest({ ...manifest(), formatVersion: 6 })).toThrow('incompatible');
 });
 
 test('rejects experimental paired backups and never accepts a Pi cache as user backup data', () => {
@@ -129,4 +130,21 @@ test('admits private resources only at scoped paths in version 4', () => {
     'miniapps/staging/' + key,
   ])
     expect(() => assertBackupPath(path)).toThrow();
+});
+
+test('admits per-Agent memory files only at scoped paths in version 5', () => {
+  const base = manifest();
+  const agentId = base.id;
+  const path = `agent-memory/${agentId}/MEMORY.md`;
+  const entries = [...base.entries, { path, size: 12, sha256 }];
+  expect(validateManifest({ ...base, formatVersion: 5, entries }).entries).toEqual(entries);
+  expect(() => validateManifest({ ...base, formatVersion: 4, entries })).toThrow('invalid');
+  for (const invalidPath of [
+    'agent-memory/not-a-uuid/MEMORY.md',
+    `agent-memory/${agentId}/../secret.md`,
+    `agent-memory/${agentId}/MEMORY.md.previous`,
+    `agent-memory/${agentId}/.memories/shard-001.md`,
+    `agent-memory/${agentId}/.memories/invalid.txt`,
+  ])
+    expect(() => assertBackupPath(invalidPath)).toThrow();
 });

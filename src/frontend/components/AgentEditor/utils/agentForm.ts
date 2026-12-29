@@ -23,6 +23,7 @@ export type AgentFormState = {
   defaultSshProfileId: string | null;
   defaultWorkspaceFolderId: string | null;
   instructions: string;
+  memoryEnabled: boolean;
   mode: AgentMode;
   model: UniqueModelId | null;
   name: string;
@@ -49,6 +50,7 @@ export function createAgentFormState(
     defaultSshProfileId: agent?.defaultSshProfileId ?? null,
     defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
     instructions: agent?.instructions ?? template?.prompt ?? initialDraft?.instructions ?? '',
+    memoryEnabled: agent?.memoryEnabled ?? true,
     mode: agent?.mode ?? DEFAULT_AGENT_MODE,
     model: agent?.model ?? initialDraft?.model ?? null,
     name: agent?.name ?? template?.name ?? initialDraft?.name ?? '',
@@ -79,6 +81,7 @@ export function buildAgentDto(
         ? { defaultWorkspaceFolderId: form.defaultWorkspaceFolderId }
         : {}),
       instructions: form.instructions,
+      ...(form.memoryEnabled ? {} : { memoryEnabled: false }),
       mode: form.mode,
       ...(options.inheritDefaultModel ? {} : { model: form.model }),
       name,

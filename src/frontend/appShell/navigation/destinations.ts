@@ -33,6 +33,9 @@ export const destinations = {
   agentEditor(params: { agentId: string }) {
     return { pathname: '/agents/[agentId]/edit', params } as const;
   },
+  agentMemory(params: { agentId: string }) {
+    return { pathname: '/agents/[agentId]/memory', params } as const;
+  },
   createAgent({
     startChat,
     ...params

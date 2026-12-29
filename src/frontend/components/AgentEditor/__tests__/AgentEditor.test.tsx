@@ -29,6 +29,8 @@ let mockSshProfiles: {
   isLoading: boolean;
 };
 
+let mockMemoryEnabled = true;
+let mockMemoryEntryCount = 3;
 const mockCloudState: CloudState = {
   phase: 'signed_out',
   guestCatalog: 'ready',
@@ -106,7 +108,42 @@ jest.mock('@cherrystudio/ui/components', () => {
     TactilePressable: Pressable,
     Section: Object.assign(childrenOnly, {
       Header: childrenOnly,
-      Item: () => null,
+      Item: ({
+        label,
+        onPress,
+        testID,
+        trailing,
+      }: {
+        label?: ReactNode;
+        onPress?: () => void;
+        testID?: string;
+        trailing?: ReactNode;
+      }) => (
+        <Pressable onPress={onPress} testID={testID}>
+          <Text>{label}</Text>
+          {trailing}
+        </Pressable>
+      ),
+      SwitchItem: ({
+        label,
+        onValueChange,
+        testID,
+        value,
+      }: {
+        label: string;
+        onValueChange: (next: boolean) => void;
+        testID?: string;
+        value: boolean;
+      }) => (
+        <Pressable
+          accessibilityState={{ checked: value }}
+          onPress={() => onValueChange(!value)}
+          testID={testID}
+        >
+          <Text>{label}</Text>
+        </Pressable>
+      ),
+      Value: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
       SelectItem: ({
         label,
         onPress,
@@ -290,10 +327,17 @@ jest.mock('@/frontend/hooks/agent', () => ({
           id,
           name: 'Existing Agent',
           model: mockImageAgent ? 'local::image' : null,
+          memoryEnabled: mockMemoryEnabled,
           defaultSshProfileId: mockDefaultSshProfileId,
           defaultWorkspaceFolderId: mockDefaultFolderId,
         }
       : undefined,
+  }),
+  useAgentMemorySummary: () => ({
+    summary: { agentId: 'agent-1', enabled: mockMemoryEnabled, entryCount: mockMemoryEntryCount },
+    isLoading: false,
+    error: null,
+    refetch: jest.fn(),
   }),
   useAgentMutations: () => ({
     setAgentAvatar: mockSetAgentAvatar,
@@ -315,11 +359,16 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
 }));
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
+jest.mock('@/frontend/components/AgentMemoryManager', () => ({
+  AgentMemoryManager: () => null,
+}));
 let renderer: ReactTestRenderer;
 beforeEach(() => {
   mockSetAgentAvatar.mockReset().mockResolvedValue(undefined);
   mockUpdateAgent.mockReset().mockResolvedValue(undefined);
   mockDefaultSshProfileId = null;
+  mockMemoryEnabled = true;
+  mockMemoryEntryCount = 3;
   mockSshProfiles = { data: [], isLoading: false };
 });
 afterEach(() => act(() => renderer?.unmount()));
@@ -680,5 +729,55 @@ describe('default workspace folder', () => {
     act(() => pressable('agent-editor-avatar-button').props.onPress());
     await act(async () => pressable('pick-emoji-rocket').props.onPress());
     expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', { emoji: '🚀' });
+  });
+
+  test('renders memory toggle and entry count and saves toggle changes', async () => {
+    mockMemoryEnabled = true;
+    mockMemoryEntryCount = 4;
+    renderEditor();
+    const toggle = pressable('agent-memory-toggle');
+    expect(toggle.props.accessibilityState).toEqual({ checked: true });
+    const manage = pressable('agent-memory-manage');
+    expect(manage.findAllByType(Text).map((node) => node.props.children)).toContain(
+      'agent.memory.entryCount',
+    );
+    await act(async () => toggle.props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', { memoryEnabled: false });
+  });
+
+  test('syncs memory toggle when agent.memoryEnabled changes externally without writing back', () => {
+    mockMemoryEnabled = true;
+    renderEditor();
+    expect(pressable('agent-memory-toggle').props.accessibilityState).toEqual({ checked: true });
+
+    mockMemoryEnabled = false;
+    renderEditor();
+    expect(pressable('agent-memory-toggle').props.accessibilityState).toEqual({ checked: false });
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+
+    mockMemoryEnabled = true;
+    renderEditor();
+    expect(pressable('agent-memory-toggle').props.accessibilityState).toEqual({ checked: true });
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+  });
+
+  test('keeps a local memory toggle choice through stale server props while its save is in flight or failed', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    mockMemoryEnabled = true;
+    renderEditor();
+
+    act(() => pressable('agent-memory-toggle').props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', { memoryEnabled: false });
+    expect(pressable('agent-memory-toggle').props.accessibilityState).toEqual({ checked: false });
+
+    mockMemoryEnabled = false;
+    renderEditor();
+    mockMemoryEnabled = true;
+    renderEditor();
+    expect(pressable('agent-memory-toggle').props.accessibilityState).toEqual({ checked: false });
+
+    await act(async () => save.reject(new Error('Save failed')));
+    expect(pressable('agent-memory-toggle').props.accessibilityState).toEqual({ checked: false });
   });
 });

@@ -140,6 +140,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `voice` | Dictate, transcribe audio and read text aloud | Voice sessions own their recording and cancellation |
 | `agent` | `MobileAgentHost` / `DurableAgentHost`: local conversation admission, branches, approvals and execution projection | Host-owned execution; Cherry owns durable transcripts. Route observation release does not cancel turns |
 | `agentAutoConfigure` | `createAgentAutoConfigureModule`: silent streaming Agent configuration from name/purpose using global default model | Per-call cancellation with timeout/unavailable fallback; no conversation lifetime |
+| `agentMemory` | `createAgentMemoryModule` / `agentMemoryStore`: per-Agent isolated private long-term memory CRUD, summary, and change notifications | Serialized per-Agent writes under `Data/Agents/<agentId>/`; bootstrap disposes pending writes before host stop |
 | `remoteAgent` | `RemoteAgentRuntime`: remote reads, observations and command recovery | Host-owned scopes; callers dispose retained sources. Desktop remains the execution and history authority |
 | `desktopConnections` | `DesktopConnectionRuntime`: pairing, credentials and configuration import | Host-owned requests and credential operations; connection leases belong to `DesktopConnectionManager` |
 | `skills` | `createSkillsModule`: discovery, validation and installation | Caller-cancelled preparation; bootstrap's private `disposeSkills` rejects and drains admitted publication writes |

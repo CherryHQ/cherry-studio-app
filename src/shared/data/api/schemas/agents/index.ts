@@ -21,6 +21,7 @@ const AGENT_MUTABLE_FIELDS = {
   defaultSshProfileId: true,
   defaultWorkspaceFolderId: true,
   instructions: true,
+  memoryEnabled: true,
   mode: true,
   model: true,
   name: true,

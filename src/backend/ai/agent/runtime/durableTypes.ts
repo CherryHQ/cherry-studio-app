@@ -231,6 +231,14 @@ export type RuntimeExecutionPorts = {
     operation?: 'pi.compaction_decision',
   ): Promise<TraceSpan | undefined>;
   assertExecutionAllowed(owner: RuntimeUsageOwner, signal: AbortSignal): Promise<void>;
+  /**
+   * Resolves fresh Host-owned dynamic prompt sections before every model request
+   * (such as per-Agent private long-term memory). Never invoked in `raw` (`pure`) mode.
+   */
+  resolveDynamicPromptSections?(
+    lane: RuntimeLane,
+    signal: AbortSignal,
+  ): Promise<readonly RuntimePromptSection[]>;
   resolveTool(
     identity: RuntimeExecutionIdentity,
     ref: RuntimeToolRef,

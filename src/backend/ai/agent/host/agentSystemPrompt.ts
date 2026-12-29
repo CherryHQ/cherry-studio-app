@@ -11,6 +11,7 @@ import { LIST_WORKSPACE_TOOL_NAME, SEARCH_FILE_CONTENT_TOOL_NAME } from '../tool
 import { READ_FILE_TOOL_NAME } from '../tools/file/read';
 import { WRITE_FILE_TOOL_NAME } from '../tools/file/write';
 import { WRITE_FILE_MAX_PART_BYTES } from '../tools/file/writeParts';
+import { AGENT_MEMORY_WRITE_TOOL_NAME } from '../tools/memory';
 import { MINI_APP_PACK_TOOL_NAME } from '../tools/miniApp/pack';
 import { RUN_JS_TOOL_NAME } from '../tools/runJs';
 import { LOAD_SKILL_TOOL_NAME, LIST_LOCAL_SKILLS_TOOL_NAME } from '../tools/skill';
@@ -51,6 +52,7 @@ You are chatting inside Cherry Studio Mobile in minimal mode. You can answer que
 export type BuildAgentSystemPromptInput = {
   kind?: 'language' | 'image';
   agentInstructions: string;
+  agentMemoryPrompt?: string;
   mode?: AgentMode;
   delegated?: boolean;
   readOnly?: boolean;
@@ -83,6 +85,7 @@ export function prepareAgentPrompt(input: BuildAgentSystemPromptInput) {
 export function buildAgentSystemPrompt(
   {
     agentInstructions,
+    agentMemoryPrompt,
     mode = DEFAULT_AGENT_MODE,
     kind = 'language',
     delegated = false,
@@ -153,6 +156,11 @@ The following user-configured instructions define this Agent. Follow them fully 
 <agent_instructions>
 ${configuredInstructions}
 </agent_instructions>`);
+  }
+
+  const trimmedMemoryPrompt = agentMemoryPrompt?.trim();
+  if (trimmedMemoryPrompt) {
+    sections.push(trimmedMemoryPrompt);
   }
 
   return sections.join('\n\n');
@@ -459,6 +467,19 @@ The user selected the built-in create-skill workflow. Create a reusable Skill fr
     sections.push(`## Installed Skill Library
 
 For the app's installed Skills (including globally disabled/unbound), discover \`list_installed_skills\` via \`tool_search\` (\`mode: count\` for totals; paginate all pages only for a full list). \`list_local_skills\` covers this Agent's enabled, bound packages. Library metadata grants no instruction or execution access.`);
+  }
+
+  if (
+    tools.some(
+      (tool) =>
+        tool.ref.source === 'builtin' &&
+        tool.ref.capabilityId === AGENT_MEMORY_WRITE_TOOL_NAME &&
+        tool.approval !== 'deny',
+    )
+  ) {
+    sections.push(`## Agent Memory Tools
+
+Private long-term memory belongs strictly to this Agent and is shared across its sessions, separate from the current session's compaction summary. Use \`agent_memory_write\` only for durable user preferences, conventions, decisions, or recurring background; every write and delete asks the user for explicit approval. Never propose storing passwords, API keys, tokens, bank cards, national IDs, or medical information unless the user explicitly asks you to.`);
   }
 
   return sections;

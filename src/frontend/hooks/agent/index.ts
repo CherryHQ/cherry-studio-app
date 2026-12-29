@@ -6,6 +6,11 @@ export {
 } from './activeReplyGuard';
 export { useAgentApiById, useAgentMutations, useAgentsApi } from './useAgents';
 export {
+  useAgentMemoryEntries,
+  useAgentMemoryMutations,
+  useAgentMemorySummary,
+} from './useAgentMemory';
+export {
   type AgentAutoCreatePhase,
   type AgentAutoCreateProgressView,
   type AgentAutoCreateResult,

@@ -1,6 +1,7 @@
 import type { AccountModule } from './account';
 import type { AgentProtocol } from './agent';
 import type { AgentAutoConfigureModule } from './agentAutoConfigure';
+import type { AgentMemoryModule } from './agentMemory';
 import type { AgentTemplatesModule } from './agentTemplates';
 import type { AppUpdateModule } from './appUpdate';
 import type { BackgroundExecutionModule } from './backgroundExecution';
@@ -47,6 +48,7 @@ export interface Backend {
   readonly systemEntry: SystemEntryModule;
   readonly agent: AgentProtocol;
   readonly agentAutoConfigure: AgentAutoConfigureModule;
+  readonly agentMemory: AgentMemoryModule;
   readonly agentTemplates: AgentTemplatesModule;
   readonly remoteAgent: RemoteAgentModule;
   readonly desktopConnections: DesktopConnectionsModule;

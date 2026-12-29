@@ -63,6 +63,7 @@ import type { DeviceToolDependencies } from '../device';
 import type { FileLibraryTrashAccess } from '../file/manage';
 import { createReadFileContentReader } from '../file/read';
 import type { McpManagementAccess } from '../mcpManagement';
+import type { AgentMemoryToolAccess } from '../memory';
 import {
   type ConfiguredPaintingModel,
   type PaintingToolDependencies,
@@ -115,7 +116,10 @@ export type SystemCapabilitySource = {
   getTools(input: {
     workspaceFolderId?: string | null;
     sessionId?: string;
+    sessionTitle?: string | null;
+    resolveSessionTitle?: () => Promise<string | null>;
     agentId?: string;
+    memoryEnabled?: boolean;
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
     /** Read-only turns omit approval-gated built-ins such as `library_authorize_file`. */
@@ -150,6 +154,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
   preference: PaintingToolDependencies['preference'];
   supportsToolCalling(model: RuntimeModel): Promise<boolean>;
   agentConfiguration?: AgentConfigurationAccess;
+  agentMemory?: AgentMemoryToolAccess;
   desktopDispatch?: DesktopDispatchAccess;
 };
 
@@ -172,6 +177,7 @@ export type SystemCapabilityServices = {
     Partial<Pick<WebSearchService, 'resolveServiceIdentity'>>;
   trash: FileLibraryTrashAccess;
   agentConfiguration?: AgentConfigurationAccess;
+  agentMemory?: AgentMemoryToolAccess;
 };
 
 export function createSystemCapabilitySource(
@@ -206,7 +212,10 @@ export function createSystemCapabilitySource(
     async getTools({
       workspaceFolderId,
       sessionId,
+      sessionTitle,
+      resolveSessionTitle,
       agentId,
+      memoryEnabled,
       delegated,
       readOnlyTools,
       approvedOperationReads,
@@ -263,6 +272,9 @@ export function createSystemCapabilitySource(
           readContent ?? createReadFileContentReader(managedFileResolver, documentParserMode),
         deviceDeps: { devicePermissions: deps.devicePermissions },
         sessionId,
+        sessionTitle,
+        resolveSessionTitle,
+        memoryEnabled,
         delegated: Boolean(delegated),
         dispatchedDesktopSessions: dispatchedDesktopSessions ?? [],
       });
@@ -483,6 +495,7 @@ function resolveDependencies(
     skillLibrary: overrides.skillLibrary ?? agentGlobalSkillService,
     trash: overrides.trash ?? services.trash,
     agentConfiguration: overrides.agentConfiguration ?? services.agentConfiguration,
+    agentMemory: overrides.agentMemory ?? services.agentMemory,
     desktopDispatch: overrides.desktopDispatch ?? services.desktopDispatch,
     devicePermissions: overrides.devicePermissions ?? devicePermissions,
     jsSandbox: overrides.jsSandbox !== undefined ? overrides.jsSandbox : createJsSandbox(),

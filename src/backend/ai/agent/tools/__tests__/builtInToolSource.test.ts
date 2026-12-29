@@ -1703,10 +1703,22 @@ describe('createSystemCapabilitySource', () => {
           webSearchProviders: { fetchUrls: true, searchKeywords: true },
           workspaceFolderId: 'folder-1',
         }),
+        agentMemory: {
+          listEntries: async () => [],
+          getEntry: async () => null,
+          createEntry: async () => {
+            throw new Error('not used');
+          },
+          updateEntry: async () => {
+            throw new Error('not used');
+          },
+          deleteEntry: async () => ({ deleted: false }),
+        },
         platform: 'ios',
       },
     );
     const tools = await source.getTools({
+      agentId: '00000000-0000-4000-8000-000000000001',
       sessionId: 'session-1',
       acceptsImages: true,
       askUser: noAskUser,

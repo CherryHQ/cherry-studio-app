@@ -26,6 +26,7 @@ describe('createAgentFormState', () => {
       defaultSshProfileId: null,
       defaultWorkspaceFolderId: null,
       instructions: 'sys',
+      memoryEnabled: true,
       mode: 'minimal',
       model: 'openai::gpt-5',
       name: 'Researcher',
@@ -37,6 +38,7 @@ describe('createAgentFormState', () => {
     expect(createAgentFormState()).toMatchObject({
       avatar: null,
       avatarUri: null,
+      memoryEnabled: true,
       mode: 'standard',
       toolApprovalMode: 'auto',
     });
@@ -168,6 +170,18 @@ describe('buildAgentDto', () => {
         name: 'Pure Chat',
         toolApprovalMode: 'default',
       },
+    });
+  });
+
+  it('includes memoryEnabled when toggled off', () => {
+    const result = buildAgentDto({
+      ...baseForm,
+      memoryEnabled: false,
+      name: 'Quiet Agent',
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      value: { memoryEnabled: false, name: 'Quiet Agent' },
     });
   });
 

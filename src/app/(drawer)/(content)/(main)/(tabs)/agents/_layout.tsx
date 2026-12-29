@@ -36,6 +36,10 @@ export default function AgentsStackLayout() {
           getId={({ params }) => getSingleRouteParam(params?.agentId)}
           name="[agentId]/edit"
         />
+        <Stack.Screen
+          getId={({ params }) => getSingleRouteParam(params?.agentId)}
+          name="[agentId]/memory"
+        />
         <Stack.Screen name="new" />
       </Stack>
     </NavRouteHeaderScope>

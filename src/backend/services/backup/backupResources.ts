@@ -13,6 +13,7 @@ import {
   DURABLE_STORAGE_RESOURCES,
 } from '@/backend/data/storage/manifest';
 import { BackupError } from '@/shared/contracts/backup';
+import { AgentIdSchema } from '@/shared/data/types/agent';
 import { AGENT_MANAGED_AVATAR_CODECS } from '@/shared/data/types/agentAvatar';
 import { FileEntryIdSchema, filenameExtension } from '@/shared/data/types/file';
 import { SkillManifestEntrySchema, skillContentHashHex } from '@/shared/data/types/skill';
@@ -21,6 +22,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { archiveFile } from './backupArchive';
 import {
+  AGENT_MEMORY_PREFIX,
   assertBackupPath,
   MINI_APP_PREFIX,
   BACKUP_LIMITS,
@@ -37,7 +39,11 @@ export function restoredFile(root: Directory, path: string): File {
   assertBackupPath(path);
   if (path === 'database/cherry.db' || path === SSH_PROFILE_BACKUP_PATH)
     return new File(root, ...path.split('/'));
-  for (const resource of [DURABLE_STORAGE_RESOURCES.skills, DURABLE_STORAGE_RESOURCES.miniApps]) {
+  for (const resource of [
+    DURABLE_STORAGE_RESOURCES.skills,
+    DURABLE_STORAGE_RESOURCES.miniApps,
+    DURABLE_STORAGE_RESOURCES.agentMemory,
+  ]) {
     const prefix = resource.backup.prefix + '/';
     if (path.startsWith(prefix))
       return new File(root, ...resource.segments, ...path.slice(prefix.length).split('/'));
@@ -90,6 +96,7 @@ async function validatePackage(app: BackupInstallation, file: File, signal?: Abo
 export async function describeDatabase(database: File): Promise<{
   requiredPaths: string[];
   miniApps: BackupInstallation[];
+  agentIds: string[];
   counts: BackupManifest['counts'];
 }> {
   return withBackupDatabase(database, async (db) => {
@@ -168,7 +175,15 @@ export async function describeDatabase(database: File): Promise<{
       assertBackupPath(MINI_APP_PREFIX + '/data/' + app.dataKey + '/file');
     }
     for (const path of requiredPaths) assertBackupPath(path);
-    return { requiredPaths: [...new Set(requiredPaths)], counts, miniApps };
+    const agentRows = await db.getAllAsync<{ id: string }>(
+      'SELECT id FROM agent LIMIT ?',
+      BACKUP_LIMITS.entries + 1,
+    );
+    if (agentRows.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
+    const agentIds = agentRows
+      .filter((row) => typeof row.id === 'string' && AgentIdSchema.safeParse(row.id).success)
+      .map((row) => row.id);
+    return { requiredPaths: [...new Set(requiredPaths)], counts, miniApps, agentIds };
   });
 }
 
@@ -194,6 +209,20 @@ export async function captureResources(
     for (const file of dir.list()) {
       if (!(file instanceof File)) throw new BackupError('invalid');
       const path = MINI_APP_PREFIX + '/data/' + app.dataKey + '/' + file.name;
+      assertBackupPath(path);
+      paths.add(path);
+    }
+  }
+  for (const agentId of description.agentIds) {
+    signal.throwIfAborted();
+    const primary = new File(
+      source,
+      ...DURABLE_STORAGE_RESOURCES.agentMemory.segments,
+      agentId,
+      'MEMORY.md',
+    );
+    if (primary.exists) {
+      const path = `${AGENT_MEMORY_PREFIX}/${agentId}/MEMORY.md`;
       assertBackupPath(path);
       paths.add(path);
     }
@@ -249,7 +278,7 @@ export async function validateResourceReferences(
   resolveFile: typeof restoredFile = archiveFile,
   signal?: AbortSignal,
 ): Promise<void> {
-  const { requiredPaths, counts, miniApps } = await describeDatabase(
+  const { requiredPaths, counts, miniApps, agentIds } = await describeDatabase(
     archiveFile(root, 'database/cherry.db'),
   );
   if (
@@ -272,11 +301,16 @@ export async function validateResourceReferences(
   const required = new Set(requiredPaths);
   for (const path of required) if (!available.has(path)) throw new BackupError('invalid');
   const owners = new Map(miniApps.map((app) => [app.dataKey, { count: 0, bytes: 0 }]));
+  const knownAgentIds = new Set(agentIds);
   for (const app of miniApps) {
     signal?.throwIfAborted();
     await validatePackage(app, resolveFile(root, packagePath(app)), signal);
   }
   for (const entry of manifest.entries) {
+    if (entry.path.startsWith(AGENT_MEMORY_PREFIX + '/')) {
+      const ownerId = entry.path.split('/')[1];
+      if (!ownerId || !knownAgentIds.has(ownerId)) throw new BackupError('invalid');
+    }
     if (entry.path.startsWith(MINI_APP_PREFIX + '/data/')) {
       const usage = owners.get(entry.path.split('/')[2]!);
       if (!usage) throw new BackupError('invalid');

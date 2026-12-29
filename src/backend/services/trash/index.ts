@@ -13,6 +13,7 @@ import type { DbService } from '@/backend/data/db/DbService';
 import type { AgentService } from '@/backend/data/services/agent';
 import { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import { TrashService } from '@/backend/data/services/trash';
+import { removeAgentMemory } from '@/backend/services/agentMemory';
 import { agentAvatarImages, removeAgentAvatar } from '@/backend/services/agents/agentAvatarStorage';
 import { createAgentData } from '@/backend/services/agents/agentData';
 import {
@@ -281,6 +282,7 @@ export class TrashRuntime extends BaseService {
         outcome.removedAvatar,
         outcome.removedAvatarAgentId,
       );
+      await removeAgentMemory(outcome.removedAvatarAgentId);
       return [];
     }
     if (item.kind === 'agent') {
@@ -291,6 +293,7 @@ export class TrashRuntime extends BaseService {
         outcome.removedAvatar,
         outcome.removedAvatarAgentId,
       );
+      await removeAgentMemory(outcome.removedAvatarAgentId);
       return [];
     }
     const entries = await this.files.purge({ ...item, kind: item.kind });

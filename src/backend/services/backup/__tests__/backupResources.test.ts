@@ -17,6 +17,8 @@ const mockDb = {
     return null;
   }),
   getAllAsync: jest.fn(async (sql: string) => {
+    if (sql.includes('FROM agent WHERE')) return [];
+    if (sql.includes('FROM agent LIMIT')) return [{ id: packageKey }];
     if (sql.includes('FROM mini_app_installation')) return [{ packageKey, dataKey }];
     if (!sql.includes('FROM agent_global_skill')) return [];
     return [
@@ -84,4 +86,21 @@ test('rejects private data for an app absent from the restored database', async 
   await expect(validateResourceReferences(root, { counts, entries })).rejects.toMatchObject({
     code: 'invalid',
   });
+});
+
+test('maps per-Agent memory into Data/Agents and rejects orphaned memory files', async () => {
+  mockHasSkills = false;
+  const root = new Directory('file:///backup');
+  const { counts } = await describeDatabase(new File(root, 'database/cherry.db'));
+  expect(restoredFile(root, `agent-memory/${packageKey}/MEMORY.md`).uri).toContain(
+    `/Data/Agents/${packageKey}/MEMORY.md`,
+  );
+  const validEntries = [{ path: `agent-memory/${packageKey}/MEMORY.md`, size: 64, sha256: digest }];
+  await expect(
+    validateResourceReferences(root, { counts, entries: validEntries }),
+  ).resolves.toBeUndefined();
+  const orphanEntries = [{ path: `agent-memory/${dataKey}/MEMORY.md`, size: 64, sha256: digest }];
+  await expect(
+    validateResourceReferences(root, { counts, entries: orphanEntries }),
+  ).rejects.toMatchObject({ code: 'invalid' });
 });

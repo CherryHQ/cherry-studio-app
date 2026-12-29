@@ -40,6 +40,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
   const [hasFailedSave, setHasFailedSave] = useState(false);
   const [hasUnsavedDefaultSshProfile, setHasUnsavedDefaultSshProfile] = useState(false);
   const [hasUnsavedDefaultWorkspaceFolder, setHasUnsavedDefaultWorkspaceFolder] = useState(false);
+  const [hasUnsavedMemoryEnabled, setHasUnsavedMemoryEnabled] = useState(false);
 
   const drain = useCallback(async () => {
     if (isSaving.current) return;
@@ -59,6 +60,9 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
           }
           if (key === 'defaultWorkspaceFolderId' && latest.current.get(key) === save) {
             setHasUnsavedDefaultWorkspaceFolder(false);
+          }
+          if (key === 'memoryEnabled' && latest.current.get(key) === save) {
+            setHasUnsavedMemoryEnabled(false);
           }
         } catch (error) {
           logger.error('Failed to auto-save agent field', error as Error, { agentId, key });
@@ -104,6 +108,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
       if (save) {
         if (key === 'defaultSshProfileId') setHasUnsavedDefaultSshProfile(true);
         if (key === 'defaultWorkspaceFolderId') setHasUnsavedDefaultWorkspaceFolder(true);
+        if (key === 'memoryEnabled') setHasUnsavedMemoryEnabled(true);
         if (shouldDebounce) {
           deferred.current.set(key, save);
         } else {
@@ -222,6 +227,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
     hasFailedSave,
     hasUnsavedDefaultSshProfile,
     hasUnsavedDefaultWorkspaceFolder,
+    hasUnsavedMemoryEnabled,
     retry,
     saveField,
     saveSkillBindings,

@@ -12,6 +12,7 @@ import type { SystemModelSupportFilter } from '@/backend/data/api/handlers/model
 import type { DataApiDependencies } from '@/backend/data/api/registry';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
+import { agentMemoryStore } from '@/backend/services/agentMemory';
 import type { BackupRuntime } from '@/backend/services/backup';
 import type { BrowserRuntime } from '@/backend/services/browser';
 import type { CloudRuntime } from '@/backend/services/cloud';
@@ -586,6 +587,16 @@ export function createBackend(
     });
   });
 
+  const getAgentMemory = deferModule(() => {
+    const {
+      createAgentMemoryModule,
+    }: typeof import('@/backend/services/agentMemory') = require('@/backend/services/agentMemory');
+    return createAgentMemoryModule({
+      agents: services.agentData,
+      store: agentMemoryStore,
+    });
+  });
+
   const getMiniApps = deferModule(() => {
     const {
       createMiniAppModule,
@@ -751,6 +762,17 @@ export function createBackend(
       },
     },
     {
+      id: 'agentMemory',
+      backup: {
+        kind: 'tracked',
+        busy: () => agentMemoryStore.busy,
+      },
+      dispose: {
+        kind: 'beforeHost',
+        run: () => agentMemoryStore.drain(),
+      },
+    },
+    {
       id: 'painting',
       backup: {
         kind: 'tracked',
@@ -862,6 +884,7 @@ export function createBackend(
       agent,
       agentAutoConfigure:
         createLazyServicePort<Backend['agentAutoConfigure']>(getAgentAutoConfigure),
+      agentMemory: createLazyServicePort<Backend['agentMemory']>(getAgentMemory),
       agentTemplates: createLazyServicePort<Backend['agentTemplates']>(getAgentTemplates),
       remoteAgent,
       get desktopConnections() {

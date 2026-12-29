@@ -117,6 +117,14 @@ export const DURABLE_STORAGE_RESOURCES = {
     backup: { kind: 'tree', prefix: 'miniapps' },
     legacyCleanup: true,
   },
+  agentMemory: {
+    kind: 'durable',
+    root: 'storage',
+    segments: ['Data', 'Agents'],
+    category: 'conversations',
+    backup: { kind: 'tree', prefix: 'agent-memory' },
+    legacyCleanup: true,
+  },
   userAvatar: {
     kind: 'durable',
     root: 'storage',

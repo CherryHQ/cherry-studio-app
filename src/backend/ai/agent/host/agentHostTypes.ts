@@ -79,6 +79,9 @@ export type MobileAgentHostPorts = {
     },
   ): Promise<void>;
   agents: AgentDefinitionSource;
+  agentMemory?: {
+    renderPromptSection(agentId: string): Promise<string | undefined>;
+  };
   appLanguage: () => LanguageVarious;
   documentParserMode: () => DocumentParserMode;
   files: ManagedFileResolver;

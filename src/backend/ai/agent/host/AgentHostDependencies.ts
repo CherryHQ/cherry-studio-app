@@ -34,6 +34,7 @@ import { desktopConnectionService } from '@/backend/data/services/desktopConnect
 import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { mcpServerService } from '@/backend/data/services/mcpServer';
+import { agentMemoryStore, renderAgentMemoryPromptSection } from '@/backend/services/agentMemory';
 import { agentAvatarImages } from '@/backend/services/agents/agentAvatarStorage';
 import { agentService } from '@/backend/services/agents/agentData';
 import { createAgentAvatars } from '@/backend/services/agents/createAgentAvatars';
@@ -145,6 +146,10 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     };
   };
   readonly files = managedFileResolver;
+  readonly agentMemory: NonNullable<MobileAgentHostPorts['agentMemory']> = {
+    renderPromptSection: async (agentId) =>
+      renderAgentMemoryPromptSection(await agentMemoryStore.listEntries(agentId)),
+  };
   readonly inferenceModel = createAgentInferenceModelResolver(modelService);
   readonly cloud: CloudAutoPolicyPort = {
     getState: () => application.get('CloudRuntime').getState(),
@@ -297,6 +302,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         servers: mcpServerService,
         files: fileContent,
       },
+      agentMemory: agentMemoryStore,
       voice: this.voice,
       ai: this.aiService,
       model: modelService,

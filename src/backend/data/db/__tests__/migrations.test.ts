@@ -1240,6 +1240,7 @@ describe('bundled SQLite migrations', () => {
         'default_ssh_profile_id',
         'default_workspace_folder_id',
         'purged_at',
+        'memory_enabled',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',

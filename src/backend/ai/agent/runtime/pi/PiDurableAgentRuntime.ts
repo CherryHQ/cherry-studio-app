@@ -1629,6 +1629,21 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               { tag: false },
             ),
             ...(extension.sections ?? []),
+            section(
+              'cherry-agent-memory',
+              async (_input, context) => {
+                const resolver = this.ports?.resolveDynamicPromptSections;
+                if (!resolver) return undefined;
+                const sections = await resolver(lane, requireSignal(context));
+                return (
+                  sections
+                    .map(({ text }) => text.trim())
+                    .filter(Boolean)
+                    .join('\n\n') || undefined
+                );
+              },
+              { tag: false },
+            ),
             ...(customMcpNamespaces.length > 0
               ? [
                   section(

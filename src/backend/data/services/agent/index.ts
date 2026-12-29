@@ -63,6 +63,7 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
     ...(row.managedRemoteId !== null && {
       allowedModelIds: (row.allowedModelIds ?? []) as UniqueModelId[],
     }),
+    memoryEnabled: row.memoryEnabled,
     mode: row.mode,
     model: row.model as UniqueModelId | null,
     modelName,
@@ -603,6 +604,7 @@ export class AgentService {
       agentTable,
       {
         ...dto,
+        memoryEnabled: dto.memoryEnabled ?? true,
         model: modelId,
         toolApprovalMode: dto.toolApprovalMode ?? DEFAULT_AGENT_TOOL_APPROVAL_MODE,
       },

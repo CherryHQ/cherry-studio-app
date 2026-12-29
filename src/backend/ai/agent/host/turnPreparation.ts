@@ -1089,8 +1089,12 @@ export async function prepareResolvedTurn(
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
             sessionId: parsed.sessionId,
+            sessionTitle: session.name,
+            resolveSessionTitle: async () =>
+              (await dependencies.store.getSession(parsed.sessionId))?.name ?? session.name ?? null,
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
+            memoryEnabled: agent.memoryEnabled !== false,
             delegated: scope.delegated,
             readOnlyTools: scope.readOnlyTools,
             approvedOperationReads,

@@ -783,6 +783,18 @@ export class DurableAgentHost implements AgentProtocol {
         signal.throwIfAborted();
         this.assertSessionRecovered(identity.sessionId);
       },
+      resolveDynamicPromptSections: async (lane, signal) => {
+        signal.throwIfAborted();
+        const session = await this.store.getSession(lane.sessionId);
+        if (!session) return [];
+        const agent = await this.ports.agents
+          .getAgent(session.agentId, session.model)
+          .catch(() => null);
+        if (!agent || agent.mode === 'pure' || agent.memoryEnabled === false) return [];
+        signal.throwIfAborted();
+        const text = await this.ports.agentMemory?.renderPromptSection(agent.id);
+        return text ? [{ key: 'agent-memory', text }] : [];
+      },
       resolveTool: (identity, ref, signal) => this.resolveTool(identity, ref, signal),
       requestApproval: (identity, approval, signal) =>
         this.requestApproval(identity, approval, signal),
@@ -2014,6 +2026,10 @@ export class DurableAgentHost implements AgentProtocol {
           { includeReferencedFiles: false, promptMode },
         );
       if (this.suspended || effectiveSignal.aborted || !isEpochCurrent()) return false;
+      const agentMemoryPrompt =
+        input.agent.mode !== 'pure' && input.agent.memoryEnabled !== false
+          ? await this.ports.agentMemory?.renderPromptSection(input.agent.id).catch(() => undefined)
+          : undefined;
       const tokens = this.conversations.estimateStoredContextUsage({
         model: input.model,
         history: toRuntimeHistory(
@@ -2025,6 +2041,7 @@ export class DurableAgentHost implements AgentProtocol {
         ...(promptMode === 'raw' ? { promptMode } : {}),
         instructions: buildAgentSystemPrompt({
           agentInstructions: input.agent.instructions,
+          agentMemoryPrompt,
           mode: input.agent.mode,
           appLanguage: input.appLanguage,
           tools: [],

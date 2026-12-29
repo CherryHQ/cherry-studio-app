@@ -21,6 +21,7 @@ export type AgentDefinition = {
   id: string;
   name: string;
   instructions: string;
+  memoryEnabled?: boolean;
   mode: AgentMode;
   model: RuntimeModel;
   options: RuntimeOptions;
@@ -73,6 +74,7 @@ export function createAgentTableDefinitionSource(): AgentDefinitionSource {
         id: agent.id,
         name: agent.name,
         instructions: agent.instructions,
+        memoryEnabled: agent.memoryEnabled,
         mode: agent.mode,
         model: { providerId, modelId },
         options: {},

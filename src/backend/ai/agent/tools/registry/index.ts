@@ -42,6 +42,7 @@ import { createWriteFileTool } from '../file/write';
 import { createFilePartHandler } from '../file/writeParts';
 import { createHttpRequestTool } from '../httpRequest';
 import { createMcpManagementTools } from '../mcpManagement';
+import { createAgentMemoryTools } from '../memory';
 import { createMiniAppPackTool, createMiniAppReadTool } from '../miniApp';
 import { createOfficeTools } from '../office';
 import { officeFiles } from '../office/files';
@@ -77,6 +78,9 @@ export type BuiltInToolFactoryContext = {
   readonly readContent: ReturnType<typeof createReadFileContentReader>;
   readonly deviceDeps: DeviceToolDependencies;
   readonly sessionId: string | undefined;
+  readonly sessionTitle: string | null | undefined;
+  readonly resolveSessionTitle: (() => Promise<string | null>) | undefined;
+  readonly memoryEnabled: boolean | undefined;
   readonly delegated: boolean;
   readonly dispatchedDesktopSessions: readonly DesktopDispatchSessionRef[];
 };
@@ -116,6 +120,24 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'agentManagement',
     capabilities: ['agent_create', 'agent_get', 'agent_list', 'agent_update'],
     create: (ctx) => createAgentManagementTools(ctx.deps.agents, ctx.agentId),
+  },
+  {
+    id: 'agentMemory',
+    capabilities: [
+      'agent_memory_list',
+      'agent_memory_read',
+      'agent_memory_write',
+      'agent_memory_delete',
+    ],
+    create: (ctx) =>
+      ctx.agentId && ctx.memoryEnabled !== false && ctx.deps.agentMemory
+        ? createAgentMemoryTools(ctx.deps.agentMemory, {
+            agentId: ctx.agentId,
+            sessionId: ctx.sessionId,
+            sessionTitle: ctx.sessionTitle,
+            resolveSessionTitle: ctx.resolveSessionTitle,
+          })
+        : [],
   },
   {
     id: 'skillInventory',

@@ -52,6 +52,8 @@ export const agentTable = sqliteTable(
       .$type<AgentToolApprovalMode>()
       .notNull()
       .default(DEFAULT_AGENT_TOOL_APPROVAL_MODE),
+    // Per-Agent private long-term memory toggle; turning off stops prompt injection.
+    memoryEnabled: integer({ mode: 'boolean' }).notNull().default(true),
     // Retired capability switches. Keep stored values for schema compatibility;
     // current readers ignore them and tool discovery uses per-turn system gates.
     disabledCapabilities: text({ mode: 'json' }).$type<string[]>().notNull().default([]),

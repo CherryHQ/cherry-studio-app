@@ -4,6 +4,13 @@ export type Interpolations = {
   'account.signOutConfirm.organizationTitle': 'organization';
   'agent.create.wizard.promptChars': 'count';
   'agent.delete.message': 'name';
+  'agent.memory.clearMessage': 'count';
+  'agent.memory.createdAtLabel': 'date';
+  'agent.memory.entryCount': 'count';
+  'agent.memory.listTitle': 'count';
+  'agent.memory.sourceLabel': 'source';
+  'agent.memory.tooLongError': 'max';
+  'agent.memory.updatedAtLabel': 'date';
   'agent.selection.deleteMessage': 'count';
   'agent.skills.removeAccessibilityLabel': 'name';
   'agent.tools.removeAccessibilityLabel': 'id' | 'server';

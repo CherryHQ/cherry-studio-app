@@ -1,0 +1,1 @@
+ALTER TABLE `agent` ADD `memory_enabled` integer DEFAULT true NOT NULL;

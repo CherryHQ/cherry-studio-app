@@ -80,6 +80,8 @@ export const AgentSchema = z.strictObject({
   isManaged: z.boolean().optional(),
   /** A managed Agent's model pool, default first; the user picks among them only when there are several. */
   allowedModelIds: z.array(UniqueModelIdSchema).optional(),
+  /** Per-Agent private long-term memory toggle; turning off stops prompt injection. */
+  memoryEnabled: z.boolean(),
   mode: AgentModeSchema,
   model: UniqueModelIdSchema.nullable(),
   /** Read-time projection of the model's display name; edits go through `model` */
@@ -95,6 +97,7 @@ export type Agent = z.infer<typeof AgentSchema>;
 export const MANAGED_AGENT_EDITABLE_FIELDS = [
   'defaultSshProfileId',
   'defaultWorkspaceFolderId',
+  'memoryEnabled',
   'model',
   'mode',
   'toolApprovalMode',
