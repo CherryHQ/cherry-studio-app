@@ -24,6 +24,7 @@ import {
   PiToolBlueprintSchema,
   projectPiTurn,
   readPiSubmission,
+  replayablePiUserMessageId,
   serializePiConfiguration,
   withPiContinuationUsage,
 } from '../piDurableProjection';
@@ -164,6 +165,20 @@ test('submission storage validates tool schemas and strips live handlers while r
   expect(() =>
     piSubmissionMetadata(request, [{ ...tool, inputSchema: { nested: [NaN] } }]),
   ).toThrow();
+});
+
+test('only standalone user submissions establish a replay boundary', () => {
+  expect(replayablePiUserMessageId(metadata)).toBe('user');
+  expect(replayablePiUserMessageId(undefined)).toBeUndefined();
+  expect(replayablePiUserMessageId({ ...metadata, version: 0 })).toBeUndefined();
+  expect(replayablePiUserMessageId({ ...metadata, hasRetainedOutput: true })).toBeUndefined();
+  expect(replayablePiUserMessageId({ ...metadata, metadata: { steer: true } })).toBeUndefined();
+  expect(
+    replayablePiUserMessageId({
+      ...metadata,
+      metadata: { retainedParts: [{ type: 'text', text: 'Partial answer' }] },
+    }),
+  ).toBeUndefined();
 });
 
 test('stored tool blueprints keep deferred discovery across restarts', () => {

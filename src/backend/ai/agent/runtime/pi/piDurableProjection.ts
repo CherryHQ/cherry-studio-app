@@ -236,6 +236,19 @@ export function readPiSubmission(value: JsonObject | undefined): PiStoredSubmiss
   return PiSubmissionSchema.parse(value);
 }
 
+/** Synthetic continuations and in-flight steers are not standalone transcript boundaries. */
+export function replayablePiUserMessageId(value: JsonObject | undefined): string | undefined {
+  const result = PiSubmissionSchema.safeParse(value);
+  if (!result.success) return undefined;
+  const { hasRetainedOutput, metadata, userMessageId } = result.data;
+  if (
+    metadata.steer === true ||
+    (hasRetainedOutput ?? hasLegacyRetainedParts(metadata.retainedParts))
+  )
+    return undefined;
+  return userMessageId;
+}
+
 export function serializePiConfiguration(configuration: PiStoredConfiguration): JsonObject {
   const web = configuration.webTools;
   // An embedded v2 reader requires the boolean to resume work after an OTA fallback.

@@ -208,24 +208,34 @@ unfinished v1 conversation, recovery saves the migrated configuration and clears
 `instructions` field in one commit, preserving loaded tools and retained Skill/plugin instructions.
 The next prompt preparation replaces the old section through Pi's normal system update mechanism.
 
-A working copy is rebuilt only when none exists: the first continuation of a pre-Pi session, after
-a fork, retry or turn deletion, and after the Pi file itself has been removed. The rebuild imports
-the latest usable Cherry checkpoint and the following transcript tail, normalizing stored parts into
-paired model/tool messages. Stored parts carry no provider signature, so historical reasoning is
-omitted rather than resent as plain text; the model continues from the visible answers and tool
-results. File access is rebuilt from managed-file references in the Cherry transcript. Importing
-even oversized history only appends entries: the next actual Pi turn owns compaction.
+A working copy is rebuilt when missing or incompatible with the current prompt mode. Examples
+include entering or leaving pure mode, a fork, retry or turn deletion, and removal of the Pi file.
+The rebuild imports the latest usable Cherry checkpoint and the following transcript tail,
+normalizing stored parts into paired model/tool messages. Stored parts carry no provider
+signature, so the rebuild omits historical reasoning and keeps visible answers and tool results.
+File access is rebuilt from managed-file references in the Cherry transcript. Importing even
+oversized history only appends entries. The next actual Pi turn owns compaction.
 
-The new `pi-durable-context-v1` checkpoint stores the public Pi `ContextView`'s retained messages,
-excluding system text supplied by current configuration. Its anchor is the settled Cherry turn,
-not an upstream entry id. This preserves partial-turn compaction and reset without translating Pi
-entry boundaries. Oversized candidates strip non-web diagnostics and inline base64 images before
-giving up; payloads still above 1 MiB produce no checkpoint so unsummarized turns are never
-silently dropped and the complete transcript remains available. Old `pi-context-compaction` summaries remain importable; a split offset they recorded
-against a native replay retains the whole turn instead. Malformed checkpoint payloads are never
-silently treated as empty history. Retained messages may include image pixels when the checkpoint
-fits the limit; visible transcript file parts retain references only, so reconstruction without
-a usable checkpoint requires another `read_file` call when those pixels are needed.
+The `pi-durable-context-v1` checkpoint stores the retained messages from Pi's public `ContextView`.
+Current configuration supplies system text. Standard and minimal modes share managed snapshots.
+Across the managed/raw boundary, only a whole-turn compaction with a verified text-only source
+can supply a standalone summary. Tool use, attachments, inherited context and unknown boundaries
+rule out that projection. An existing target-mode checkpoint that covers more turns takes priority.
+Fallback queries read the mode from the checkpoint header or the older payload tag. Untagged
+snapshots belong to managed mode. Legacy `pi-context-compaction` summaries that split a turn
+require that turn to follow the anchor on the selected branch. If it is missing, Cherry replays
+the branch in full. A split offset recorded against a native replay retains the whole reconstructed turn.
+
+Direct image turns keep the checkpoint and replayed history together for subsequent chat turns.
+Image generation still uses the configured instructions and the current request's text and images.
+
+The settled Cherry turn remains the checkpoint owner for invalidation. If removing non-web
+diagnostics leaves a payload above 1 MiB, Pi can instead save the summary and every retained
+message before the first retained input if it maps to a standalone user question. This preserves
+partial assistant and tool sequences. Cherry replays that user message and all following turns.
+If no such prefix fits, Pi tries removing inline images from the full snapshot and skips the
+write if it still exceeds the limit. Transcript files retain references, so recovery without
+saved pixels may require a new `read_file` call.
 
 Settlement exports context at the settled turn boundary (and commits it atomically with the
 terminal assistant status for both completed and non-completed turns that entered model context).

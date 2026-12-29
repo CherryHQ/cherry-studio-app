@@ -1,4 +1,10 @@
-import type { Api, AssistantMessage, Model, ToolResultMessage } from '@earendil-works/pi-ai';
+import type {
+  Api,
+  AssistantMessage,
+  Message,
+  Model,
+  ToolResultMessage,
+} from '@earendil-works/pi-ai';
 import {
   AssistantEntry,
   CompactionEntry,
@@ -6,6 +12,7 @@ import {
   ToolResultEntry,
   UserEntry,
   type EntryDraft,
+  type EntryRecord,
 } from '@earendil-works/pi-durable';
 
 import { validateRuntimeContextCheckpointCandidate } from '../../../host/contextCheckpoints';
@@ -15,10 +22,12 @@ import { PI_CONTEXT_CHECKPOINT_KIND } from '../piLegacyCheckpoint';
 import { emptyAssistantMessage } from '../piStreamEvents';
 import {
   createPiContextCheckpoint,
+  createPiContextCheckpointFromView,
   createWorkingPiEntries,
   fitWorkingPiEntries,
   isPiContextCheckpointCompatible,
   MAX_PI_CONTEXT_CHECKPOINT_BYTES,
+  projectPiContextSummary,
 } from '../piWorkingHistory';
 
 const model: Model<Api> = {
@@ -419,26 +428,125 @@ test('checkpoints record raw promptMode and stay isolated across managed/raw bou
   expect(isPiContextCheckpointCompatible(managed, 'raw')).toBe(false);
   expect(isPiContextCheckpointCompatible(raw, 'raw')).toBe(true);
   expect(isPiContextCheckpointCompatible(raw, 'managed')).toBe(false);
-  expect(
-    isPiContextCheckpointCompatible(
+  const legacy = request().contextCheckpoint!;
+  const oldManaged = { ...managed, promptMode: undefined };
+  const oldRaw = {
+    ...oldManaged,
+    payload: { kind: 'pi-durable-context-v1', promptMode: 'raw', messages: [] },
+  };
+  for (const saved of [legacy, oldManaged]) {
+    expect(isPiContextCheckpointCompatible(saved, 'managed')).toBe(true);
+    expect(isPiContextCheckpointCompatible(saved, 'raw')).toBe(false);
+    expect(projectPiContextSummary(saved, 'raw')).toBeNull();
+  }
+  expect(isPiContextCheckpointCompatible(oldRaw, 'raw')).toBe(true);
+  expect(isPiContextCheckpointCompatible(oldRaw, 'managed')).toBe(false);
+  for (const mode of ['managed', 'raw'] as const) {
+    expect(isPiContextCheckpointCompatible({ ...oldRaw, promptMode: 'managed' }, mode)).toBe(false);
+    expect(isPiContextCheckpointCompatible({ ...legacy, payload: {} }, mode)).toBe(false);
+  }
+});
+
+describe('compaction boundaries', () => {
+  const summary: Message = {
+    role: 'user',
+    timestamp: 10,
+    content: [{ type: 'text', text: 'Earlier discussion' }],
+  };
+  const kept = { role: 'user', timestamp: 5, content: 'Recent question' } satisfies Message;
+  function capture(tail: Message[], userId?: string, partial?: AssistantMessage) {
+    const entry = (kind: string, id: number, message: Message): EntryRecord => ({
+      id: id as EntryRecord['id'],
+      conversationId: 1 as EntryRecord['conversationId'],
+      kind,
+      model: [message],
+    });
+    const head = {
+      ...entry(CompactionEntry.kind, 9, summary),
+      head: 1 as EntryRecord['id'],
+      data: { reason: 'manual' },
+    };
+    const entries = [
+      head,
+      ...(partial ? [entry(AssistantEntry.kind, 1, partial)] : []),
+      entry(UserEntry.kind, partial ? 2 : 1, kept),
+      ...tail.map((message, i) => entry(AssistantEntry.kind, i + 3, message)),
+    ];
+    return createPiContextCheckpointFromView(
+      'last',
       {
-        version: 1,
-        anchorTurnId: 'turn-1',
-        payload: { kind: PI_CONTEXT_CHECKPOINT_KIND, summary: 'legacy' },
+        head,
+        entries,
+        contributions: entries.map((item) => item.model!),
+        messages: entries.flatMap((item) => item.model!),
       },
-      'raw',
-    ),
-  ).toBe(false);
-  expect(
-    isPiContextCheckpointCompatible(
-      {
-        version: 1,
-        anchorTurnId: 'turn-1',
-        payload: { kind: PI_CONTEXT_CHECKPOINT_KIND, summary: 'legacy' },
-      },
-      'managed',
-    ),
-  ).toBe(true);
+      { retainedUserMessageId: async () => userId },
+    );
+  }
+
+  test('projects only the verified summary and rebuilds recent input with the destination mode', async () => {
+    const checkpoint = await capture([emptyAssistantMessage(model)], 'question');
+    expect(checkpoint!.payload).toMatchObject({ messages: [summary, kept, expect.anything()] });
+    const projected = projectPiContextSummary(checkpoint!, 'raw')!;
+    expect(projected.replayFromUserMessageId).toBe('question');
+    expect(isPiContextCheckpointCompatible(projected, 'raw')).toBe(true);
+    expect(projected.payload).toEqual({
+      kind: 'pi-durable-context-v1',
+      messages: [summary],
+    });
+    expect(
+      projectPiContextSummary({ ...checkpoint!, promptMode: 'raw' }, 'managed')?.payload,
+    ).toEqual(projected.payload);
+    expect(
+      projectPiContextSummary(
+        {
+          ...checkpoint!,
+          payload: { kind: 'pi-durable-context-v1', messages: [kept] },
+        },
+        'raw',
+      ),
+    ).toBeNull();
+    expect(
+      projectPiContextSummary(createPiContextCheckpoint('last', [summary, kept])!, 'raw'),
+    ).toBeNull();
+    expect(projectPiContextSummary((await capture([], undefined))!, 'raw')).toBeNull();
+  });
+
+  test('when a full snapshot exceeds the limit, retain the exact prefix and replay the tail once', async () => {
+    const large: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [{ type: 'text', text: 'x'.repeat(MAX_PI_CONTEXT_CHECKPOINT_BYTES) }],
+    };
+    const checkpoint = await capture([large], 'question');
+    expect(checkpoint).toMatchObject({
+      replayFromUserMessageId: 'question',
+      payload: { messages: [summary] },
+    });
+    expect(validateRuntimeContextCheckpointCandidate(checkpoint).issue).toBeNull();
+    expect(
+      validateRuntimeContextCheckpointCandidate({
+        ...checkpoint,
+        replayFromUserMessageId: 'different-question',
+      }).issue,
+    ).toBe('CONTEXT_CHECKPOINT_INVALID');
+    const entries = createWorkingPiEntries({ ...request(), contextCheckpoint: checkpoint }, model);
+    expect(entries.flatMap((item) => item.model ?? []).map((message) => message.role)).toEqual([
+      'user',
+      'user',
+      'assistant',
+    ]);
+    expect(await capture([large])).toBeNull();
+    const suffix: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      content: [{ type: 'text', text: 'Uncompacted suffix' }],
+    };
+    const partial = await capture([large], 'question', suffix);
+    expect(partial).toMatchObject({
+      replayFromUserMessageId: 'question',
+      payload: { messages: [summary, expect.objectContaining({ content: suffix.content })] },
+    });
+    expect(projectPiContextSummary(partial!, 'raw')).toBeNull();
+  });
 });
 
 describe('fitWorkingPiEntries', () => {
