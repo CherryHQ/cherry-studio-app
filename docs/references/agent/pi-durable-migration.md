@@ -221,8 +221,13 @@ Current configuration supplies system text. Standard and minimal modes share man
 Across the managed/raw boundary, only a whole-turn compaction with a verified text-only source
 can supply a standalone summary. Tool use, attachments, inherited context and unknown boundaries
 rule out that projection. An existing target-mode checkpoint that covers more turns takes priority.
-Old snapshots stay eligible in their original mode, including legacy `pi-context-compaction`
-summaries. A split offset recorded against a native replay retains the whole reconstructed turn.
+Fallback queries read the mode from the checkpoint header or the older payload tag. Untagged
+snapshots belong to managed mode. Legacy `pi-context-compaction` summaries that split a turn
+require that turn to follow the anchor on the selected branch. If it is missing, Cherry replays
+the branch in full. A split offset recorded against a native replay retains the whole reconstructed turn.
+
+Direct image turns keep the checkpoint and replayed history together for subsequent chat turns.
+Image generation still uses the configured instructions and the current request's text and images.
 
 The settled Cherry turn remains the checkpoint owner for invalidation. If removing non-web
 diagnostics leaves a payload above 1 MiB, Pi can instead save the summary and every retained

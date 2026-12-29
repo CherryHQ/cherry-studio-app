@@ -2157,7 +2157,7 @@ describe('SqliteAgentSessionStore conformance', () => {
       await store.saveContextCheckpoint(turn.assistantMessage.id, turn.turnId, {
         version: 1,
         anchorTurnId: turn.turnId,
-        payload: turn.turnId,
+        payload: { kind: 'pi-durable-context-v1', promptMode: 'raw', messages: [] },
       });
     }
     const through = second.assistantMessage.id;
@@ -2213,6 +2213,40 @@ describe('SqliteAgentSessionStore conformance', () => {
       (await older({ nativeSinceUserMessageId: second.userMessage.id }))?.assistantMessageId,
     ).toBe(through);
   });
+
+  test.each(['managed', 'raw'] as const)(
+    'one fallback query skips incompatible old snapshots when returning to %s',
+    async (promptMode) => {
+      const { id } = await harness.createEmptySession({ agentId });
+      const save = async (mode: 'raw' | 'managed') => {
+        const turn = await settleTurn(store, id, mode);
+        await store.saveContextCheckpoint(turn.assistantMessage.id, turn.turnId, {
+          version: 1,
+          anchorTurnId: turn.turnId,
+          payload: {
+            kind: 'pi-durable-context-v1',
+            ...(mode === 'raw' ? { promptMode: 'raw' } : {}),
+            messages: [],
+          },
+        });
+        return turn.assistantMessage.id;
+      };
+      const matching = await save(promptMode);
+      const other = promptMode === 'raw' ? 'managed' : 'raw';
+      await save(other);
+      await save(other);
+      const beforeAssistantMessageId = await save(other);
+      const cursor = { beforeAssistantMessageId, promptMode };
+      const candidate = await store.getLatestContextCheckpoint(
+        id,
+        undefined,
+        undefined,
+        undefined,
+        cursor,
+      );
+      expect(candidate?.assistantMessageId).toBe(matching);
+    },
+  );
 
   test('a tool result disqualifies only summaries whose source includes that tool', async () => {
     const { id } = await harness.createEmptySession({ agentId });
@@ -4082,6 +4116,24 @@ describe('SqliteAgentSessionStore message tree', () => {
     expect(await store.getMessage(sessionId, second.userMessage.id)).toMatchObject({
       parentId: first.assistantMessage.id,
     });
+  });
+
+  test('a split summary can only resume after the anchor on the requested path', async () => {
+    const first = await settleTurn(store, sessionId, 'before');
+    const anchor = await settleTurn(store, sessionId, 'anchor');
+    const later = await settleTurn(store, sessionId, 'outside the requested history');
+    for (const resumeTurnId of [first.turnId, anchor.turnId, later.turnId]) {
+      const context = await store.loadRuntimeTurnContext(
+        sessionId,
+        anchor.turnId,
+        anchor.assistantMessage.id,
+        { resumeTurnId },
+      );
+      expect(context.anchorFound).toBe(false);
+      expect(context.history.map((message) => message.id)).toEqual(
+        await ids(anchor.assistantMessage.id),
+      );
+    }
   });
 
   test('file grants follow the requested prefix instead of later attachments', async () => {

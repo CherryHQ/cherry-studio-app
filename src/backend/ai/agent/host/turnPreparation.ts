@@ -141,7 +141,10 @@ export type TurnPreparationDependencies = {
   imageGeneration?: AgentImageGenerationPort;
   /** The Host keeps the engine binding; preparation consumes that local Runtime. */
   runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'> &
-    Pick<DurableAgentRuntime, 'isContextCheckpointCompatible' | 'projectContextSummary'>;
+    Pick<
+      DurableAgentRuntime,
+      'isContextCheckpointCompatible' | 'projectContextSummary' | 'contextCheckpointResumeTurnId'
+    >;
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
@@ -215,7 +218,7 @@ export type TurnPlan = {
   /** Request-local `library_read_file` edit grants preserved across approval refreshes. */
   approvedLibraryReads?: Set<string>;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
-  /** True when rebuilding full history without a usable checkpoint after prior compaction/rejection. */
+  /** Replayed usage may have been measured with a different prompt or compacted prefix. */
   contextTokensStale?: boolean;
   runtimeContentAttachments: RuntimeAttachmentContents;
   sessionTitle: string;
@@ -557,12 +560,16 @@ export async function loadTurnContext(
 
   const anchor = requestedCheckpoint?.anchorTurnId ?? null;
   const replayFromUserMessageId = requestedCheckpoint?.replayFromUserMessageId;
+  const resumeTurnId = requestedCheckpoint
+    ? runtime?.contextCheckpointResumeTurnId?.(requestedCheckpoint)
+    : undefined;
   const storedTurnContext = await raceAbort(
-    hasStoreOptions || replayFromUserMessageId
+    hasStoreOptions || replayFromUserMessageId || resumeTurnId
       ? store.loadRuntimeTurnContext(sessionId, anchor, through, {
           ...storeOptions,
           signal,
           replayFromUserMessageId,
+          resumeTurnId,
         })
       : store.loadRuntimeTurnContext(sessionId, anchor, through),
     signal,
@@ -794,6 +801,7 @@ export async function prepareQueuedTurn(
     documentParserMode,
     hasMessages: true,
     history,
+    runtimeContextCheckpoint: null,
     inputParts: parts,
     resources,
     sessionTitle: session.name,
@@ -878,7 +886,6 @@ export async function prepareQueuedTurn(
     ...(inheritedFiles.length ? { inheritedFileEntryIds: inheritedFiles } : {}),
     inferenceSnapshot,
     modelPreflight,
-    runtimeContextCheckpoint: null,
     runtimeContentAttachments,
     tools,
     mcpNamespaces: activeConfiguration.mcpNamespaces ?? [],
@@ -1002,6 +1009,8 @@ export async function prepareResolvedTurn(
         documentParserMode,
         hasMessages: storedTurnContext.hasMessages,
         history: storedTurnContext.history,
+        runtimeContextCheckpoint,
+        contextTokensStale,
         inputParts: parts,
         resources,
         sessionTitle: session.name,
@@ -1663,6 +1672,8 @@ function createImageTurnPlan(
     | 'documentParserMode'
     | 'hasMessages'
     | 'history'
+    | 'runtimeContextCheckpoint'
+    | 'contextTokensStale'
     | 'inputParts'
     | 'resources'
     | 'sessionTitle'
@@ -1681,7 +1692,6 @@ function createImageTurnPlan(
       imageGeneration: imageGeneration.settings,
     }),
     modelPreflight: null,
-    runtimeContextCheckpoint: null,
     runtimeContentAttachments: new Map(),
     tools: [],
     mcpNamespaces: [],

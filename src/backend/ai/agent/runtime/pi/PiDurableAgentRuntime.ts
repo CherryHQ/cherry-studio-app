@@ -102,6 +102,7 @@ import {
 } from './piDurableProjection';
 import { hasRunnablePiTasks, PiDurableRuntime, ResourceScope } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
+import { parseCheckpointPayload } from './piLegacyCheckpoint';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
 import {
@@ -286,6 +287,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   }
 
   readonly projectContextSummary = projectPiContextSummary;
+
+  contextCheckpointResumeTurnId(checkpoint: RuntimeContextCheckpoint) {
+    return checkpoint.promptMode
+      ? undefined
+      : parseCheckpointPayload(checkpoint.payload)?.resume?.turnId;
+  }
 
   private readonly retainedUserMessageId = async (entry: EntryRecord) =>
     replayablePiUserMessageId(await this.requireRuntime().inputMetadataForEntry(entry));

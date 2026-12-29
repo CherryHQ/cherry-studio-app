@@ -388,6 +388,8 @@ export interface AgentSessionStore {
       includeReferencedFiles?: boolean;
       signal?: AbortSignal;
       replayFromUserMessageId?: string;
+      /** A legacy split point must still be on the selected path after the anchor. */
+      resumeTurnId?: string;
     },
   ): Promise<StoredRuntimeTurnContext>;
 

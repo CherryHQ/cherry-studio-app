@@ -104,6 +104,7 @@ import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import { piSubmissionMetadata, PiToolBlueprintSchema } from '../piDurableProjection';
 import { PiDurableRuntime } from '../PiDurableRuntime';
+import { PI_CONTEXT_CHECKPOINT_KIND } from '../piLegacyCheckpoint';
 import type { PiRuntimeDependencies, PiStreamFn } from '../piModelTypes';
 import { PiPendingApprovalsDoc, PiPendingQuestionsDoc } from '../piPendingInteractions';
 import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
@@ -112,6 +113,7 @@ import { PiToolBudget } from '../piToolBudget';
 import { ToolInstructions } from '../piToolInstructions';
 import { resolvePiWebToolRoutes } from '../piWebTools';
 import type { PiNativeWebTools } from '../piWebTools';
+import { createPiContextCheckpoint } from '../piWorkingHistory';
 import { openCompactionFixture, openSqlite } from './_piSqlite';
 
 jest.mock('@/backend/services/webSearch/http/downloadWebPage', () => ({
@@ -362,6 +364,119 @@ async function submitAndWait(
     await observation.unsubscribe();
   }
 }
+
+describe('mode-switch recovery', () => {
+  let state: ReturnType<typeof fixture>;
+  let chat: ReturnType<typeof durableHostFixture>;
+  let sessionId: string;
+
+  beforeEach(async () => {
+    state = fixture();
+    chat = durableHostFixture(state, { resolve: async () => ({ tools: [], pluginGuides: [] }) });
+    sessionId = (await chat.harness.createEmptySession({ agentId: chat.agentId })).id;
+    await chat.host.initialize();
+  });
+
+  afterEach(async () => {
+    await chat.host.close();
+    chat.harness.cleanup();
+  });
+
+  async function send(text: string, mode: 'pure' | 'standard' = 'standard') {
+    const agent = (await chat.ports.agents.getAgent(chat.agentId))!;
+    chat.ports.agents.getAgent = async () => ({ ...agent, mode });
+    const userMessageId = uuid();
+    const assistantMessageId = uuid();
+    const done = deferred<string>();
+    const observation = await chat.host.observeSession(sessionId, (event) => {
+      if (event.type === 'message.finalized' && event.message.id === assistantMessageId)
+        done.resolve(event.message.status);
+    });
+    try {
+      const { turnId } = await chat.host.submitMessage({
+        sessionId,
+        userMessageId,
+        assistantMessageId,
+        parts: [{ type: 'text', text }],
+      });
+      await expect(done.promise).resolves.toBe('success');
+      return { turnId, userMessageId, assistantMessageId };
+    } finally {
+      observation.unsubscribe();
+    }
+  }
+
+  test('keeps the pure summary for text after a direct image turn in standard mode', async () => {
+    await send('My original preference', 'pure');
+    const recent = await send('Keep this question', 'pure');
+    const saved = createPiContextCheckpoint(
+      recent.turnId,
+      [
+        { role: 'user', content: [{ type: 'text', text: 'Use only blue' }], timestamp: 1 },
+        { role: 'user', content: 'Old raw input', timestamp: 2 },
+      ],
+      { promptMode: 'raw', boundary: { userMessageId: recent.userMessageId, prefixLength: 1 } },
+    );
+    await chat.harness.store.saveContextCheckpoint(
+      recent.assistantMessageId,
+      recent.turnId,
+      saved!,
+    );
+    const execute = jest.fn(async () => []);
+    chat.ports.imageGeneration = {
+      prepare: async ({ parts }) => {
+        expect(parts).toEqual([{ type: 'text', text: 'Draw a boat' }]);
+        return { settings: { mode: 'generate', paramValues: {} }, execute };
+      },
+    };
+    await send('Draw a boat');
+    expect(execute).toHaveBeenCalledTimes(1);
+    chat.ports.imageGeneration = undefined;
+    await send('Which color did I choose?');
+    const messages = JSON.stringify(state.requests.at(-1)!.messages);
+    expect(messages).toContain('Use only blue');
+    expect(messages.match(/Keep this question/g)).toHaveLength(1);
+    expect(messages).not.toContain('Old raw input');
+  });
+
+  test.each([true, false])(
+    'reuses an older split summary only if its resume turn survives (deleted: %s)',
+    async (deleted) => {
+      const first = await send('Keep the beginning');
+      const split = await send('Summarized part of the split turn');
+      const third = await send('Keep the end');
+      const { store } = chat.harness;
+      await store.saveContextCheckpoint(third.assistantMessageId, third.turnId, {
+        version: 1,
+        anchorTurnId: first.turnId,
+        payload: {
+          kind: PI_CONTEXT_CHECKPOINT_KIND,
+          summary: 'Legacy summary',
+          tokensBefore: 8000,
+          resume: { turnId: split.turnId, messageOffset: 1 },
+        },
+      });
+      if (deleted) await chat.host.deleteTurn({ sessionId, turnId: split.turnId });
+      const pure = await send('Pure follow-up', 'pure');
+      await store.saveContextCheckpoint(
+        pure.assistantMessageId,
+        pure.turnId,
+        createPiContextCheckpoint(
+          pure.turnId,
+          [{ role: 'user', content: 'Pure summary', timestamp: 1 }],
+          { promptMode: 'raw' },
+        )!,
+      );
+      await send('Back to standard');
+      const messages = JSON.stringify(state.requests.at(-1)!.messages);
+      expect(messages).toContain(deleted ? 'Keep the beginning' : 'Legacy summary');
+      expect(messages).not.toContain(deleted ? 'Legacy summary' : 'Keep the beginning');
+      expect(messages).toContain('Keep the end');
+      expect(messages).toContain('Pure follow-up');
+      expect(messages).not.toMatch(/Summarized part of the split turn|Pure summary/);
+    },
+  );
+});
 
 describe('durable Cloud Auto execution', () => {
   function autoHost(mode: 'upgrade_only' | 'conversation' = 'upgrade_only') {

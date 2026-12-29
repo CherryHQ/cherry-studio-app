@@ -500,6 +500,8 @@ export interface DurableAgentRuntime {
     checkpoint: RuntimeContextCheckpoint,
     promptMode: 'managed' | 'raw',
   ): boolean;
+  /** A split summary also requires this turn to survive after its anchor. */
+  contextCheckpointResumeTurnId?(checkpoint: RuntimeContextCheckpoint): string | undefined;
   /** Extract only a known compaction summary. The Host must verify its text-only source path. */
   projectContextSummary?(
     checkpoint: RuntimeContextCheckpoint,

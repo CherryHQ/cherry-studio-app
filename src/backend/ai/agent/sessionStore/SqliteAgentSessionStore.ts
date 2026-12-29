@@ -1470,11 +1470,13 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       includeReferencedFiles?: boolean;
       signal?: AbortSignal;
       replayFromUserMessageId?: string;
+      resumeTurnId?: string;
     },
   ) {
     return this.dbService.withRead(async (sqlite) => {
       const signal = options?.signal;
       const replayFrom = options?.replayFromUserMessageId;
+      const resumeTurnId = options?.resumeTurnId;
       // Keep the checkpoint owner on the selected path. A bounded prefix may restart
       // earlier, but never jump over the owner or resume in another branch.
       const [anchor] =
@@ -1496,6 +1498,16 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
                   : sql``
               }
               WHERE message.session_id = ${sessionId} AND message.turn_id = ${afterTurnId}
+              ${
+                resumeTurnId
+                  ? sql`AND EXISTS (
+                      SELECT 1 FROM path AS resumed
+                      JOIN agent_session_message AS split ON split.id = resumed.id
+                      WHERE resumed.distance < path.distance AND split.session_id = message.session_id
+                        AND split.turn_id = ${resumeTurnId} AND split.turn_id != message.turn_id
+                    )`
+                  : sql``
+              }
               ORDER BY path.distance ASC, message.id DESC
               LIMIT 1
             `,
@@ -1727,9 +1739,9 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     signal?: AbortSignal,
     cursor?: ContextCheckpointCursor,
   ) {
-    // Only inspect envelope fields on fallback. Keep old records without a mode
-    // eligible for the Runtime to interpret, and avoid transferring every large
-    // snapshot of the same rejected prefix to JS.
+    // Older snapshots tagged only raw mode inside the payload. Filter those
+    // hints here so a switch doesn't read every incompatible snapshot into JS.
+    // The Runtime still validates the selected candidate.
     let earlier = sql``;
     if (cursor) {
       const {
@@ -1738,7 +1750,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         nativeSinceUserMessageId,
         rejectedSummaryBoundary,
       } = cursor;
-      const matching = sql`COALESCE(json_extract(message.context_checkpoint, '$.promptMode'), ${promptMode}) = ${promptMode}`;
+      const matching = sql`COALESCE(
+        json_extract(message.context_checkpoint, '$.promptMode'),
+        json_extract(message.context_checkpoint, '$.payload.promptMode'),
+        'managed'
+      ) = ${promptMode}`;
       const boundary = sql`json_extract(message.context_checkpoint, '$.summaryBoundaryUserMessageId')`;
       const eligible = nativeSinceUserMessageId
         ? sql`path.distance < (SELECT distance FROM path WHERE id = ${nativeSinceUserMessageId}) AND ${matching}`
