@@ -11,11 +11,27 @@ export {
 } from './manifest';
 export type { RuntimeAsset, RuntimeCatalog, RuntimePluginPin, RuntimeRelease } from './manifest';
 
-// The first device builds (including Android 391) keyed their disks by the full catalog.
-// A host-only update changes that digest and the generated base tags. Keep those keys only
-// for the exact same disk recipe. Executable bytes always come from the new signed bundle.
-export function matchesOriginalDisk(digest: string, current: RuntimeCatalog) {
-  if (digest !== '3125732f1bd62d69b0d8992110ef24a0544287d442bbcdff3d370060c2a7af88') return false;
+// Pre-recipe disks use the full catalog digest in both the directory key and the
+// journal. Keep their identities only for the exact recipe shipped in those builds.
+const originalDiskCatalogs = new Set([
+  '3125732f1bd62d69b0d8992110ef24a0544287d442bbcdff3d370060c2a7af88',
+  'e0dba95da770f87da05f57f99db7e2495a71cb2b6afd7449c61cbf7ad069f909',
+  '650b19ef8ca4ac6858ff4b0ebf4f4fbcc4269c70c62ab5ccfd88ff189fcfed3d',
+  '579b69c73bf2474602ace8bdfc73ed2c8c58106778db2903c5fcf40b72e5bee9',
+  'fd670be4d851903c72ae8fe16188d261ca138c5f483d20948bd305884ca1de76',
+  '0623e7cfa929a01dffa6137839f74b3d5359d5a9b380ed03e8a3bcb91e15300c',
+]);
+
+export function matchesOriginalDisk(digest: string, recipe: string) {
+  return (
+    originalDiskCatalogs.has(digest) &&
+    recipe === 'f5037cc91f99641c65149dac8ac1ea13de3b334cd74202e0c9d4bcb612b923be'
+  );
+}
+
+// Only derive a disk pin from a verified catalog. Host code and the generated release
+// labels change independently of the kernel, root filesystem and tool archives.
+export function diskRecipe(current: RuntimeCatalog) {
   const releases = current.releases.map((item) => {
     if (item.kind !== 'linux') return item;
     return {
@@ -25,10 +41,7 @@ export function matchesOriginalDisk(digest: string, current: RuntimeCatalog) {
       rootfs: { ...item.rootfs, tag: undefined },
     };
   });
-  return (
-    sha256HexOfText(JSON.stringify({ ...current, releases })) ===
-    'f5037cc91f99641c65149dac8ac1ea13de3b334cd74202e0c9d4bcb612b923be'
-  );
+  return sha256HexOfText(JSON.stringify({ ...current, releases }));
 }
 
 /** Guest capabilities reported by the engine. The phone CPU alone cannot establish compatibility. */

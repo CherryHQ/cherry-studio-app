@@ -12,6 +12,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import {
+  diskRecipe,
   matchesOriginalDisk,
   planRuntimePlugins,
   RuntimeAssetSchema,
@@ -147,11 +148,19 @@ export function createRuntimePlugins(
   }
 
   async function catalog(digest: string, signal: AbortSignal) {
-    const pin = pins.find((entry) => entry.sha256 === digest);
-    if (pin) return downloads.readCatalog(pin, signal);
-    const current = await downloads.readCatalog(pins[0]!, signal);
-    if (!matchesOriginalDisk(digest, current)) throw new RuntimePluginError('untrusted-catalog');
-    return current;
+    // Never hydrate executable assets from disk metadata. A recipe is an alias for a
+    // signed manifest, and resolves to the newest compatible host in this app.
+    const exact = pins.find((entry) => entry.sha256 === digest);
+    for (const pin of exact ? [exact] : pins) {
+      const source = await downloads.readCatalog(pin, signal);
+      const recipe = diskRecipe(source);
+      const original = matchesOriginalDisk(digest, recipe);
+      if (exact || recipe === digest || original) {
+        const disk = original || (exact && pin !== pins[0]) ? digest : recipe;
+        return { source, disk, recipe, pin };
+      }
+    }
+    throw new RuntimePluginError('untrusted-catalog');
   }
 
   async function resolve(selection: RuntimeSelection, signal: AbortSignal) {
@@ -159,18 +168,18 @@ export function createRuntimePlugins(
     const requested = RuntimePluginPinSchema.array().parse(selection.plugins);
     // Choosing the same tools in a different order should reopen the same image.
     requested.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const source = await catalog(digest, signal);
+    const { source, disk } = await catalog(digest, signal);
     const plan = planRuntimePlugins(source, requested, engine.target);
     const key = sha256HexOfText(
       JSON.stringify([
-        digest,
+        disk,
         engine.target.architecture,
         engine.target.kernelAbi,
         engine.target.protocol,
         plan.releases.map(({ id, version }) => [id, version]),
       ]),
     );
-    return { ...plan, key, directory: `${root}/installations/${key}` };
+    return { ...plan, disk, key, directory: `${root}/installations/${key}` };
   }
 
   async function inputs(selection: RuntimeSelection, signal: AbortSignal) {
@@ -215,6 +224,12 @@ export function createRuntimePlugins(
       throw new RuntimePluginError('probe');
   }
 
+  function probeKey(releases: Installation['releases']) {
+    const base = releases[0];
+    if (base?.kind !== 'linux') throw new RuntimePluginError('invalid');
+    return JSON.stringify([engine.fingerprint, base.host.sha256]);
+  }
+
   async function verified(
     directory: string,
     installation: Installation & { systemDigest: string },
@@ -223,7 +238,7 @@ export function createRuntimePlugins(
     await ensureProbed(
       directory,
       installation.systemDigest,
-      engine.fingerprint,
+      probeKey(installation.releases),
       () => probe(installation, signal),
       signal,
     );
@@ -245,7 +260,7 @@ export function createRuntimePlugins(
     await publishInstallation(
       directory,
       key,
-      engine.fingerprint,
+      probeKey(releases),
       async (systemImage) => {
         const installation = { key, systemImage, releases, objects };
         progress?.({ status: 'preparing' });
@@ -265,7 +280,6 @@ export function createRuntimePlugins(
     signal: AbortSignal,
     progress?: (event: RuntimeInstallProgress) => void,
   ) {
-    const digest = selection.catalog;
     const { plan, assets, installed, objects, missingBytes } = await inspect(selection, signal);
     // A mirror retry starts at zero for that archive. Keep one high-water mark for this install.
     let completed = 0;
@@ -292,7 +306,7 @@ export function createRuntimePlugins(
       const { directory, key, releases } = plan;
       const activate = async () => {
         await bindings.select(
-          { catalog: digest, plugins: releases.map(({ id, version }) => ({ id, version })) },
+          { catalog: plan.disk, plugins: releases.map(({ id, version }) => ({ id, version })) },
           signal,
         );
         return key;
@@ -316,11 +330,7 @@ export function createRuntimePlugins(
     }
   }
 
-  async function open(
-    selection: RuntimeSelection,
-    signal: AbortSignal,
-    pinned = false,
-  ): Promise<Installation> {
+  async function open(selection: RuntimeSelection, signal: AbortSignal, pinned = false) {
     const { plan, objects, installed, missingBytes, builtIn } = await inspect(selection, signal);
     // Never generate a new ext4 image underneath an already-bound project.
     let current = installed;
@@ -329,7 +339,7 @@ export function createRuntimePlugins(
       current = await readInstallation(plan.directory, plan.key, signal);
     }
     if (missingBytes || current.status !== 'ready') throw new RuntimePluginError('not-ready');
-    return verified(
+    const installation = await verified(
       plan.directory,
       {
         key: plan.key,
@@ -340,6 +350,7 @@ export function createRuntimePlugins(
       },
       signal,
     );
+    return { ...installation, disk: plan.disk };
   }
 
   async function projectTools(
@@ -358,8 +369,12 @@ export function createRuntimePlugins(
       )
     )
       return previous;
-    const source = await catalog(active.catalog, signal);
-    if (selection.catalog !== active.catalog && !matchesOriginalDisk(selection.catalog, source))
+    const { source, recipe } = await catalog(active.catalog, signal);
+    if (
+      selection.catalog !== active.catalog &&
+      selection.catalog !== recipe &&
+      !matchesOriginalDisk(selection.catalog, recipe)
+    )
       return previous;
     const { releases } = planRuntimePlugins(source, active.plugins, engine.target);
     const additions = releases.filter(
@@ -391,7 +406,11 @@ export function createRuntimePlugins(
       return run(signal, async (linked) => {
         const result = await bindings.current();
         linked.throwIfAborted();
-        return result;
+        if (pins.some((pin) => pin.sha256 === result.catalog)) return result;
+        const { pin, recipe } = await catalog(result.catalog, linked);
+        return pin === pins[0] && recipe === result.catalog
+          ? { ...result, catalog: pin.sha256 }
+          : result;
       });
     },
     execute(folderId: string, input: ProjectJob, signal: AbortSignal) {
@@ -421,7 +440,8 @@ export function createRuntimePlugins(
                 }
               : { ...job, project };
           linked.throwIfAborted();
-          if (!pinned) await bindings.bind(project, selection, linked);
+          if (!pinned)
+            await bindings.bind(project, { ...selection, catalog: installation.disk }, linked);
           return await engine.execute(installation, operation, linked);
         } finally {
           release();
@@ -429,7 +449,7 @@ export function createRuntimePlugins(
       });
     },
     readCatalog(digest: string, signal: AbortSignal) {
-      return run(signal, (linked) => catalog(digest, linked));
+      return run(signal, async (linked) => (await catalog(digest, linked)).source);
     },
     preview(selection: RuntimeSelection, signal: AbortSignal) {
       return run(signal, async (linked) => {
