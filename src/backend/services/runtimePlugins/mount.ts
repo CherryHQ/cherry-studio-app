@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   openWorkspaceFiles,
   openWorkspaceAttachments,
+  publishWorkspaceCompaction,
   type WorkspaceEdit,
 } from '@/backend/services/file/workspace';
 import type { FileAttachmentFact } from '@/shared/contracts/fileAttachment';
@@ -35,6 +36,41 @@ const Changes = z.array(
     }),
   ]),
 );
+
+// A linked project uses publish() below so its database rows and disk advance together.
+// Plain commands, attachments and package transactions only advance the Linux disk.
+export async function executeProject(
+  engine: RuntimePluginEngine,
+  root: string,
+  installation: Installation,
+  operation: Parameters<RuntimePluginEngine['execute']>[1],
+  signal: AbortSignal,
+) {
+  if (
+    !engine.projectFiles ||
+    (operation.kind === 'run' && operation.mount && !operation.mount.detached)
+  )
+    return engine.execute(installation, operation, signal);
+  const result = await engine.execute(installation, { ...operation, compact: true }, signal);
+  if (!result.compaction) return result;
+  try {
+    const { pendingLength, compaction } = Checkpoint.parse(result);
+    if (
+      result.exitCode !== 0 ||
+      !compaction ||
+      compaction.slot !== 0 ||
+      compaction.length >= pendingLength ||
+      result.changes?.length
+    )
+      throw new RuntimePluginError('incompatible');
+    await publishWorkspaceCompaction(root + '/projects/' + operation.project, compaction.length);
+    const { stdout, stderr, exitCode, changes } = result;
+    return { stdout, stderr, exitCode, changes };
+  } catch (error) {
+    engine.releaseWorkspace?.();
+    throw error;
+  }
+}
 
 /** The caller holds the project writer through native teardown, publication and cleanup. */
 export async function runMountedProject({
@@ -78,7 +114,9 @@ export async function runMountedProject({
     await FileSystem.deleteAsync(exchange, { idempotent: true });
     await FileSystem.makeDirectoryAsync(exchange, { intermediates: true });
     signal.throwIfAborted();
-    const { stdout, stderr, exitCode, changes, pendingLength, compaction } = await engine.execute(
+    const { stdout, stderr, exitCode, changes, pendingLength, compaction } = await executeProject(
+      engine,
+      root,
       installation,
       {
         kind: 'run',

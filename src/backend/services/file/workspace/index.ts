@@ -37,19 +37,40 @@ export async function openWorkspaceAttachments(inputs: readonly FileAttachmentFa
   return { entries, sources };
 }
 
-const Receipt = z.strictObject({
+const FileReceipt = z.strictObject({
   token: z.uuid(),
   compact: z.boolean().optional(),
   length: z.int().positive(),
   files: z.array(z.strictObject({ id: FileEntryIdSchema, filename: SafeNameSchema })),
 });
 
+const DiskReceipt = z.strictObject({ compact: z.literal(true), length: z.int().positive() });
+const Receipt = z.union([FileReceipt, DiskReceipt]);
+
+async function saveReceipt(directory: string, receipt: z.input<typeof Receipt>) {
+  const to = directory + '/publication.json';
+  await FileSystem.writeAsStringAsync(to + '.part', JSON.stringify(Receipt.parse(receipt)));
+  await FileSystem.moveAsync({ from: to + '.part', to });
+}
+
+// Native has synced compact.img. For a disk-only commit this receipt itself is
+// the durable decision. No Cherry rows or database token are involved.
+export async function publishWorkspaceCompaction(directory: string, length: number) {
+  await saveReceipt(directory, { compact: true, length });
+  await confirm(directory, length, true);
+}
+
 async function confirm(directory: string, length: number, compact?: boolean) {
   if (compact) {
     const from = directory + '/compact.img';
     const to = directory + '/project.img';
     // A kill between the image rename and the cursor update leaves just the latter to do.
-    if ((await FileSystem.getInfoAsync(from)).exists) await FileSystem.moveAsync({ from, to });
+    const staged = await FileSystem.getInfoAsync(from);
+    if (staged.exists) {
+      if (staged.isDirectory || staged.size !== length)
+        throw new Error('Incomplete Linux checkpoint');
+      await FileSystem.moveAsync({ from, to });
+    }
     const info = await FileSystem.getInfoAsync(to);
     if (!info.exists || info.size !== length) throw new Error('Incomplete Linux checkpoint');
   }
@@ -67,7 +88,7 @@ export async function recoverWorkspacePublication(directory: string) {
   if (!(await FileSystem.getInfoAsync(uri)).exists) return;
   const parsed = safeParseJson(await FileSystem.readAsStringAsync(uri));
   const receipt = Receipt.parse(parsed.ok ? parsed.value : null);
-  if (await fileLibraryService.hasWorkspacePublication(receipt.token)) {
+  if (!('token' in receipt) || (await fileLibraryService.hasWorkspacePublication(receipt.token))) {
     await confirm(directory, receipt.length, receipt.compact);
   } else {
     if (receipt.compact)
@@ -119,10 +140,12 @@ export async function openWorkspaceFiles(folderId: string, signal: AbortSignal) 
     }));
     const compact = batch?.compactSlot !== undefined;
     if (batch) {
-      const uri = batch.directory + '/publication.json';
-      const receipt = Receipt.parse({ token, length: batch.length, files: candidates, compact });
-      await FileSystem.writeAsStringAsync(uri + '.part', JSON.stringify(receipt));
-      await FileSystem.moveAsync({ from: uri + '.part', to: uri });
+      await saveReceipt(batch.directory, {
+        token: token!,
+        length: batch.length,
+        files: candidates,
+        compact,
+      });
       if (compact)
         await FileSystem.moveAsync({
           from: batch.directory + '/exchange/' + batch.compactSlot,

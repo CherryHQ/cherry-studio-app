@@ -33,6 +33,8 @@ export type WorkspaceMount = {
 export type WorkspaceOperation = {
   project: string;
   folderKey?: string;
+  /** The caller can finish a disk-only checkpoint without a file-library transaction. */
+  compact?: true;
 } & (
   | {
       kind: 'run';

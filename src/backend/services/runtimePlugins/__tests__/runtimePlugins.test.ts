@@ -5,6 +5,7 @@ import {
   openWorkspaceFiles,
   openWorkspaceAttachments,
   recoverWorkspacePublication,
+  publishWorkspaceCompaction,
 } from '@/backend/services/file/workspace';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
@@ -20,6 +21,7 @@ jest.mock('@/backend/services/file/workspace', () => ({
   openWorkspaceFiles: jest.fn(),
   openWorkspaceAttachments: jest.fn(),
   recoverWorkspacePublication: jest.fn(),
+  publishWorkspaceCompaction: jest.fn(),
 }));
 jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
@@ -828,6 +830,29 @@ test('older binaries retain per-folder bindings after a change of default and re
   expect(c).not.toBe(a);
   expect(getRegion).not.toHaveBeenCalled();
   expect(selectRegistry).not.toHaveBeenCalled();
+});
+
+test('disk-only commits use the shared journal without publishing project files or exposing staging slots', async () => {
+  const { create, execute } = setup();
+  const runtime = create('new', true, true);
+  await runtime.install(selection, signal);
+  const done = { exitCode: 0, stdout: 'ok', stderr: '' };
+  const packed = { ...done, pendingLength: 100, compaction: { slot: 0, length: 24 } };
+  execute.mockResolvedValue(packed);
+  await expect(runtime.execute(null, command, signal)).resolves.toEqual(done);
+  await expect(
+    runtime.execute('A', { kind: 'install', manager: 'npm', packages: ['is-number'] }, signal),
+  ).resolves.toEqual(done);
+  const project = execute.mock.calls[0]![1].project;
+  expect(execute.mock.calls.map(([, job]) => job.compact)).toEqual([true, true]);
+  expect(publishWorkspaceCompaction).toHaveBeenCalledTimes(2);
+  expect(publishWorkspaceCompaction).toHaveBeenCalledWith(directory + '/projects/' + project, 24);
+  expect(openWorkspaceFiles).not.toHaveBeenCalled();
+  execute.mockResolvedValueOnce({ ...packed, pendingLength: 20 });
+  await expect(runtime.execute(null, command, signal)).rejects.toMatchObject({
+    code: 'incompatible',
+  });
+  expect(publishWorkspaceCompaction).toHaveBeenCalledTimes(2);
 });
 
 test('switching chats and folders reuses one disk and opens only the requested Cherry mount', async () => {

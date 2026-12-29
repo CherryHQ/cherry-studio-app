@@ -14,6 +14,7 @@ final class WorkspaceSession {
   private var marker: URL?
   private var sources: [String]?
   private var exchange: URL?
+  private var compactImage: URL?
   private var currentFile: String?
   private var scratch: URL?
   private var idle: (host: String, context: JSContext, transport: WorkspaceTransport)?
@@ -98,11 +99,11 @@ final class WorkspaceSession {
     if currentFile == name, let cached = files[name] { return cached }
     if let currentFile { try files.removeValue(forKey: currentFile)?.close() }
     currentFile = nil
-    guard let sources, let slot = Int(name.dropFirst(7)), slot >= 0 else { throw WorkspaceError.invalid }
+    guard let slot = Int(name.dropFirst(7)), slot >= 0 else { throw WorkspaceError.invalid }
     let url: URL
     let source = name.hasPrefix("source:")
     if source {
-      guard sources.indices.contains(slot),
+      guard let sources, sources.indices.contains(slot),
             let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
       else { throw WorkspaceError.invalid }
       let key = sources[slot]
@@ -114,6 +115,10 @@ final class WorkspaceSession {
       guard url.path.hasPrefix(base.path + "/"), url.deletingLastPathComponent().path.hasSuffix("/Data/Files"),
             url.lastPathComponent.range(of: #"^[a-fA-F0-9-]{36}(\.[^/]+)?$"#, options: .regularExpression) != nil
       else { throw WorkspaceError.invalid }
+    } else if let compactImage {
+      guard name == "staged:0" else { throw WorkspaceError.invalid }
+      url = compactImage
+      scratch = compactImage
     } else {
       guard name.hasPrefix("staged:"), let exchange else { throw WorkspaceError.invalid }
       url = exchange.appendingPathComponent(String(slot))
@@ -134,6 +139,7 @@ final class WorkspaceSession {
       files.removeAll()
       sources = nil
       exchange = nil
+      compactImage = nil
       currentFile = nil
       if let scratch { try? FileManager.default.removeItem(at: scratch) }
       scratch = nil
@@ -185,6 +191,12 @@ final class WorkspaceSession {
           exchange = folder.appendingPathComponent("exchange")
         }
       }
+      if operation?["compact"] as? Bool == true {
+        if let mount = operation?["mount"] as? Fields, mount["detached"] as? Bool != true {
+          throw WorkspaceError.invalid
+        }
+        compactImage = folder.appendingPathComponent("compact.img")
+      }
       let receipt = folder.appendingPathComponent("committed")
       marker = receipt
       if FileManager.default.fileExists(atPath: receipt.path) {
@@ -225,14 +237,16 @@ final class WorkspaceSession {
     guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
     if let marker, let output = value as? Fields, output["exitCode"] as? Int == 0 {
       let compact = output["compaction"] as? Fields
-      if (operation?["mount"] as? Fields)?["deferCommit"] as? Bool == true,
-         let changes = output["changes"] as? [Fields], !changes.isEmpty || compact != nil {
+      let coupled = (operation?["mount"] as? Fields)?["deferCommit"] as? Bool == true
+      let changed = (output["changes"] as? [Fields])?.isEmpty == false
+      if (coupled && changed) || (compact != nil && (coupled || compactImage != nil)) {
         if let compact {
           guard let slot = compact["slot"] as? Int, let count = compact["length"] as? NSNumber,
                 let size = UInt64(exactly: count), size < cursor else { throw WorkspaceError.invalid }
           let packed = try projectFile("staged:" + String(slot))
           guard try packed.seekToEnd() == size else { throw WorkspaceError.invalid }
           try packed.synchronize()
+          scratch = nil // Publication now owns the completed image.
         }
         // Only the library transaction can publish a coupled checkpoint.
         var candidate = output

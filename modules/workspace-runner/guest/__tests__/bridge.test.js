@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { runGuest } from '../bridge.js';
 import { installWorkspaceHost } from '../host.js';
 import { linuxNetwork } from '../network.js';
+import { createOverlay } from '../overlay.js';
 
 function fixture(syncCode) {
   const steps = [];
@@ -143,7 +144,7 @@ function hostFixture(io = {}) {
       if (name === 'kernel') return handles.read();
       return io.workspaceRead(name, offset, length);
     },
-    workspaceWrite: handles.write,
+    workspaceWrite: io.workspaceWrite ?? handles.write,
     workspaceTimers() {},
   };
   installWorkspaceHost(sdk, () => null, scope);
@@ -447,5 +448,71 @@ test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
     } else assert.equal(outcome.result.exitCode, reason === 'exit' ? 5 : 0);
     assert.ok(steps.includes('stop'));
     assert.throws(() => scope.workspaceResume(request), /No idle/);
+  },
+);
+
+test.each(['run', 'install'])(
+  'reclaims repeated block writes without a folder during %s',
+  async (kind) => {
+    const journal = new Uint8Array(18 * 1024 * 1024);
+    const packed = new Uint8Array(1024 * 1024);
+    const { scope, request, result, vm, steps } = hostFixture({
+      workspaceRead: (_, offset, length) => journal.subarray(offset, offset + length),
+      workspaceWrite(offset, data) {
+        journal.set(new Uint8Array(data), offset);
+        return true;
+      },
+      workspaceResize: (slot, size) => slot === 0 && size === 0,
+      workspaceStage(slot, offset, data) {
+        packed.set(new Uint8Array(data), offset);
+        return slot === 0;
+      },
+    });
+    request.operation =
+      kind === 'install'
+        ? {
+            kind,
+            manager: 'npm',
+            packages: ['demo'],
+            registry: 'https://registry.npmjs.org',
+            project: 'orders',
+          }
+        : request.operation;
+    request.operation.compact = true;
+    // Rewriting a 512 KiB working set crosses the same threshold for both paths.
+    let count = 0;
+    const exec = vm.exec;
+    vm.exec = async (program) => {
+      if (program === 'node' || program === 'npm') {
+        const block = new Uint8Array(4096).fill(++count);
+        await vm.store.save(
+          Array.from({ length: 128 }, (_, i) => [i, block]),
+          [],
+          { gen: count },
+        );
+        return { exitCode: 0 };
+      }
+      return exec(program);
+    };
+    let last;
+    for (let i = 0; i < 32; i++) {
+      if (!i) scope.workspaceStart(request);
+      else expect(scope.workspaceResume(request)).toBe(true);
+      last = await result();
+      expect(last.result.exitCode).toBe(0);
+      request.projectLength = last.length;
+    }
+    expect(last.length).toBeGreaterThan(16 * 1024 * 1024);
+    expect(last.result.compaction).toEqual({ slot: 0, length: expect.any(Number) });
+    const { length } = last.result.compaction;
+    expect(length).toBeLessThan(packed.length);
+    const reopened = createOverlay(
+      null,
+      { length, read: (offset, size) => packed.subarray(offset, offset + size) },
+      'disk',
+    );
+    await reopened.open('linux');
+    expect((await reopened.getBlocks([127])).get(127)[0]).toBe(32);
+    expect(steps.filter((x) => x === 'boot')).toHaveLength(1);
   },
 );

@@ -24,7 +24,7 @@ import {
 import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
 import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
 import { ensureProbed, publishInstallation, readInstallation } from './installation';
-import { runMountedProject } from './mount';
+import { executeProject, runMountedProject } from './mount';
 import { createProjectBindings, ProjectJob, type ProjectRunner } from './projects';
 import { selectRegistry } from './registries';
 import { describeRelease, pluginFailure } from './workflow';
@@ -400,7 +400,9 @@ export function createRuntimePlugins(
     }
     // Only the native installer may mount verified archives. Never put a different
     // ext4 system under a live project, or replay a user command to apply an upgrade.
-    const result = await engine.execute(
+    const result = await executeProject(
+      engine,
+      root,
       { ...installation, releases: additions },
       { kind: 'extend', project },
       signal,
@@ -479,7 +481,7 @@ export function createRuntimePlugins(
               signal: linked,
             });
           }
-          return await engine.execute(installation, operation, linked);
+          return await executeProject(engine, root, installation, operation, linked);
         } finally {
           release();
         }

@@ -36,6 +36,7 @@ public final class WorkspaceFiles implements AutoCloseable {
   private final File documents;
   private JSONArray sources;
   private File exchange;
+  private File compactImage;
   private String currentFile;
 
   public WorkspaceFiles(File root, File bundled, JSONArray hosts, File documents) {
@@ -108,15 +109,19 @@ public final class WorkspaceFiles implements AutoCloseable {
     boolean source = name.startsWith("source:");
     require(source || name.startsWith("staged:"));
     int slot = Integer.parseInt(name.substring(7));
-    require(slot >= 0 && sources != null);
+    require(slot >= 0);
     File target;
     if (source) {
+      require(sources != null);
       String key = sources.getString(slot);
       require(!key.startsWith("/") && key.indexOf('\0') < 0);
       target = new File(documents, key);
       require(target.getPath().startsWith(documents.getPath() + "/") &&
           target.getParent().endsWith("/Data/Files") &&
           target.getName().matches("[a-fA-F0-9-]{36}(\\.[^/]+)?"));
+    } else if (compactImage != null) {
+      require(slot == 0);
+      target = scratch = compactImage;
     } else {
       require(exchange != null);
       target = new File(exchange, Integer.toString(slot));
@@ -228,6 +233,10 @@ public final class WorkspaceFiles implements AutoCloseable {
           require(exchange.isDirectory());
         }
       }
+      if (operation.optBoolean("compact")) {
+        require(mount == null || mount.optBoolean("detached"));
+        compactImage = new File(project, "compact.img");
+      }
       File marker = new File(project, "committed");
       checkPath(marker);
       committed = new AtomicFile(marker);
@@ -265,12 +274,14 @@ public final class WorkspaceFiles implements AutoCloseable {
       // a fresh call opens the previous cursor and rejects this speculative warm state.
       JSONObject output = (JSONObject) value;
       JSONObject compact = output.optJSONObject("compaction");
-      if (sources != null && operation.getJSONObject("mount").optBoolean("deferCommit")
-          && (output.getJSONArray("changes").length() > 0 || compact != null)) {
+      boolean coupled = sources != null && operation.getJSONObject("mount").optBoolean("deferCommit");
+      if ((coupled && output.getJSONArray("changes").length() > 0) ||
+          (compact != null && (coupled || compactImage != null))) {
         if (compact != null) {
           RandomAccessFile packed = projectFile("staged:" + compact.getInt("slot"));
           require(packed.length() == compact.getLong("length") && packed.length() < cursor);
           packed.getFD().sync();
+          scratch = null; // Publication now owns the completed image.
         }
         output.put("pendingLength", cursor);
         reusable = interactive && response.optBoolean("reusable", false);

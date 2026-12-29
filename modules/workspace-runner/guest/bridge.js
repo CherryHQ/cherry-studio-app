@@ -52,10 +52,10 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     system: installing ? null : { length: systemLength, read: reader('system') },
     project: { length: projectLength, read: reader('project'), write },
   };
-  if (online && operation.mount?.deferCommit) {
+  if (mode === 'execute' && (operation.compact || operation.mount?.deferCommit)) {
     options.compact = (store, result) => {
       // Source and staged handles are separate. Reuse a staging slot not published by the command.
-      const slot = result.changes.reduce(
+      const slot = (result.changes ?? []).reduce(
         (next, change) => Math.max(next, (change.slot ?? -1) + 1),
         0,
       );

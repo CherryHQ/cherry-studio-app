@@ -27,6 +27,7 @@ import {
   openWorkspaceFiles,
   openWorkspaceAttachments,
   recoverWorkspacePublication,
+  publishWorkspaceCompaction,
 } from '../workspace';
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -267,6 +268,64 @@ describe('fileStorage', () => {
     expect(testState.writes).toHaveLength(0);
   });
 
+  function checkpointDisk(directory: string, interruptAt: string) {
+    const diskFiles = new Map([[directory + '/committed', '32']]);
+    jest.mocked(disk.getInfoAsync).mockImplementation(async (uri) =>
+      diskFiles.has(uri)
+        ? {
+            exists: true,
+            uri,
+            size: diskFiles.get(uri)!.length,
+            isDirectory: false,
+            modificationTime: 1,
+          }
+        : { exists: false, uri, isDirectory: false },
+    );
+    jest.mocked(disk.writeAsStringAsync).mockImplementation(async (uri, data) => {
+      diskFiles.set(uri, data);
+    });
+    jest.mocked(disk.readAsStringAsync).mockImplementation(async (uri) => diskFiles.get(uri)!);
+    jest.mocked(disk.deleteAsync).mockImplementation(async (uri) => {
+      diskFiles.delete(uri);
+    });
+    let interrupt = true;
+    jest.mocked(disk.moveAsync).mockImplementation(async ({ from, to }) => {
+      if (interrupt && to === interruptAt) throw new Error('power loss');
+      diskFiles.set(to, diskFiles.get(from)!);
+      diskFiles.delete(from);
+    });
+
+    return {
+      diskFiles,
+      resume() {
+        interrupt = false;
+      },
+    };
+  }
+
+  test.each(['committed', 'project.img'])(
+    'recovers a standalone packed disk after interruption at %s',
+    async (name) => {
+      const directory = 'file:///standalone';
+      const { diskFiles, resume } = checkpointDisk(directory, directory + '/' + name);
+      const old = directory + '/project.img';
+      diskFiles.set(old, 'a'.repeat(32));
+      diskFiles.set(directory + '/compact.img', 'packed');
+      await expect(publishWorkspaceCompaction(directory, 6)).rejects.toThrow('power loss');
+      expect(diskFiles.has(directory + '/publication.json')).toBe(true);
+      expect(diskFiles.get(directory + '/committed')).toBe('32');
+      resume();
+      await recoverWorkspacePublication(directory);
+      await recoverWorkspacePublication(directory);
+      expect(diskFiles).toEqual(
+        new Map([
+          [old, 'packed'],
+          [directory + '/committed', '6'],
+        ]),
+      );
+    },
+  );
+
   test.each([
     [true, false],
     [true, true],
@@ -292,32 +351,8 @@ describe('fileStorage', () => {
         const directory = 'file:///state';
         const marker = directory + '/committed';
         const receipt = directory + '/publication.json';
-        const diskFiles = new Map([[marker, '32']]);
+        const { diskFiles, resume } = checkpointDisk(directory, marker);
         if (compact) diskFiles.set(directory + '/exchange/3', 'a'.repeat(64));
-        jest.mocked(disk.getInfoAsync).mockImplementation(async (uri) =>
-          diskFiles.has(uri)
-            ? {
-                exists: true,
-                uri,
-                size: diskFiles.get(uri)!.length,
-                isDirectory: false,
-                modificationTime: 1,
-              }
-            : { exists: false, uri, isDirectory: false },
-        );
-        jest.mocked(disk.writeAsStringAsync).mockImplementation(async (uri, data) => {
-          diskFiles.set(uri, data);
-        });
-        jest.mocked(disk.readAsStringAsync).mockImplementation(async (uri) => diskFiles.get(uri)!);
-        jest.mocked(disk.deleteAsync).mockImplementation(async (uri) => {
-          diskFiles.delete(uri);
-        });
-        let interrupt = true;
-        jest.mocked(disk.moveAsync).mockImplementation(async ({ from, to }) => {
-          if (interrupt && to === marker) throw new Error('power loss');
-          diskFiles.set(to, diskFiles.get(from)!);
-          diskFiles.delete(from);
-        });
         const mount = await openWorkspaceFiles(folder.id, new AbortController().signal);
         if (!committed) {
           jest.mocked<() => string>(v7).mockReturnValueOnce('00000000-0000-7000-8000-000000000002');
@@ -340,7 +375,7 @@ describe('fileStorage', () => {
           filename: 'data.bin',
         });
         expect(blob.exists).toBe(true);
-        interrupt = false;
+        resume();
         await recoverWorkspacePublication(directory);
         await recoverWorkspacePublication(directory);
         expect(diskFiles.has(receipt)).toBe(false);
