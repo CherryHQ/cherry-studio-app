@@ -302,21 +302,28 @@ describe('tool message detail sheets', () => {
     expect(findByTestID('tool-part-trigger').props.title).toBe('calculator');
   });
 
-  it('flags a rejected file query and keeps the original result in its detail sheet', async () => {
-    const part = makeToolPart({
-      toolName: 'query_data',
-      toolRef: { source: 'builtin', capabilityId: 'query_data' },
-      output: { status: 'error', message: 'Duplicate header.' },
-    });
-    await render(<GenericToolPart part={part} />);
-    const trigger = findByTestID('tool-part-trigger');
-    expect(trigger.props).toMatchObject({
-      statusText: 'chat.tool.callError',
-      statusTone: 'danger',
-    });
-    await act(async () => trigger.props.onPress());
-    expect(findByTestID('mock-code-block').props.code).toContain('Duplicate header.');
-  });
+  it.each([
+    ['query_data', 'Duplicate header.'],
+    ['library_authorize_file', 'File version is stale.'],
+    ['create_workspace_folder', 'A new folder name is required.'],
+  ])(
+    'flags a rejected %s call and keeps the error in its detail sheet',
+    async (toolName, message) => {
+      const part = makeToolPart({
+        toolName,
+        toolRef: { source: 'builtin', capabilityId: toolName },
+        output: { status: 'error', message },
+      });
+      await render(<GenericToolPart part={part} />);
+      const trigger = findByTestID('tool-part-trigger');
+      expect(trigger.props).toMatchObject({
+        statusText: 'chat.tool.callError',
+        statusTone: 'danger',
+      });
+      await act(async () => trigger.props.onPress());
+      expect(findByTestID('mock-code-block').props.code).toContain(message);
+    },
+  );
 
   it('leaves an unrelated tool with a matching name and payload alone', async () => {
     const part = makeToolPart({

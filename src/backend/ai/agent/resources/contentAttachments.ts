@@ -6,7 +6,10 @@ import {
 } from '@/backend/services/file/attachments';
 import type { FileAttachmentFact } from '@/shared/contracts/fileAttachment';
 import { filenameExtension } from '@/shared/data/types/file';
-import { MAX_TEXT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
+import {
+  MAX_DOCUMENT_ATTACHMENT_BYTES,
+  MAX_TEXT_ATTACHMENT_BYTES,
+} from '@/shared/utils/fileAttachmentPolicy';
 
 import type {
   RuntimeDocumentAttachmentPart,
@@ -24,6 +27,16 @@ function fileReferenceText(file: FileAttachmentFact, tools: readonly RuntimeTool
   const ext = filenameExtension(file.name);
   if (ext === 'zip' || file.mediaType === 'application/zip')
     return available('read_archive') ? `${note} Use read_archive with the fileEntryId.` : note;
+  if (
+    ext === 'sqlite' ||
+    ext === 'sqlite3' ||
+    ['application/vnd.sqlite3', 'application/x-sqlite3'].includes(file.mediaType.toLowerCase())
+  ) {
+    if (!available('query_data')) return note;
+    return file.size <= MAX_DOCUMENT_ATTACHMENT_BYTES
+      ? `${note} For a standalone SQLite database use query_data with the fileEntryId and format="sqlite".`
+      : `${note} This file exceeds the ${MAX_DOCUMENT_ATTACHMENT_BYTES / 1024 / 1024} MiB SQLite limit.`;
+  }
   const table =
     ['csv', 'tsv', 'jsonl', 'ndjson'].includes(ext ?? '') ||
     ['text/csv', 'text/tab-separated-values', 'application/x-ndjson'].includes(file.mediaType);

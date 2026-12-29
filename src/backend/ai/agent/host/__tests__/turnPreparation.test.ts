@@ -18,6 +18,7 @@ import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { FileEntryIdSchema, FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { MAX_DOCUMENT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
 import {
@@ -694,6 +695,8 @@ describe('turn preparation', () => {
   test.each([
     ['app.log', 'text/plain', 'scan_text'],
     ['orders.csv', 'text/csv', 'query_data'],
+    ['orders.sqlite', 'application/octet-stream', 'query_data'],
+    ['orders.db', 'application/vnd.sqlite3', 'query_data'],
     ['bundle.zip', 'application/zip', 'read_archive'],
   ])('guides large %s references only to available tools', async (name, mediaType, expected) => {
     const harness = createHarness();
@@ -719,6 +722,36 @@ describe('turn preparation', () => {
     });
     expect(harness.files.readAsBytes).not.toHaveBeenCalled();
   });
+
+  test.each([
+    [MAX_DOCUMENT_ATTACHMENT_BYTES, 'auto', expect.stringMatching(/query_data.*"sqlite"/)],
+    [MAX_DOCUMENT_ATTACHMENT_BYTES + 1, 'auto', expect.stringContaining('MiB SQLite limit')],
+    [1024, 'deny', expect.not.stringContaining('query_data')],
+  ] as const)(
+    'SQLite guidance respects size %i and query permission %s',
+    async (size, approval, expectedText) => {
+      const harness = createHarness();
+      const file = fact(FILE_ENTRY_ID, 'orders.sqlite3', 'application/octet-stream', size);
+      harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+      harness.getSystemTools.mockResolvedValue([
+        tool('query_data', approval),
+        tool('read_file', 'auto'),
+        tool('scan_text', 'auto'),
+      ]);
+      const plan = await prepareTurn(
+        harness.dependencies,
+        {
+          ...textInput(),
+          parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: file.mediaType }],
+        },
+        new AbortController().signal,
+      );
+      const part = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+      expect(part).toMatchObject({ text: expectedText });
+      expect(part).toMatchObject({ text: expect.not.stringMatching(/read_file|scan_text/) });
+      expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+    },
+  );
 
   test('the tool can continue beyond the sent excerpt without another read until the revision changes', async () => {
     const harness = createHarness();

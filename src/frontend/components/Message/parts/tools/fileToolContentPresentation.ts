@@ -36,6 +36,8 @@ export function isFileOperationRejected(part: ToolMessagePart): boolean {
   if (
     name !== 'search_file_content' &&
     name !== 'library_read_file' &&
+    name !== 'library_authorize_file' &&
+    name !== 'create_workspace_folder' &&
     !builtInToolsWithPromptRole('fileWorkflow').has(name)
   )
     return false;
