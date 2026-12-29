@@ -1,6 +1,28 @@
 #import <React/RCTBridgeModule.h>
 #import <UIKit/UIKit.h>
 
+// Search only the mounted row, without starting selection or changing the attributed string.
+static BOOL FindPassage(UIView *view, NSString *passage, UITextView **found, NSUInteger *offset) {
+  if (view.hidden || view.alpha == 0) return YES;
+  if ([view isKindOfClass:UITextView.class]) {
+    UITextView *text = (UITextView *)view;
+    if (text.editable) return YES;
+    NSString *string = text.textStorage.string;
+    NSRange hit = [string rangeOfString:passage options:NSLiteralSearch];
+    if (hit.location == NSNotFound) return YES;
+    if (*found || [string rangeOfString:passage options:NSLiteralSearch
+                                 range:NSMakeRange(hit.location + 1, string.length - hit.location - 1)].location != NSNotFound)
+      return NO;
+    *found = text;
+    *offset = hit.location;
+    return YES;
+  }
+  for (UIView *child in view.subviews) {
+    if (!FindPassage(child, passage, found, offset)) return NO;
+  }
+  return YES;
+}
+
 // Only search the message's registered prose blocks. A long reply can contain
 // several independent native text views, even within a single Markdown part.
 static void FindTextView(UIView *view, CGPoint point, UITextView **best, CGFloat *distance) {
@@ -36,6 +58,35 @@ RCT_EXPORT_MODULE()
 
 + (BOOL)requiresMainQueueSetup { return NO; }
 - (dispatch_queue_t)methodQueue { return dispatch_get_main_queue(); }
+
+RCT_EXPORT_METHOD(locate:(double)tag
+                  passage:(NSString *)passage
+                  start:(double)start
+                  length:(double)length
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+  UIView *row = [self.viewRegistry_DEPRECATED viewForReactTag:@(tag)];
+  UITextView *text = nil;
+  NSUInteger offset = 0;
+  if (!row.window || start < 0 || length <= 0 || start + length > passage.length ||
+      !FindPassage(row, passage, &text, &offset) || !text) {
+    resolve(nil);
+    return;
+  }
+  UITextPosition *from = [text positionFromPosition:text.beginningOfDocument offset:offset + (NSUInteger)start];
+  UITextPosition *to = from ? [text positionFromPosition:from offset:(NSInteger)length] : nil;
+  UITextRange *range = to ? [text textRangeFromPosition:from toPosition:to] : nil;
+  NSMutableArray *rects = [NSMutableArray array];
+  if (range) {
+    for (UITextSelectionRect *selection in [text selectionRectsForRange:range]) {
+      CGRect rect = [text convertRect:selection.rect toView:row];
+      if (CGRectIsEmpty(rect) || !CGRectContainsRect(row.bounds, rect)) continue;
+      [rects addObject:@{@"left": @(rect.origin.x), @"top": @(rect.origin.y),
+                         @"width": @(rect.size.width), @"height": @(rect.size.height)}];
+    }
+  }
+  resolve(rects);
+}
 
 RCT_EXPORT_METHOD(select:(NSArray<NSNumber *> *)tags
                   x:(double)x

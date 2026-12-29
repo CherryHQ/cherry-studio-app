@@ -50,6 +50,7 @@ const MAINTAIN_TURN_LIST_POSITION = {
 } as const;
 
 type TurnRowExtraData = DirectoryLabels & {
+  currentTurnId?: string;
   isFetchNextPageError: boolean;
   isFetchingNextPage: boolean;
   loadMore(): void;
@@ -91,6 +92,7 @@ const DirectoryRow = memo(function DirectoryRow({
   const turnNumber = (totalCount ?? rowCount) - (rowCount - 1 - index);
   const number = (numbersFromLatest ? rowCount - index : turnNumber).toLocaleString(locale);
   const preview = item.preview || noText;
+  const current = item.id === extraData.currentTurnId;
   const targetProgress =
     totalCount !== undefined && totalCount > 1 ? (turnNumber - 1) / (totalCount - 1) : undefined;
 
@@ -98,19 +100,29 @@ const DirectoryRow = memo(function DirectoryRow({
     <Pressable
       accessibilityLabel={rowLabel(number, preview)}
       accessibilityRole="button"
+      accessibilityState={{ selected: current }}
       className={cn(
         'min-h-11 flex-row items-center gap-2 py-2 pr-4 pl-2.5 active:bg-secondary',
         pressSurface.panel.itemRadiusClassName,
+        current && 'bg-secondary',
       )}
       onPress={() => select(targetProgress)}
     >
       <Text
-        className="min-w-6 shrink-0 text-muted-foreground text-xs tabular-nums"
+        className={cn(
+          'min-w-6 shrink-0 text-xs tabular-nums',
+          current ? 'font-semibold text-primary' : 'text-muted-foreground',
+        )}
         numberOfLines={1}
       >
         {numbersFromLatest ? `−${number}` : number}
       </Text>
-      <Typography.Compact fit="remaining" tone="popover" numberOfLines={1}>
+      <Typography.Compact
+        emphasis={current ? 'strong' : undefined}
+        fit="remaining"
+        tone="popover"
+        numberOfLines={1}
+      >
         {preview}
       </Typography.Compact>
     </Pressable>
@@ -128,6 +140,7 @@ function renderTurnListItem({ extraData, item }: LegendListRenderItemProps<TurnL
 }
 
 export function DirectoryList<T extends DirectoryItem>({
+  currentTurnId,
   hasNextPage,
   isFetchNextPageError,
   isFetchingNextPage,
@@ -139,6 +152,7 @@ export function DirectoryList<T extends DirectoryItem>({
   rows,
   totalCount,
 }: {
+  currentTurnId?: string;
   hasNextPage: boolean;
   isFetchNextPageError: boolean;
   isFetchingNextPage: boolean;
@@ -160,6 +174,12 @@ export function DirectoryList<T extends DirectoryItem>({
     }));
     return hasNextPage ? [{ kind: 'load-more' }, ...turnItems] : turnItems;
   }, [hasNextPage, rows, onSelect]);
+  // Capture alignment only at mount. Older pages may prepend while the reader is scrolling.
+  const [initialScrollIndex] = useState(() => {
+    if (!currentTurnId) return;
+    const index = items.findIndex((item) => item.kind === 'turn' && item.turn.id === currentTurnId);
+    return index < 0 ? undefined : { index, viewPosition: 0.5 };
+  });
   const contentStyle = useResolveClassNames(pressSurface.panel.containerPaddingClassName);
   const verticalPadding =
     Number(contentStyle.paddingTop ?? contentStyle.paddingVertical ?? contentStyle.padding ?? 0) +
@@ -221,6 +241,7 @@ export function DirectoryList<T extends DirectoryItem>({
   const listExtraData = useMemo<TurnRowExtraData>(
     () => ({
       ...labels,
+      currentTurnId,
       isFetchNextPageError,
       isFetchingNextPage,
       loadMore,
@@ -230,6 +251,7 @@ export function DirectoryList<T extends DirectoryItem>({
       totalCount,
     }),
     [
+      currentTurnId,
       isFetchNextPageError,
       isFetchingNextPage,
       labels,
@@ -250,7 +272,8 @@ export function DirectoryList<T extends DirectoryItem>({
       estimatedItemSize={ESTIMATED_ROW_HEIGHT}
       extraData={listExtraData}
       getItemType={turnListItemType}
-      initialScrollAtEnd
+      initialScrollAtEnd={!initialScrollIndex}
+      initialScrollIndex={initialScrollIndex}
       keyboardShouldPersistTaps="always"
       keyExtractor={turnListItemKey}
       maintainVisibleContentPosition={MAINTAIN_TURN_LIST_POSITION}

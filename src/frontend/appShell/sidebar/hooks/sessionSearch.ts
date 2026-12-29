@@ -5,7 +5,7 @@ import type { ApiClient } from '@/shared/data/api/types';
 
 export type SessionSearchResult =
   | { kind: 'session'; item: AgentSessionEntity }
-  | { kind: 'message'; item: SessionMessageContentSearchItem };
+  | { kind: 'message'; item: SessionMessageContentSearchItem; query: string };
 
 /** The initial query loads both groups; each continuation advances only its own source. */
 export async function searchSessions(
@@ -46,7 +46,11 @@ export async function searchSessions(
             {
               key: 'messages',
               title: labels.messages,
-              items: messages.items.map((item) => ({ kind: 'message' as const, item })),
+              items: messages.items.map((item) => ({
+                kind: 'message' as const,
+                item,
+                query: input.query,
+              })),
               nextCursor: messages.nextCursor,
             },
           ]

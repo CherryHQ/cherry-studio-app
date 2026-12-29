@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { Keyboard } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
@@ -6,10 +6,15 @@ import { haptics } from '../../haptics';
 import { useEdgePanel } from '../../motion/use-edge-panel';
 
 /** Only a successful history jump commits the new reading indicator. */
-export function useTurnDirectory(scrollProgress: SharedValue<number>) {
+export function useTurnDirectory(
+  scrollProgress: SharedValue<number>,
+  getCurrentTurnId?: () => string | undefined,
+) {
+  const [currentTurnId, setCurrentTurnId] = useState<string>();
   const { open, close, isOpen, hasExited, motion, isPresented } = useEdgePanel({
     entrance: 'expand',
     onOpen() {
+      setCurrentTurnId(getCurrentTurnId?.());
       haptics.light();
       Keyboard.dismiss();
     },
@@ -24,5 +29,5 @@ export function useTurnDirectory(scrollProgress: SharedValue<number>) {
     },
     [close, isPresented, scrollProgress],
   );
-  return { isOpen, hasExited, open, close, motion, select, scrollProgress };
+  return { isOpen, hasExited, open, close, motion, select, scrollProgress, currentTurnId };
 }

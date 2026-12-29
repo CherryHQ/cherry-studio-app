@@ -1,16 +1,22 @@
 package com.margelo.nitro.cherrystudio.ui
 
+import android.graphics.Path
+import android.graphics.RectF
 import android.os.Bundle
+import android.text.TextUtils
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.WritableArray
+import com.facebook.react.uimanager.IllegalViewOperationException
 import com.facebook.react.uimanager.UIManagerHelper
 import java.text.BreakIterator
 
@@ -23,6 +29,79 @@ internal class CherryMessageSelection(context: ReactApplicationContext) :
     private var selection: Selection? = null
 
     override fun getName() = NAME
+
+    // Read the existing glyph layout once. Never focus the view or replace its selection.
+    @ReactMethod
+    fun locate(tag: Double, passage: String, start: Double, length: Double, promise: Promise) {
+        reactApplicationContext.runOnUiQueueThread {
+            val id = tag.toInt()
+            val manager = UIManagerHelper.getUIManagerForReactTag(reactApplicationContext, id)
+            val row = try {
+                manager?.resolveView(id)
+            } catch (_: IllegalViewOperationException) {
+                // The list can unmount the requested row before the UI thread runs.
+                null
+            }
+            val hit = PassageHit(passage)
+            if (row == null || !row.isAttachedToWindow || start < 0 || length <= 0 ||
+                start + length > passage.length || !hit.visit(row)) {
+                promise.resolve(null)
+                return@runOnUiQueueThread
+            }
+            promise.resolve(hit.rects(row, start.toInt(), length.toInt()))
+        }
+    }
+
+    private class PassageHit(val passage: String) {
+        private var found: TextView? = null
+        private var offset = 0
+
+        // A second match, including in another Markdown block, is ambiguous.
+        fun visit(view: View): Boolean {
+            if (view.visibility != View.VISIBLE || view.alpha == 0f) return true
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) if (!visit(view.getChildAt(index))) return false
+            } else if (view is TextView && !view.onCheckIsTextEditor()) {
+                val index = TextUtils.indexOf(view.text, passage)
+                if (index < 0) return true
+                if (found != null || TextUtils.indexOf(view.text, passage, index + 1) >= 0) return false
+                found = view
+                offset = index
+            }
+            return true
+        }
+
+        fun rects(row: View, start: Int, length: Int): WritableArray? {
+            val text = found ?: return null
+            val layout = text.layout ?: return null
+            val from = offset + start
+            val end = from + length
+            if (end > layout.text.length) return null
+            val origin = IntArray(2)
+            val point = IntArray(2)
+            row.getLocationInWindow(origin)
+            text.getLocationInWindow(point)
+            val dx = point[0] - origin[0] + text.totalPaddingLeft - text.scrollX
+            val dy = point[1] - origin[1] + text.totalPaddingTop - text.scrollY
+            val density = row.resources.displayMetrics.density.toDouble()
+            val path = Path()
+            val rect = RectF()
+            val rects = Arguments.createArray()
+            for (line in layout.getLineForOffset(from)..layout.getLineForOffset(end - 1)) {
+                layout.getSelectionPath(maxOf(from, layout.getLineStart(line)), minOf(end, layout.getLineEnd(line)), path)
+                path.computeBounds(rect, true)
+                rect.offset(dx.toFloat(), dy.toFloat())
+                if (rect.isEmpty || rect.left < 0 || rect.top < 0 || rect.right > row.width || rect.bottom > row.height) continue
+                rects.pushMap(Arguments.createMap().apply {
+                    putDouble("left", rect.left / density)
+                    putDouble("top", rect.top / density)
+                    putDouble("width", rect.width() / density)
+                    putDouble("height", rect.height() / density)
+                })
+            }
+            return rects
+        }
+    }
 
     @ReactMethod
     fun select(tags: ReadableArray, x: Double, y: Double, promise: Promise) {

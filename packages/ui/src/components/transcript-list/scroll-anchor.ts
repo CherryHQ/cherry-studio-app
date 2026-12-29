@@ -1,5 +1,17 @@
 export type TranscriptAnchor = Readonly<{ key: string; offset: number }> | null;
 
+/** Preserve a whole short message. For deeper hits leave room above for the preceding lines. */
+export function getSearchViewOffset(
+  matchTop: number,
+  messageHeight: number,
+  readingHeight: number,
+  topInset: number,
+) {
+  if (readingHeight <= 0 || messageHeight <= readingHeight || matchTop <= readingHeight * 0.58)
+    return;
+  return topInset + readingHeight / 3 - matchTop;
+}
+
 export type MessageListRestoreTarget = Readonly<{
   align: 'end' | 'start';
   index: number;

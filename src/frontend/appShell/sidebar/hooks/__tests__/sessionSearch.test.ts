@@ -36,7 +36,7 @@ describe('global conversation search', () => {
       {
         key: 'messages',
         title: 'Messages',
-        items: [{ kind: 'message', item: { messageId: 'message-2' } }],
+        items: [{ kind: 'message', item: { messageId: 'message-2' }, query: '计划' }],
         nextCursor: undefined,
       },
     ]);

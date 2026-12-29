@@ -1,6 +1,6 @@
 import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
 
-import type { MessageListItem } from '@/frontend/components/Message';
+import type { MessageListItem, MessageListProps } from '@/frontend/components/Message';
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type {
   AgentMessageView,
@@ -233,7 +233,7 @@ export type ConversationHistoryView = {
   hasOlderMessages: boolean;
   hasUnfetchedOlderMessages?: boolean;
   hiddenUserTurnCount?: number;
-  initialScrollTarget?: 'end' | { messageId: string };
+  initialScrollTarget?: MessageListProps['initialScrollTarget'];
   loadOlder(): Promise<void>;
   loadNewer(): Promise<void>;
   retry(): Promise<void>;

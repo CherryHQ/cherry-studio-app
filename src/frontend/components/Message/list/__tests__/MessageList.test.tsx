@@ -180,6 +180,11 @@ jest.mock('@legendapp/list/keyboard', () => {
   };
 });
 
+const mockLocateText = jest.fn();
+jest.mock('@test/cherry-ui/message-selection', () => ({
+  locateMessageText: (...args: unknown[]) => mockLocateText(...args),
+}));
+
 jest.mock('@test/cherry-ui/scroll-interaction', () =>
   jest.requireActual('@test/cherry-ui').forward('ScrollInteractionBoundary'),
 );
@@ -241,6 +246,8 @@ jest.mock('@cherrystudio/ui/motion-preferences', () => ({
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
+    __esModule: true,
+    default: { View: jest.requireActual('react-native').View },
     useAnimatedRef: () =>
       React.useMemo(() => {
         const ref = (view: object) => {
@@ -586,6 +593,7 @@ describe('MessageList scroll-controller ownership', () => {
     expect(ref.current?.getVisibleRowSnapshot?.()).toEqual({
       dataKey: 'session-1',
       scrollOffset: 245,
+      viewportHeight: 400,
       rows: [
         { id: 'row-1', top: 256, bottom: 436 },
         { id: 'row-5', top: 1056, bottom: 1306 },
@@ -1020,6 +1028,95 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToIndex).not.toHaveBeenCalled();
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
     expect(onTargetRestored).not.toHaveBeenCalled();
+  });
+
+  test('measures only the search hit before revealing the list and clears it on drag', async () => {
+    mockListState.sizeAtIndex = (index) => (index === 1 ? 1800 : 200);
+    const match = { text: 'meet at the cafe', start: 12, length: 4 };
+    const rect = { left: 20, top: 1200, width: 44, height: 22 };
+    const onReady = jest.fn();
+    mockLocateText.mockReset().mockResolvedValue([rect]);
+    const messages = [
+      createMessage('question', 'user'),
+      { ...createMessage('answer', 'assistant'), status: 'success' as const },
+    ];
+    act(() => {
+      renderer = create(
+        <MessageList
+          {...listProps(messages, {
+            contentTopInset: 100,
+            initialScrollTarget: { messageId: 'answer', match },
+            onReady,
+          })}
+        />,
+      );
+    });
+    await loadList();
+    expect(mockLocateText).toHaveBeenCalledTimes(1);
+    expect(mockListScrollToIndex.mock.calls).toEqual([
+      [{ animated: false, index: 1, viewOffset: 100, viewPosition: 0 }],
+      [{ animated: false, index: 1, viewOffset: -1000, viewPosition: 0 }],
+    ]);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    const marks = () => renderer!.root.findAll((node) => node.props.style === rect);
+    expect(marks().length).toBeGreaterThan(0);
+    act(() => mockLatestListProps?.onScrollBeginDrag?.());
+    expect(marks()).toHaveLength(0);
+    expect(mockLocateText).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    { reason: 'the whole message fits', found: true },
+    { reason: 'the passage is ambiguous or unavailable', found: false },
+  ])('keeps the original position when $reason', async ({ found }) => {
+    const rect = { left: 20, top: 260, width: 44, height: 22 };
+    mockListState.sizeAtIndex = () => 290;
+    mockLocateText.mockReset().mockResolvedValue(found ? [rect] : null);
+    const onReady = jest.fn();
+    act(() => {
+      renderer = create(
+        <MessageList
+          {...listProps([{ ...createMessage('answer', 'assistant'), status: 'success' }], {
+            contentTopInset: 100,
+            initialScrollTarget: {
+              messageId: 'answer',
+              match: { text: 'cafe', start: 0, length: 4 },
+            },
+            onReady,
+          })}
+        />,
+      );
+    });
+    await loadList();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(mockListScrollToIndex).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAll((node) => node.props.style === rect).length > 0).toBe(found);
+  });
+
+  test('a drag during text measurement cancels the second placement and its highlight', async () => {
+    const measurement = Promise.withResolvers<unknown>();
+    mockLocateText.mockReset().mockReturnValue(measurement.promise);
+    const rect = { left: 20, top: 1200, width: 44, height: 22 };
+    const match = { text: 'cafe', start: 0, length: 4 };
+    act(() => {
+      renderer = create(
+        <MessageList
+          {...listProps([{ ...createMessage('answer', 'assistant'), status: 'success' }], {
+            initialScrollTarget: { messageId: 'answer', match },
+          })}
+        />,
+      );
+    });
+    await loadList();
+    expect(mockLocateText).toHaveBeenCalledTimes(1);
+    act(() => mockLatestListProps?.onScrollBeginDrag?.());
+    await act(async () => {
+      measurement.resolve([rect]);
+      await measurement.promise;
+    });
+    act(flushAnimationFrames);
+    expect(mockListScrollToIndex).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAll((node) => node.props.style === rect)).toHaveLength(0);
   });
 
   test('places a search target below the header instead of restoring the saved anchor', async () => {

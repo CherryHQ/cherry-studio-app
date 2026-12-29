@@ -2,6 +2,7 @@ import type { ComponentType, PropsWithChildren, ReactElement, ReactNode, Ref } f
 import type { ScrollViewProps } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
+import type { MessageTextMatch } from '../message-row/message-selection';
 import type { TranscriptAnchor } from './scroll-anchor';
 import type { FollowingReason } from './use-viewport-follow-state';
 
@@ -31,7 +32,7 @@ export type TranscriptListOptions = {
   extraData?: unknown;
   initialLayoutReady?: boolean;
   /** Applied once per dataKey, before restoring a saved reading position. */
-  initialScrollTarget?: 'end' | { messageId: string };
+  initialScrollTarget?: 'end' | { messageId: string; match?: MessageTextMatch };
   /** The loaded window ends before the current conversation's live edge. */
   hasNewerMessages?: boolean;
   /** Omit when the parent resizes the viewport to avoid the keyboard. */
@@ -55,6 +56,7 @@ export type TranscriptVisibleRow = { id: string; top: number; bottom: number };
 export type TranscriptVisibleRowSnapshot = {
   dataKey?: string;
   scrollOffset: number;
+  viewportHeight?: number;
   /** Measured rows in the render window, in scroll content coordinates. */
   rows: readonly TranscriptVisibleRow[];
 };

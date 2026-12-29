@@ -23,7 +23,7 @@ import {
   useChatShareFooterHeight,
   useIsChatShareSelecting,
 } from '../../../../share/chatShareSelection';
-import type { ChatTurnNavigator } from '../../chatTurns';
+import { type ChatTurnNavigator, getReadingTurnId } from '../../chatTurns';
 import { useMessageListInitialRenderGate } from '../../hooks/useMessageListInitialRenderGate';
 import { ChatArtifactsDrawer } from '../ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from '../ChatHistoryErrorBanner';
@@ -172,6 +172,16 @@ export function ChatTranscript({
       {showTurnDirectory && turnNavigator ? (
         <ChatTurnDirectory
           key={turnNavigator.scope}
+          getCurrentTurnId={() => {
+            const snapshot = listRef.current?.getVisibleRowSnapshot?.();
+            if (!snapshot || snapshot.dataKey !== list.dataKey) return;
+            return getReadingTurnId(
+              list.messages,
+              snapshot,
+              contentTopInset,
+              list.contentBottomInset + visualBottomAccessoryHeight.get(),
+            );
+          }}
           bottomAccessoryHeight={liveDockHeight ?? bottomAccessoryHeight}
           contentBottomInset={list.contentBottomInset}
           contentTopInset={contentTopInset}

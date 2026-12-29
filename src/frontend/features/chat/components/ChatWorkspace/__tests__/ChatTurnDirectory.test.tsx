@@ -6,7 +6,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { HistoryPosition, HistoryVersion } from '@/frontend/appShell/conversation/remote';
 
-import type { ChatTurnNavigator, ChatTurnPage } from '../chatTurns';
+import { type ChatTurnNavigator, type ChatTurnPage, getReadingTurnId } from '../chatTurns';
 import { ChatTurnDirectory } from '../components/ChatTurnDirectory';
 
 jest.mock('uniwind', () => ({
@@ -238,6 +238,26 @@ function findTurnRows(
       node.props.accessibilityRole === 'button',
   );
 }
+
+test('maps a screen inside a long answer to its question even outside the rendered rows', () => {
+  const messages = [
+    { id: 'q', role: 'user' },
+    { id: 'a', role: 'assistant' },
+    { id: 'next', role: 'user' },
+  ] as const;
+  const snapshot = {
+    viewportHeight: 800,
+    scrollOffset: 5000,
+    rows: [
+      { id: 'a', top: 160, bottom: 5350 },
+      { id: 'next', top: 5350, bottom: 5500 },
+    ],
+  };
+  expect(getReadingTurnId(messages, snapshot, 100, 100)).toBe('q');
+  expect(getReadingTurnId(messages, { ...snapshot, scrollOffset: 5100 }, 100, 100)).toBe('next');
+  expect(getReadingTurnId(messages.slice(1), snapshot, 100, 100)).toBeUndefined();
+  expect(getReadingTurnId(messages, { ...snapshot, rows: [] }, 100, 100)).toBeUndefined();
+});
 
 describe('ChatTurnDirectory', () => {
   let queryClient: QueryClient;
@@ -626,6 +646,57 @@ describe('ChatTurnDirectory', () => {
         });
         expect(scrollProgress.get()).toBeCloseTo(98 / 99);
       }
+    },
+  );
+
+  test.each([
+    { id: 'turn-prev', index: 1 },
+    { id: 'not-yet-loaded', index: undefined },
+  ])(
+    'reads the viewport only on open and anchors $id without fetching older turns',
+    async ({ id, index }) => {
+      const getCurrentTurnId = jest.fn(() => id);
+      const navigator: ChatTurnNavigator = {
+        ...createNavigator('reading'),
+        read: jest.fn(async () => ({
+          items: [
+            { id: 'turn-newest', preview: 'Newest' },
+            { id: 'turn-prev', preview: 'Previous' },
+          ],
+          next: { revision: 'rev' as HistoryVersion, cursor: 'older' },
+        })),
+      };
+      act(() => {
+        renderer = create(
+          <QueryClientProvider client={queryClient}>
+            <ChatTurnDirectory
+              bottomAccessoryHeight={zeroAccessoryHeight}
+              contentBottomInset={16}
+              contentTopInset={96}
+              getCurrentTurnId={getCurrentTurnId}
+              keyboardOffset={0}
+              navigator={navigator}
+              scrollProgress={mockCreateSharedValue(1)}
+              scrollToMessage={jest.fn(async () => true)}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      expect(getCurrentTurnId).not.toHaveBeenCalled();
+      act(() =>
+        renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress(),
+      );
+      await act(settle);
+      const list = renderer!.root.findByType(LegendList);
+      expect(getCurrentTurnId).toHaveBeenCalledTimes(1);
+      expect(navigator.read).toHaveBeenCalledTimes(1);
+      expect(list.props.initialScrollAtEnd).toBe(index === undefined);
+      expect(list.props.initialScrollIndex).toEqual(
+        index === undefined ? undefined : { index, viewPosition: 0.5 },
+      );
+      expect(
+        findTurnRows(renderer!).filter((row) => row.props.accessibilityState?.selected),
+      ).toHaveLength(index === undefined ? 0 : 1);
     },
   );
 

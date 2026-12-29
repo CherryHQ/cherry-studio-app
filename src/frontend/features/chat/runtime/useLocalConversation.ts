@@ -6,6 +6,7 @@ import {
   type ConversationSnapshot,
   usePersistedConversationReconciliation,
 } from '@/frontend/appShell/conversation';
+import { getChatSearchMatch } from '@/frontend/appShell/navigation/chat';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useApiClient } from '@/frontend/data';
 import type {
@@ -178,15 +179,29 @@ export function useLocalConversation(input: {
   );
   const citationRevision = state.citationHistoryRevision?.toString();
   const citationRetryRevision = state.transcriptRevision;
+  const target = window.initialScrollTarget;
+  const match =
+    typeof target === 'object' && navigation?.messageRequestId
+      ? getChatSearchMatch(navigation.messageRequestId, sessionId, target.messageId)
+      : undefined;
   const messageWindow = useMemo<ConversationHistoryView>(
     () => ({
       ...window,
+      initialScrollTarget: match && typeof target === 'object' ? { ...target, match } : target,
       revision: citationRevision,
       citationRetryRevision,
       messages: historyMessages,
       readCitations,
     }),
-    [window, citationRevision, citationRetryRevision, historyMessages, readCitations],
+    [
+      window,
+      match,
+      target,
+      citationRevision,
+      citationRetryRevision,
+      historyMessages,
+      readCitations,
+    ],
   );
   return {
     snapshot,

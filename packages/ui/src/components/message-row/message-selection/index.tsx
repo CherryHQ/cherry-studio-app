@@ -20,10 +20,23 @@ import {
 
 import type { MenuAnchor } from '../../menu/menu.types';
 
+export type TextRect = { left: number; top: number; width: number; height: number };
+export type MessageTextMatch = { text: string; start: number; length: number };
+
 interface NativeMessageSelection extends TurboModule {
   /** Resolves when the system selection ends, including dismissal without an action. */
   select(tags: number[], x: number, y: number): Promise<void>;
   dismiss(tag: number): void;
+  locate?(tag: number, passage: string, start: number, length: number): Promise<TextRect[] | null>;
+}
+
+export async function locateMessageText(row: ViewInstance | null, match: MessageTextMatch) {
+  if (!row) return;
+  const native = TurboModuleRegistry.get<NativeMessageSelection>('CherryMessageSelection');
+  if (!native?.locate) return;
+  const tag = findNodeHandle(row);
+  if (tag === null) return;
+  return native.locate(tag, match.text, match.start, match.length);
 }
 
 type SelectionContext = {

@@ -34,6 +34,7 @@ const session: SessionSearchResult = {
 };
 const message: SessionSearchResult = {
   kind: 'message',
+  query: 'plan',
   item: {
     agentId: 'agent-1',
     createdAt,
