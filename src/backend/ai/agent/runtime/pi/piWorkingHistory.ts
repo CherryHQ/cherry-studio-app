@@ -246,9 +246,10 @@ export async function createPiContextCheckpointFromView(
     const index = view.entries.findIndex(
       (entry, i) => i > 0 && UserEntry.is(entry) && view.contributions[i]?.[0]?.role === 'user',
     );
+    const retained = index > 0 ? view.contributions[index]?.[0] : undefined;
     const visible = messages.filter((message) => message.role !== 'system');
-    if (summary?.role === 'user' && summary === visible[0] && index > 0) {
-      const prefixLength = visible.indexOf(view.contributions[index]![0]!);
+    if (summary?.role === 'user' && summary === visible[0] && retained?.role === 'user') {
+      const prefixLength = visible.indexOf(retained);
       if (prefixLength > 0) {
         const userMessageId = await options.retainedUserMessageId(view.entries[index]!);
         if (userMessageId) boundary = { userMessageId, prefixLength };
