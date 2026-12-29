@@ -75,23 +75,37 @@ installs follow the Agent's existing approval policy. Manual session grants are 
 Agent, folder and action. They do not travel with the disk. Pre-shared clients retain offline
 per-folder execution without access to Cherry files.
 
-The model supplies only an action and arguments. With no linked folder, commands run as Linux
-root in `/data/project`. System changes, downloads stored there and installed dependencies
-persist across chats and folders in the same profile. The npm and pip shortcuts always run
-there and never mount Cherry files.
+The model supplies only an action and arguments. The backend supplies the selected folder
+and current message's validated attachments. A manual approval shows the captured folder name
+and literal arguments. The command runs as Linux root. With no folder it starts in
+`/data/project`. System changes and downloads there persist across chats and folders.
 
-For a linked folder, each command starts in a fresh read-write `/workspace` mount. The file
-library selects the current versions. The native reader resolves lengths and byte ranges
-on demand. On successful exit and unmount, the host publishes new directories and changed
-files. Scratch slots are cleared before use. The file service moves changed slots into managed
-storage, discards unpublished files if the batch fails and commits folder creation,
-current version checks and new file entries in a single transaction. It reports managed file IDs
-and revisions. A conflict aborts the batch. The normal Linux journal commits independently,
-so inspect the latest state after an interruption or error and never replay automatically.
-Deleting or moving existing Cherry items remains a library operation.
+Clients with `projectProtocol: 2` mount this message's attachments read-only at `/attachments`
+during a run. A linked command starts in a fresh read-write `/workspace`. Cherry owns project
+files and versions. Linux owns package caches and dependencies. The npm and pip shortcuts
+use the regional registry and a directory keyed by the linked folder, or the shared directory
+when unlinked. Neither shortcut mounts Cherry files. Node resolves imports through a Linux
+bind mount at `/workspace/node_modules`. Python adds the project's pip target to its module
+search path and gets a bind mount at `/workspace/.venv`. Existing Cherry paths take precedence.
+Use a command in the mounted folder for a lockfile or an existing managed dependency tree.
+Older clients retain their original mount and installer contracts until upgraded.
 
-Each successful command syncs Linux and the block device before publishing the project's committed
-byte length. Uncommitted tails are discarded on the next open. A host fingerprint change requires
+The native reader resolves file lengths and ranges on demand. After a successful command,
+unmount and Linux sync, a batch of file edits leaves the disk cursor pending. The backend
+records a recovery receipt before moving any staged blobs. One SQLite transaction checks
+file versions, applies moves, trashes deletions, publishes new versions and Linux attributes,
+and records the receipt token. The writer then confirms the disk cursor. Before the next
+operation, including installs and tool extensions, the same writer checks for an unfinished
+receipt. A committed token finishes disk publication. Otherwise it drops unclaimed blobs
+and opens the previous cursor. Only a matching checkpoint can resume a warm kernel.
+Network effects cannot be rolled back. Never replay an interrupted command automatically.
+
+A clean sync reuses the previous cursor. A linked run can repack a journal of at least 16 MiB
+when live blocks use less than half its size. The host copies live ranges in batches of up to
+512 KiB and publishes the replacement through the same recovery receipt. A failed staging
+write leaves the append-only checkpoint usable. Unlinked runs and installers do not repack.
+
+A host fingerprint change requires
 a new offline probe against the existing image. A project rejects a different system image digest,
 including a rebuilt image with the same version. Moving such a project requires explicit migration.
 Install archives are optional at execution time. The catalog, authenticated host, kernel, root

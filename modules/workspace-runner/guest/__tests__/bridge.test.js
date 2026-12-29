@@ -31,6 +31,7 @@ function fixture(syncCode) {
       }
       async open() {
         await this.store.open('linux');
+        vm.store = this.store;
         return { persistent: true, stats: {}, write() {} };
       }
     },
@@ -149,6 +150,7 @@ function hostFixture() {
   const execute = vm.exec;
   vm.exec = async (program) => {
     if (program === '/bin/busybox') return { exitCode: 0, stdout: 'console' };
+    if (program === 'npm') await vm.store.save([[7, new Uint8Array(4096)]], []);
     return execute(program);
   };
   async function result() {
@@ -191,7 +193,7 @@ test.each([0, 1])(
   },
 );
 
-test('one kernel, fresh project mounts and a separate checkpoint per successful command', async () => {
+test('one kernel, fresh project mounts and no extra journal bytes for a clean sync', async () => {
   const { scope, request, result, steps, vm } = hostFixture();
   vm.mount = async (_, files) => {
     steps.push(files.readdir('/')[0].name);
@@ -207,7 +209,7 @@ test('one kernel, fresh project mounts and a separate checkpoint per successful 
   request.operation.mount = { entries: [{ path: 'second' }], writable: true };
   assert.equal(scope.workspaceResume(JSON.stringify(request)), true);
   const second = await result();
-  assert.ok(second.length > first.length);
+  assert.equal(second.length, first.length);
   assert.deepEqual(steps, [
     'boot',
     'first',
@@ -222,10 +224,8 @@ test('one kernel, fresh project mounts and a separate checkpoint per successful 
     'unmount',
     'sync',
     'flush',
-    'append',
-    'append',
   ]);
-  assert.equal(scope.workspaceResume(request), false);
+  assert.equal(scope.workspaceResume({ ...request, projectLength: 0 }), false);
 });
 
 test('root commands and package installs share one online kernel and commit separately', async () => {

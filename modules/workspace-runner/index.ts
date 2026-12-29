@@ -19,12 +19,18 @@ export type WorkspaceInstallation = {
 
 /** Only native code sees sources. The guest can address immutable inputs by entry index. */
 export type WorkspaceMount = {
-  entries: ({ path: string; size: number; revision: number } | { path: string })[];
+  entries: { path: string; size?: number; revision?: number; mode?: number; target?: string }[];
   sources: string[];
+  /** Read-only attachments follow project entries in the same native handle table. */
+  attachmentStart?: number;
+  detached?: boolean;
+  deferCommit?: boolean;
+  volumes?: ('node_modules' | '.venv')[];
 };
 
 export type WorkspaceOperation = {
   project: string;
+  folderKey?: string;
 } & (
   | {
       kind: 'run';
@@ -47,10 +53,18 @@ export interface NativeWorkspaceRunner {
     installation: WorkspaceInstallation,
     operation: WorkspaceOperation & { environmentVersion?: 1 },
   ): Promise<{
+    pendingLength?: number;
+    compaction?: { slot: number; length: number };
     exitCode: number | null;
     stdout: string;
     stderr: string;
-    changes?: ({ path: string } | { path: string; slot: number; size: number })[];
+    changes?: (
+      | { path: string }
+      | { path: string; slot: number; size: number }
+      | { op: 'move'; from: string; path: string }
+      | { op: 'trash'; path: string }
+      | { op: 'attributes'; path: string; mode: number; target?: string }
+    )[];
   }>;
   /** Must interrupt both pending and running work independently of the engine thread. */
   cancel(id: string): void;

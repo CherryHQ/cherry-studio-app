@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 
 import { createOverlay } from '../overlay.js';
 
-function image() {
-  const storage = new Uint8Array(1024 * 1024);
+function image(mib = 1) {
+  const storage = new Uint8Array(mib * 1024 * 1024);
   return {
     length: 0,
     read: (offset, n) => storage.subarray(offset, offset + n),
@@ -106,4 +106,40 @@ test('a rebuilt filesystem cannot silently reinterpret a previous project block 
   const recovered = createOverlay(null, project, 'original');
   await recovered.open('linux');
   assert.equal((await recovered.getBlocks([1])).get(1)[0], 5);
+});
+
+test('an idle sync writes nothing and a failed compaction never damages the old journal', async () => {
+  const original = image(18);
+  const packed = image();
+  const live = createOverlay(null, original, 'base');
+  await live.open('linux');
+  for (let i = 0; i < 32; i++) {
+    await live.save(
+      Array.from({ length: 128 }, (_, key) => [key, block(i)]),
+      [],
+      { gen: i },
+    );
+    original.length = live.finish();
+  }
+  await live.save([[145, new Uint8Array()]], [4]);
+  original.length = live.finish();
+  expect(live.finish()).toBe(original.length);
+  expect(() =>
+    live.compact(() => {
+      throw new Error('disk full');
+    }),
+  ).toThrow('disk full');
+  expect(live.finish()).toBe(original.length);
+  packed.length = live.compact(packed.write);
+  expect(packed.length).toBeLessThan(1024 * 1024);
+  expect(live.finish()).toBe(packed.length);
+  for (const journal of [original, packed]) {
+    const reopened = createOverlay(null, journal, 'base');
+    const { gen } = await reopened.open('linux');
+    expect(gen).toBe(31);
+    const data = await reopened.getBlocks([3, 4, 145]);
+    assert.deepEqual(data.get(3), block(31));
+    assert(!data.has(4));
+    assert.deepEqual(data.get(145), new Uint8Array());
+  }
 });

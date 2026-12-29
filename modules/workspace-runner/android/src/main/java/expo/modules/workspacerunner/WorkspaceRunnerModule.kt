@@ -60,6 +60,7 @@ private class Channel(context: Context) {
     metadata.remove("hosts")
     metadata.put("host", "android-v8")
     metadata.put("environmentVersion", 1)
+    metadata.put("projectProtocol", 2)
     metadata.put("privateRoot", Uri.fromFile(root).toString())
     metadata.put("bundledRoot", Uri.fromFile(bundledRoot).toString())
     metadata.put("fingerprint", "$build/${Build.FINGERPRINT}")

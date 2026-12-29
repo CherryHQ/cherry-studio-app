@@ -86,6 +86,12 @@ test('only updated clients opt into the shared online root environment', async (
   });
   const current = getRuntimeDevice()!.engine;
   expect(current.sharedLinux).toBe(true);
+  expect(current.projectFiles).toBe(false);
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    configuration: () => ({ ...config, environmentVersion: 1, projectProtocol: 2 }),
+  });
+  expect(getRuntimeDevice()!.engine.projectFiles).toBe(true);
   await current.execute(installation, operation, signal);
   expect(execute).toHaveBeenCalledWith(expect.any(String), expect.any(Object), {
     ...operation,

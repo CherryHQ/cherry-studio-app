@@ -56,7 +56,8 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
       .finally(() => network.close())
       .then((value) => {
         response = JSON.stringify(value);
-        if (value.reusable) checkpoint = { key, length: value.length };
+        if (value.reusable)
+          checkpoint = { key, length: value.result.compaction?.length ?? value.length };
       })
       .catch(() => {
         response = JSON.stringify({ error: 'operation' });

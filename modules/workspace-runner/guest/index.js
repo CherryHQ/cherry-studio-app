@@ -127,6 +127,11 @@ export async function withWorkspace(sdk, options, task, session) {
   const { vm, disk, store } = machine;
   if (session) session.current = undefined;
   let result;
+  function checkpoint() {
+    const length = store.finish();
+    if (result?.exitCode === 0 && options.compact) options.compact(store, result);
+    return { result, length };
+  }
   try {
     if (session && machine.baseline === undefined)
       machine.baseline = await guestProcesses(vm, options.signal);
@@ -143,9 +148,9 @@ export async function withWorkspace(sdk, options, task, session) {
       throw new Error('Workspace sync failed');
     options.signal.throwIfAborted();
     if (reusable && disk.persistent && !disk.stats.saveErrors) {
-      const length = store.finish();
+      const saved = checkpoint();
       session.current = machine;
-      return { result, length, reusable: true };
+      return { ...saved, reusable: true };
     }
   } finally {
     if (!session?.current) {
@@ -154,5 +159,5 @@ export async function withWorkspace(sdk, options, task, session) {
     }
   }
   if (!disk.persistent || disk.stats.saveErrors) throw new Error('Workspace storage failure');
-  return { result, length: store.finish() };
+  return checkpoint();
 }

@@ -1,7 +1,11 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import { openWorkspaceFiles } from '@/backend/services/file/workspace';
+import {
+  openWorkspaceFiles,
+  openWorkspaceAttachments,
+  recoverWorkspacePublication,
+} from '@/backend/services/file/workspace';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -12,7 +16,11 @@ import { selectRegistry } from '../registries';
 import { bundle, bundleUri, catalogPin, createDisk, directory, objectUri } from './_files';
 import { base, linux, manifest, node, python, target } from './_fixtures';
 
-jest.mock('@/backend/services/file/workspace', () => ({ openWorkspaceFiles: jest.fn() }));
+jest.mock('@/backend/services/file/workspace', () => ({
+  openWorkspaceFiles: jest.fn(),
+  openWorkspaceAttachments: jest.fn(),
+  recoverWorkspacePublication: jest.fn(),
+}));
 jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
@@ -58,7 +66,7 @@ function setup(restore?: (hash: string) => Promise<void>) {
     stderr: '',
     ...(job.kind === 'run' && job.mount ? { changes: [] } : {}),
   }));
-  const create = (fingerprint = 'engine-1', sharedLinux = true) =>
+  const create = (fingerprint = 'engine-1', sharedLinux = true, projectFiles = false) =>
     createRuntimePlugins({
       directory,
       catalogs: [catalogPin],
@@ -71,6 +79,7 @@ function setup(restore?: (hash: string) => Promise<void>) {
         target,
         fingerprint,
         sharedLinux,
+        projectFiles,
       },
     });
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
@@ -109,6 +118,67 @@ describe('Cherry project mount', () => {
   };
   beforeEach(() => {
     jest.mocked(openWorkspaceFiles).mockResolvedValue(tree);
+  });
+
+  test('the shared disk recovers first and exposes the correct dependency volume and attachments', async () => {
+    const { create, execute } = setup();
+    const runtime = create('engine', true, true);
+    await runtime.install(selection, signal);
+    const edits = [{ op: 'trash' as const, path: 'src/main.py' }];
+    execute.mockResolvedValueOnce({
+      ...result,
+      changes: [...result.changes, ...edits],
+      pendingLength: 210,
+    });
+    const inputs = [
+      {
+        fileEntryId: publishedId,
+        name: 'x.bin',
+        mediaType: 'application/octet-stream',
+        size: 1,
+        revision: 1,
+      },
+    ];
+    jest.mocked(openWorkspaceAttachments).mockResolvedValue({
+      entries: [{ path: 'x.bin', size: 1, revision: 1 }],
+      sources: ['file:///in'],
+    });
+    await runtime.execute('orders', job, signal, inputs);
+    const operation = execute.mock.calls[0]![1];
+    const location = directory + '/projects/' + operation.project;
+    expect(recoverWorkspacePublication).toHaveBeenCalledWith(location);
+    expect(jest.mocked(recoverWorkspacePublication).mock.invocationCallOrder[0]).toBeLessThan(
+      execute.mock.invocationCallOrder[0]!,
+    );
+    expect(operation).toMatchObject({
+      folderKey: expect.stringMatching(/^[0-9a-f]{64}$/),
+      mount: {
+        deferCommit: true,
+        attachmentStart: 2,
+        volumes: ['node_modules'],
+        sources: [...tree.sources, 'file:///in'],
+      },
+    });
+    expect(tree.publish).toHaveBeenCalledWith(['dist'], expect.any(Array), {
+      directory: location,
+      length: 210,
+      edits,
+    });
+    await runtime.execute(
+      'orders',
+      { kind: 'install', manager: 'npm', packages: ['is-number'] },
+      signal,
+    );
+    await runtime.execute('other', job, signal);
+    await runtime.execute(null, job, signal, inputs);
+    const [, install, other, detached] = execute.mock.calls.map(([, op]) => op);
+    if (operation.kind !== 'run') throw new Error('run expected');
+    expect(install).toMatchObject({ folderKey: operation.folderKey });
+    expect(install).not.toHaveProperty('mount');
+    expect(other).not.toHaveProperty('folderKey', operation.folderKey);
+    expect(detached).toMatchObject({
+      mount: { detached: true, attachmentStart: 0, sources: ['file:///in'] },
+    });
   });
 
   test('forwards only the selected folder and returns published receipts without slots or file URIs', async () => {

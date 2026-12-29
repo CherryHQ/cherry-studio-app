@@ -243,6 +243,21 @@ public final class WorkspaceFiles implements AutoCloseable {
     require(!interactive || response.optInt("environmentVersion") == 1);
     journal.getFD().sync();
     if (committed != null && ((JSONObject) value).optInt("exitCode", -1) == 0) {
+      // A coupled write is committed only by the file-library transaction. Until then
+      // a fresh call opens the previous cursor and rejects this speculative warm state.
+      JSONObject output = (JSONObject) value;
+      JSONObject compact = output.optJSONObject("compaction");
+      if (sources != null && operation.getJSONObject("mount").optBoolean("deferCommit")
+          && (output.getJSONArray("changes").length() > 0 || compact != null)) {
+        if (compact != null) {
+          RandomAccessFile packed = projectFile("staged:" + compact.getInt("slot"));
+          require(packed.length() == compact.getLong("length") && packed.length() < cursor);
+          packed.getFD().sync();
+        }
+        output.put("pendingLength", cursor);
+        reusable = interactive && response.optBoolean("reusable", false);
+        return value;
+      }
       byte[] marker = Long.toString(cursor).getBytes(StandardCharsets.UTF_8);
       FileOutputStream stream = committed.startWrite();
       try {

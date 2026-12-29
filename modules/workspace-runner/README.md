@@ -138,6 +138,6 @@ verified plugin extensions stay offline. The npm and pip shortcuts still choose 
 ## Before enabling a channel
 
 Verify distribution rights, signing, asset delivery, cancellation, storage pressure, crash
-recovery and physical-device memory. The project journal currently grows with changes.
-A project can only reopen against its original system digest. Project migration and journal
-compaction remain separate release work.
+recovery and physical-device memory. Include a kill between the library commit and disk
+confirmation, both with and without journal compaction. A project can only reopen against
+its original system digest. Migrating to a different disk recipe remains separate release work.

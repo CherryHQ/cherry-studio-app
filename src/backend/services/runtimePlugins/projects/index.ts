@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { z } from 'zod';
 
+import type { WorkspaceEdit } from '@/backend/services/file/workspace';
+import type { FileAttachmentFact } from '@/shared/contracts/fileAttachment';
 import { RuntimePluginError, type RuntimeSelection } from '@/shared/contracts/runtimePlugins';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -42,6 +44,7 @@ export type ProjectResult = {
   stderr: string;
   published?: {
     directories: string[];
+    edits?: WorkspaceEdit[];
     files: {
       path: string;
       fileEntryId: string;
@@ -55,8 +58,14 @@ export interface ProjectRunner {
   /** Device support only. Does not read a project or start Linux. */
   supported?(): boolean;
   sharedLinux?(): boolean;
+  projectFiles?(): boolean;
   available(signal: AbortSignal): Promise<boolean>;
-  execute(folderId: string | null, job: ProjectJob, signal: AbortSignal): Promise<ProjectResult>;
+  execute(
+    folderId: string | null,
+    job: ProjectJob,
+    signal: AbortSignal,
+    attachments?: readonly FileAttachmentFact[],
+  ): Promise<ProjectResult>;
 }
 
 async function read(uri: string) {

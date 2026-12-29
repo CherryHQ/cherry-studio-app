@@ -16,10 +16,10 @@ function checkRange(offset, count) {
     fail('EINVAL');
 }
 
-export function mountDirectory({ entries, writable }, handles, signal) {
+export function mountDirectory({ entries, writable, volumes = [] }, handles, signal, start = 0) {
   const nodes = new Map();
   const original = new Map();
-  let next = entries.length;
+  let next = start + entries.length;
   let failed = false;
 
   function requireWrite() {
@@ -50,12 +50,25 @@ export function mountDirectory({ entries, writable }, handles, signal) {
     return { type: 'dir', mode: 0o755, slot, children: new Map() };
   }
   nodes.set('/', directory(-1));
-  entries.forEach(({ path, size, revision }, slot) => {
+  entries.forEach(({ path, size, revision, mode, target }, index) => {
+    const slot = start + index;
     const node =
       size === undefined ? directory(slot) : { type: 'file', mode: 0o644, slot, mtimeMs: revision };
+    if (mode !== undefined) node.mode = mode;
+    if (target !== undefined) Object.assign(node, { type: 'symlink', target });
+    node.source = '/' + path;
+    node.initialMode = node.mode;
     put('/' + path, node);
     original.set('/' + path, node);
   });
+
+  // Mount points are local to this invocation. Never shadow a managed directory.
+  for (const name of volumes) {
+    const path = '/' + name;
+    const node = directory(next++);
+    put(path, node);
+    node.volume = true;
+  }
 
   // A library revision identifies the source. Only its open handle knows the byte range
   // the guest can actually read. Cache that length for this mount, separately from edits.
@@ -70,7 +83,7 @@ export function mountDirectory({ entries, writable }, handles, signal) {
   }
   function attr(node) {
     const { type, slot, mode, mtimeMs } = node;
-    const size = type === 'file' ? sizeOf(node) : 0;
+    const size = type === 'dir' ? 0 : sizeOf(node);
     return { type, ino: slot + 2, size, mode, mtimeMs, version: 0 };
   }
   // A failed native operation poisons publication even if a program ignores EIO and exits zero.
@@ -171,22 +184,32 @@ export function mountDirectory({ entries, writable }, handles, signal) {
     open: (path, flags) => open(get(path), flags),
     create(path, mode) {
       requireWrite();
-      const node = { type: 'file', mode, slot: next++, size: 0 };
+      const node = { type: 'file', mode: mode & 0o777, slot: next++, size: 0 };
       put(path, node);
       resize(node, 0);
       return open(node, { write: true });
     },
-    mkdir(path) {
+    mkdir(path, mode = 0o755) {
       requireWrite();
-      if (original.has(path)) fail('EEXIST');
-      put(path, directory(next++));
+      put(path, { ...directory(next++), mode: mode & 0o777 });
+    },
+    symlink(path, target) {
+      requireWrite();
+      const data = new TextEncoder().encode(target);
+      const node = { type: 'symlink', mode: 0o777, target, slot: next++ };
+      put(path, node);
+      resize(node, data.length);
+      stage(node, 0, data);
+    },
+    readlink(path) {
+      const node = get(path);
+      if (node.type !== 'symlink') fail('EINVAL');
+      return node.target;
     },
     remove(path, dir) {
       requireWrite();
       const node = get(path);
-      // BusyBox cp unlinks before recreating its destination. Only detach a file
-      // from this command's view. The immutable source stays openable for comparison.
-      if (path === '/' || (original.has(path) && node.type === 'dir')) fail('EPERM');
+      if (path === '/' || node.volume) fail('EBUSY');
       if (dir !== (node.type === 'dir')) fail(dir ? 'ENOTDIR' : 'EISDIR');
       if (node.children?.size) fail('ENOTEMPTY');
       unlink(path);
@@ -195,20 +218,30 @@ export function mountDirectory({ entries, writable }, handles, signal) {
       requireWrite();
       const node = get(from);
       if (from === to) return;
-      // Editors replace a destination with a new sibling. Deleting managed originals
-      // or moving their history requires the explicit Cherry library tools.
-      if (original.has(from) || node.type !== 'file') fail('EPERM');
+      const dest = nodes.get(to);
+      if (from === '/' || to === '/' || node.volume || dest?.volume) fail('EBUSY');
+      if (to.startsWith(from + '/')) fail('EINVAL');
       parent(to);
-      if (nodes.get(to)?.type === 'dir') fail('EISDIR');
-      if (nodes.has(to)) unlink(to);
+      if (dest) {
+        if ((dest.type === 'dir') !== (node.type === 'dir'))
+          fail(node.type === 'dir' ? 'ENOTDIR' : 'EISDIR');
+        if (dest.children?.size) fail('ENOTEMPTY');
+        unlink(to);
+      }
       unlink(from);
       put(to, node);
+      if (node.children)
+        for (const [key, child] of nodes) {
+          if (key.startsWith(from + '/')) {
+            nodes.delete(key);
+            nodes.set(to + key.slice(from.length), child);
+          }
+        }
     },
   };
 
-  function unchanged(path, node) {
-    const base = original.get(path);
-    if (!base || sourceSize(base) !== node.size) return false;
+  function unchanged(base, node) {
+    if (!base || base.type !== node.type || sourceSize(base) !== node.size) return false;
     for (let offset = 0; offset < node.size; offset += CHUNK) {
       const length = Math.min(CHUNK, node.size - offset);
       const a = read('source:' + base.slot, offset, length);
@@ -219,15 +252,45 @@ export function mountDirectory({ entries, writable }, handles, signal) {
   }
   function changes() {
     if (failed) fail('EIO');
-    // Publication creates versions. It must never silently accept a deletion.
-    for (const path of original.keys()) if (!nodes.has(path)) fail('EPERM');
+    // Report final identities, never the temporary names used by editors or a swap.
     const result = [];
+    const survivors = new Set(nodes.values());
+    for (const [key, base] of original) {
+      if (survivors.has(base)) continue;
+      const replacement = nodes.get(key);
+      if (
+        !replacement ||
+        replacement.source ||
+        (base.type === 'dir') !== (replacement.type === 'dir')
+      )
+        result.push({ op: 'trash', path: key.slice(1) });
+    }
     for (const [key, node] of nodes) {
-      if (key === '/') continue;
+      if (key === '/' || node.volume) continue;
       const path = key.slice(1);
-      if (node.type === 'dir' && !original.has(key)) result.push({ path });
-      if (node.dirty && !unchanged(key, node))
-        result.push({ path, slot: node.slot, size: node.size });
+      const prior = original.get(key);
+      const base = node.source
+        ? node
+        : prior && !survivors.has(prior) && (prior.type === 'dir') === (node.type === 'dir')
+          ? prior
+          : undefined;
+      if (node.source && node.source !== key)
+        result.push({ op: 'move', from: node.source.slice(1), path });
+      if (node.type === 'dir' && !base) result.push({ path });
+      const written = node.dirty && !unchanged(base, node);
+      if (written) result.push({ path, slot: node.slot, size: node.size });
+      const standard = node.type === 'dir' ? 0o755 : 0o644;
+      if (
+        node.mode !== (written ? standard : (base?.initialMode ?? standard)) ||
+        (written && node.target !== undefined)
+      ) {
+        result.push({
+          op: 'attributes',
+          path,
+          mode: node.mode,
+          ...(node.target !== undefined ? { target: node.target } : {}),
+        });
+      }
     }
     return result;
   }

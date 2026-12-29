@@ -38,6 +38,29 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
       },
     },
   };
+  if (online && operation.mount?.deferCommit) {
+    options.compact = (store, result) => {
+      // Source and staged handles are separate. Reuse a staging slot not published by the command.
+      const slot = result.changes.reduce(
+        (next, change) => Math.max(next, (change.slot ?? -1) + 1),
+        0,
+      );
+      try {
+        const length = store.compact((offset, bytes) => {
+          signal.throwIfAborted();
+          if (
+            (offset === 0 && !handles.resize(slot, 0)) ||
+            !handles.stage(slot, offset, bytes.buffer)
+          )
+            throw new Error('Cannot write compacted journal');
+        });
+        if (length) result.compaction = { slot, length };
+      } catch {
+        // Space for a second copy is optional. The original checkpoint is still valid.
+        signal.throwIfAborted();
+      }
+    };
+  }
   const response = await withWorkspace(
     sdk,
     options,

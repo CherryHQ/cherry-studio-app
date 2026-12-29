@@ -41,6 +41,7 @@ final class WorkspaceSession {
     info.removeValue(forKey: "hosts")
     info["host"] = "ios-jsc"
     info["environmentVersion"] = 1
+    info["projectProtocol"] = 2
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
     let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -211,13 +212,29 @@ final class WorkspaceSession {
     let result = try waitForResult(js)
     guard !Thread.current.isCancelled, let length = result["length"] as? NSNumber,
           UInt64(exactly: length) == cursor else { throw WorkspaceError.interrupted }
-    let value = result["result"]
+    var value = result["result"]
     if sources != nil, !((value as? Fields)?["changes"] is [Fields]) { throw WorkspaceError.invalid }
     guard !reuse || result["environmentVersion"] as? Int == 1 else { throw WorkspaceError.invalid }
     try journal.synchronize()
     guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
     if let marker, let output = value as? Fields, output["exitCode"] as? Int == 0 {
-      try Data(String(cursor).utf8).write(to: marker, options: .atomic)
+      let compact = output["compaction"] as? Fields
+      if (operation?["mount"] as? Fields)?["deferCommit"] as? Bool == true,
+         let changes = output["changes"] as? [Fields], !changes.isEmpty || compact != nil {
+        if let compact {
+          guard let slot = compact["slot"] as? Int, let count = compact["length"] as? NSNumber,
+                let size = UInt64(exactly: count), size < cursor else { throw WorkspaceError.invalid }
+          let packed = try projectFile("staged:" + String(slot))
+          guard try packed.seekToEnd() == size else { throw WorkspaceError.invalid }
+          try packed.synchronize()
+        }
+        // Only the library transaction can publish a coupled checkpoint.
+        var candidate = output
+        candidate["pendingLength"] = cursor
+        value = candidate
+      } else {
+        try Data(String(cursor).utf8).write(to: marker, options: .atomic)
+      }
       if reuse && result["reusable"] as? Bool == true {
         idle = (host: hash, context: js, transport: transport)
         retainContext = true

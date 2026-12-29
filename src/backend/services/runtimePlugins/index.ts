@@ -1,7 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { recoverWorkspacePublication } from '@/backend/services/file/workspace';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import type { FileAttachmentFact } from '@/shared/contracts/fileAttachment';
 import {
   RuntimePluginError,
   type RuntimeSelection,
@@ -98,14 +100,15 @@ export function createRuntimePluginsModule(options: {
     },
   };
   const projects: ProjectRunner = {
+    projectFiles: () => !stopped && device?.engine.projectFiles === true,
     sharedLinux: () => !stopped && device?.engine.sharedLinux === true,
     supported: () => module.availability().status === 'supported',
     async available(signal) {
       if (!runtime || stopped) return false;
       return !!(await module.selected(signal));
     },
-    execute: (folderId, job, signal) =>
-      call(signal, true, (owner) => owner.execute(folderId, job, signal)),
+    execute: (folderId, job, signal, attachments) =>
+      call(signal, true, (owner) => owner.execute(folderId, job, signal, attachments)),
   };
   return {
     projects,
@@ -420,7 +423,12 @@ export function createRuntimePlugins(
           : result;
       });
     },
-    execute(folderId: string | null, input: ProjectJob, signal: AbortSignal) {
+    execute(
+      folderId: string | null,
+      input: ProjectJob,
+      signal: AbortSignal,
+      attachments: readonly FileAttachmentFact[] = [],
+    ) {
       return run(signal, async (linked) => {
         const parsed = ProjectJob.safeParse(input);
         if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
@@ -430,6 +438,7 @@ export function createRuntimePlugins(
         try {
           const binding = await bindings.resolve(folderId, engine.sharedLinux === true);
           const { project, selection, pinned } = binding;
+          if (engine.projectFiles) await recoverWorkspacePublication(root + '/projects/' + project);
           const installation = await open(selection, linked, pinned);
           const tools = pinned
             ? await projectTools(project, selection, installation, linked)
@@ -439,24 +448,33 @@ export function createRuntimePlugins(
             !tools.some((item) => item.id === (job.manager === 'npm' ? 'node' : 'python'))
           )
             throw new RuntimePluginError('missing');
+          const folderKey = folderId && engine.projectFiles ? sha256HexOfText(folderId) : undefined;
           const operation =
             job.kind === 'install'
               ? {
                   ...job,
                   project,
+                  ...(folderKey ? { folderKey } : {}),
                   registry: await selectRegistry(job.manager, options.getRegion, linked),
                 }
               : { ...job, project };
           linked.throwIfAborted();
           if (!pinned) binding.selection = { ...selection, catalog: installation.disk };
           await bindings.bind(binding, linked);
-          if (job.kind === 'run' && engine.sharedLinux && folderId) {
+          if (
+            job.kind === 'run' &&
+            engine.sharedLinux &&
+            (folderId || (engine.projectFiles && attachments.length))
+          ) {
             return await runMountedProject({
               engine,
               installation,
               root,
               project,
               folderId,
+              folderKey,
+              attachments,
+              tools: tools.map(({ id }) => id),
               job,
               signal: linked,
             });

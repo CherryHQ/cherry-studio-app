@@ -117,10 +117,27 @@ test('an editor can atomically replace via a sibling without removing managed hi
     { path: 'out/empty', slot: 4, size: 0 },
     { path: path.slice(1), slot: 5, size: 1 },
   ]);
-  expect(() => fs.remove('/素材', true)).toThrow('EPERM');
-  expect(() => fs.rename(path, '/moved')).toThrow('EPERM');
+  expect(() => fs.remove('/素材', true)).toThrow('ENOTEMPTY');
   expect(() => fs.create('/../escape', 0o644)).toThrow();
-  expect(fs.symlink).toBeUndefined();
+});
+
+test('moves a directory tree without copying, persists mode and stores link text, not host paths', () => {
+  const { fs, changes, handles, data } = setup();
+  fs.rename('/素材', '/lib');
+  fs.setattr('/lib/图.bin', { mode: 0o755 });
+  fs.symlink('/tool', 'lib/图.bin');
+  expect(fs.readlink('/tool')).toBe('lib/图.bin');
+  expect(data.get('staged:3')).toEqual(new TextEncoder().encode('lib/图.bin'));
+  expect(changes()).toEqual([
+    { op: 'move', from: '素材', path: 'lib' },
+    { op: 'move', from: path.slice(1), path: 'lib/图.bin' },
+    { op: 'attributes', path: 'lib/图.bin', mode: 0o755 },
+    { path: 'tool', slot: 3, size: 11 },
+    { op: 'attributes', path: 'tool', mode: 0o777, target: 'lib/图.bin' },
+  ]);
+  expect(handles.read).not.toHaveBeenCalled();
+  expect(() => setup(false).fs.symlink('/x', 'lib')).toThrow('EROFS');
+  expect(() => fs.rename('/lib', '/lib/child')).toThrow('EINVAL');
 });
 
 test('unlink then recreate produces a version, keeps old readers and skips identical copies', () => {
@@ -128,7 +145,6 @@ test('unlink then recreate produces a version, keeps old readers and skips ident
   const before = fs.open(path, { read: true });
   fs.remove(path, false);
   expect(() => fs.getattr(path)).toThrow('ENOENT');
-  expect(() => fs.mkdir(path)).toThrow('EEXIST');
   const copy = fs.create(path, 0o644);
   copy.write(0, before.read(0, 4));
   expect(changes()).toEqual([]);
@@ -137,7 +153,7 @@ test('unlink then recreate produces a version, keeps old readers and skips ident
   expect(changes()).toEqual([{ path: path.slice(1), slot: 3, size: 4 }]);
 });
 
-test('a deletion without a replacement rolls back sibling writes', async () => {
+test('a deletion and a sibling write are returned for a single publication', async () => {
   const { mount, handles } = setup();
   const vm = {
     async mount(_, fs) {
@@ -149,9 +165,11 @@ test('a deletion without a replacement rolls back sibling writes', async () => {
   };
   const job = { kind: 'run', argv: ['sh'], mount };
   expect(await executeProject(vm, job, signal, handles)).toMatchObject({
-    exitCode: null,
-    changes: [],
-    stderr: expect.stringContaining('without a replacement'),
+    exitCode: 0,
+    changes: [
+      { op: 'trash', path: path.slice(1) },
+      { path: 'sibling', slot: 3, size: 0 },
+    ],
   });
 });
 

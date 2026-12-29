@@ -36,6 +36,7 @@ export type RuntimePluginEngine = {
     signal: AbortSignal,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
   sharedLinux?: boolean;
+  projectFiles?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
   /** Bound to the OS, app, engine and capability probe revision. */
@@ -50,6 +51,7 @@ const FileUri = z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/);
 const Configuration = z.object({
   protocol: z.literal(1),
   environmentVersion: z.int().optional(),
+  projectProtocol: z.int().optional(),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
@@ -134,6 +136,7 @@ export function getRuntimeDevice() {
   const sharedLinux = parsed.data.environmentVersion === 1;
   const engine: RuntimePluginEngine = {
     sharedLinux,
+    projectFiles: sharedLinux && parsed.data.projectProtocol === 2,
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
     releaseWorkspace: () => native.releaseWorkspace?.(),
