@@ -12,6 +12,7 @@ import {
 } from 'oxc-parser';
 
 import uiPackage from '../../package.json';
+import { checkCardAdapter } from './check-card-adapter';
 
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
@@ -249,6 +250,13 @@ const publicUiImports = new Map(
   ]),
 );
 
+// Generated answers accept semantic component data. Geometry, glyphs and native controls
+// belong inside CherryUI, including the attachment and citation slots supplied by chat.
+const cardAdapters =
+  /^src\/frontend\/features\/chat\/components\/(?:GenerativeUI|ChatWorkspace\/context\/(?:CardMedia|ChatMessageBlocks))\//;
+const cardData =
+  /^src\/(?:frontend\/components\/Message\/interactive|shared\/(?:data\/types\/generativeUI|utils\/interactive))\//;
+
 async function checkAppImports(targets?: string[]) {
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
@@ -259,7 +267,38 @@ async function checkAppImports(targets?: string[]) {
 
     const source = await readFile(file, 'utf8');
     const program = parseStrict(file, source);
-    for (const { line, specifier } of getModuleReferences(program, source)) {
+    const isAdapter = cardAdapters.test(relativePath);
+    const isCardData = cardData.test(relativePath);
+    if (isAdapter) {
+      checkCardAdapter(program, (start, message) => {
+        violations.push(`${relativePath}:${lineOf(source, start)} ${message}`);
+      });
+    } else if (isCardData) {
+      new Visitor({
+        JSXOpeningElement(node) {
+          violations.push(
+            `${relativePath}:${lineOf(source, node.start)} keep card data free of JSX`,
+          );
+        },
+      }).visit(program);
+    }
+    for (const { dynamic, line, specifier } of getModuleReferences(program, source)) {
+      if (
+        (isAdapter || isCardData) &&
+        (isPackageImport(specifier, 'react-native') ||
+          specifier.startsWith('react-native-') ||
+          isPackageImport(specifier, 'uniwind') ||
+          isPackageImport(specifier, '@expo/vector-icons') ||
+          isPackageImport(specifier, '@cherrystudio/app-icons') ||
+          (isPackageImport(specifier, '@cherrystudio/ui') &&
+            (dynamic ||
+              specifier !==
+                (isAdapter ? '@cherrystudio/ui/components' : '@cherrystudio/ui/markdown'))))
+      ) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier}; render through CherryUI card adapters`,
+        );
+      }
       const exemptionReason = platformImportExemptions[relativePath]?.[specifier];
       if (exemptionReason) {
         usedExemptions.add(`${relativePath}:${specifier}`);

@@ -86,6 +86,64 @@ test('supports signed zero baseline and stacked segments with left Y-axis', () =
   act(() => tree!.unmount());
 });
 
+test('grouped columns share the same zero and preserve zero versus a missing observation', () => {
+  let tree: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <BarChart
+        mode="grouped"
+        series={['Shop', 'Web']}
+        accessibilityLabel="Net"
+        height={120}
+        points={[
+          { key: 'a', label: 'A', values: [20, -10] },
+          { key: 'b', label: 'B', values: [0, null] },
+        ]}
+      />,
+    );
+  });
+  expect(tree!.root.findByProps({ accessibilityRole: 'image' }).props.accessibilityLabel).toBe(
+    'Net, A Shop 20, Web -10, B Shop 0, Web —',
+  );
+  const columns = tree!.root.findAll(
+    (node) =>
+      typeof node.type === 'string' &&
+      node.props.className?.includes('bg-chart-') &&
+      node.props.style?.height !== undefined,
+  );
+  expect(columns.map((column) => column.props.style)).toEqual([
+    { top: 0, height: 80 },
+    { top: 80, height: 40 },
+    { top: 80, height: 2 },
+  ]);
+  act(() => tree!.unmount());
+});
+
+test('named stacks use the category total and leave incomplete categories unfilled', () => {
+  let tree: ReactTestRenderer;
+  act(() => {
+    tree = create(
+      <BarChart
+        mode="stacked"
+        series={['Shop', 'Web']}
+        accessibilityLabel="Orders"
+        points={[
+          { key: 'a', label: 'A', values: [3, 1] },
+          { key: 'b', label: 'B', values: [3, null] },
+        ]}
+      />,
+    );
+  });
+  const segments = tree!.root.findAll(
+    (node) => typeof node.type === 'string' && node.props.style?.flex != null,
+  );
+  expect(segments.map((node) => node.props.style.flex)).toEqual([0.75, 0.25]);
+  expect(tree!.root.findByProps({ accessibilityRole: 'image' }).props.accessibilityLabel).toContain(
+    'B Shop 3, Web —',
+  );
+  act(() => tree!.unmount());
+});
+
 test('renders empty state cleanly', () => {
   let tree: ReactTestRenderer;
   act(() => {

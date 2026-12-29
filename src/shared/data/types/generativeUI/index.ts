@@ -57,6 +57,39 @@ const measurement = z.union([
   z.strictObject({ amount: z.number().nullable(), ...numberFormat }),
 ]);
 export type Measurement = z.infer<typeof measurement>;
+const iconName = z.enum([
+  'info',
+  'success',
+  'warning',
+  'error',
+  'check',
+  'clock',
+  'calendar',
+  'location',
+  'trend-up',
+  'trend-down',
+  'idea',
+  'flight',
+  'food',
+  'link',
+  'file',
+]);
+const status = z.enum(['info', 'success', 'warning', 'error']);
+const tone = z.enum(['neutral', ...status.options]);
+const tableCell = z.union([measurement, z.strictObject({ badge: value, tone: tone.optional() })]);
+export type TableCell = z.infer<typeof tableCell>;
+const barValues = z.array(z.number().nullable()).max(8);
+const barOptions = z.strictObject({
+  ...numberFormat,
+  mode: z.enum(['single', 'ranking', 'grouped', 'stacked']).optional(),
+  names: z.array(z.string().trim().min(1)).min(2).max(3).optional(),
+});
+const metricChange = z.strictObject({
+  delta: measurement,
+  trend: z.enum(['up', 'down', 'flat']).optional(),
+  tone: tone.optional(),
+});
+export type MetricChange = z.infer<typeof metricChange>;
 const title = z.string();
 const label = z.string();
 const numeric = () =>
@@ -96,8 +129,39 @@ export const cardComponents = {
   },
   Row: {
     summary: 'group',
-    description: 'Wrapping row for short items',
-    props: z.object({ children }),
+    description: 'Wrapping row for short items. Defaults to start, start, item.',
+    props: z.object({
+      children,
+      justify: z.enum(['start', 'center', 'end', 'between']).optional(),
+      align: z.enum(['start', 'center', 'end', 'baseline']).optional(),
+      gap: z.enum(['item', 'compact']).optional(),
+    }),
+  },
+  List: {
+    summary: 'list',
+    description:
+      'List of ListItem or other views. Preview shows the first N items with a local expand button.',
+    props: z.object({
+      children,
+      marker: z.enum(['none', 'bullet', 'number']).optional(),
+      preview: z.int().positive().optional(),
+    }),
+  },
+  ListItem: {
+    summary: 'listItem',
+    description:
+      'List row. Optional {description,icon,value} and trailing views such as [Badge(...)] or [Button(...)].',
+    props: z.object({
+      title,
+      options: z
+        .strictObject({
+          description: z.string().optional(),
+          icon: iconName.optional(),
+          value: measurement.optional(),
+        })
+        .optional(),
+      children: children.optional(),
+    }),
   },
   Heading: {
     summary: 'text',
@@ -110,7 +174,26 @@ export const cardComponents = {
     description: 'Assumption, unit or source note',
     props: z.object({ text: value }),
   },
-  Badge: { summary: 'text', description: 'Short tag', props: z.object({ text: value }) },
+  Icon: {
+    summary: 'omit',
+    description: 'Decorative symbol. Include the meaning in nearby text.',
+    props: z.object({ name: iconName, tone: tone.optional() }),
+  },
+  Divider: {
+    summary: 'omit',
+    description: 'Thin separator between sections',
+    props: z.object({}),
+  },
+  Alert: {
+    summary: 'alert',
+    description: 'Inline notice, defaults to info',
+    props: z.object({ text: z.string(), tone: status.optional(), title: title.optional() }),
+  },
+  Badge: {
+    summary: 'text',
+    description: 'Short status label, defaults to neutral',
+    props: z.object({ text: value, tone: tone.optional() }),
+  },
   Details: {
     summary: 'omit',
     description: 'Expandable explanation, initially collapsed',
@@ -128,16 +211,22 @@ export const cardComponents = {
   },
   Table: {
     summary: 'table',
-    description: '2–3 short headers and 1–8 rows of matching width',
+    description:
+      '2–4 headers and 1–8 equal-width rows. Cells accept values or {badge:"Ready",tone:"success"}. Optional {sortable:true,filter:"Header"} and one Button or null per row. Each row with a Button must start with a unique constant name or number.',
     props: z.object({
-      headers: z.array(z.string()).min(2).max(3),
-      rows: z.array(z.array(measurement).min(2).max(3)).min(1).max(8),
+      headers: z.array(z.string()).min(2).max(4),
+      rows: z.array(z.array(tableCell).min(2).max(4)).min(1).max(8),
+      options: z
+        .strictObject({ sortable: z.boolean().optional(), filter: z.string().min(1).optional() })
+        .optional(),
+      children: children.optional(),
     }),
   },
   Metric: {
     summary: 'metric',
-    description: 'One prominent result',
-    props: z.object({ label, value: measurement }),
+    description:
+      'One prominent result. Optional {delta,trend:"up"|"down"|"flat",tone}. Choose tone by impact independently of direction.',
+    props: z.object({ label, value: measurement, change: metricChange.optional() }),
   },
   MetricGroup: {
     summary: 'series',
@@ -158,9 +247,15 @@ export const cardComponents = {
     props: chart(),
   },
   BarChart: {
-    summary: 'series',
-    description: '2–8 matching labels and nonnegative values',
-    props: chart(),
+    summary: 'bars',
+    description:
+      '2–8 labels. Supply signed values for single or ranking, or 2–3 named series for grouped or stacked bars.',
+    props: z.object({
+      title,
+      labels: z.array(value).max(8),
+      values: z.union([barValues, z.array(barValues).min(2).max(3)]),
+      options: barOptions.optional(),
+    }),
   },
   LineChart: { summary: 'series', description: '2–8 matching labels and values', props: chart() },
   Trend: {
@@ -261,7 +356,8 @@ export const cardComponents = {
     props: z.object({
       label,
       action: action().optional(),
-      variant: z.enum(['primary', 'secondary']).optional(),
+      variant: z.enum(['primary', 'secondary', 'ghost', 'link']).optional(),
+      icon: iconName.optional(),
     }),
   },
 } as const;
@@ -319,6 +415,16 @@ export const cardExtensions = {
 
 // Keep the examples executable by the same renderer used for historical answers.
 export const cardExamples = {
+  sales: `root = Card("Sample sales", [plot])
+plot = BarChart("Orders", ["Apr","May","Jun"], [[10,16,12],[8,11,15]], {mode:"grouped",names:["Store","Online"]})`,
+  inventory: `root = Card("Sample inventory", [items])
+items = Table(["Item","Price","Stock"], [["Mini",{amount:9,currency:"USD"},{badge:"Available",tone:"success"}],["Pro",{amount:19,currency:"USD"},{badge:"Sold out",tone:"warning"}]], {sortable:true,filter:"Stock"}, [Button("Compare Mini",@ToAssistant("Compare Mini"),"link","check"),null])`,
+  shortlist: `root = Card("Sample commute", [routes, Divider(), note])
+routes = List([rail, bus, walk], "number", 2)
+rail = ListItem("Train", {icon:"clock",description:"18 min",value:"$4"}, [Badge("Fastest","success")])
+bus = ListItem("Bus", {description:"32 min",value:"$2"})
+walk = ListItem("Walk", {description:"55 min",value:"Free"})
+note = Alert("Allow extra time for transfers.", "warning", "Peak hours")`,
   comparisonTrend: `root = Card("", [chart])
 $month = "May"
 chart = Trend("Electricity", $month, ["Apr","May","Jun"], ["Home","Office"], [[32,28,38],[31,40,35]], {unit:"kWh"})`,

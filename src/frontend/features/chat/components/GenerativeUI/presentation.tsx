@@ -1,16 +1,9 @@
-import {
-  Accordion,
-  Analytics,
-  DonutChart,
-  ProgressBar,
-  Typography,
-  ValueRow,
-} from '@cherrystudio/ui/components';
-import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
+import { Analytics, CardContent } from '@cherrystudio/ui/components';
 
-import { formatMeasurement } from '@/frontend/components/Message/interactive';
+import { formatMeasurement, formatTableCell } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
+import { readTable } from '@/shared/utils/interactive';
 
 import type { CardRenderer, CardRenderers } from './renderers';
 
@@ -35,34 +28,60 @@ const metrics: CardRenderer<'MetricGroup'> = function Metrics({ props }) {
   if (labels.length !== values.length) return null;
   const keys = displayKeys(labels);
   return (
-    <Analytics.Columns>
-      {labels.map((label, index) => (
-        <Analytics.Value
-          key={keys[index]}
-          label={label}
-          value={formatMeasurement(values[index], format)}
-        />
-      ))}
-    </Analytics.Columns>
+    <CardContent.Metrics
+      items={labels.map((label, index) => ({
+        key: keys[index],
+        label,
+        value: formatMeasurement(values[index], format),
+      }))}
+    />
   );
 };
 
-const table: CardRenderer<'Table'> = function Table({ props }) {
-  const { format } = useI18n();
-  const result = cardComponents.Table.props.safeParse(props);
-  if (!result.success) return null;
-  const { headers, rows } = result.data;
-  if (rows.some((row) => row.length !== headers.length)) return null;
-  const rowKeys = displayKeys(rows.map((row) => formatMeasurement(row[0], format)));
+const table: CardRenderer<'Table'> = function Table({ props, renderNode }) {
+  const { format, locale, t } = useI18n();
+  const data = readTable(props);
+  if (!data) return null;
+  const { headers, rows, options, children } = data;
+  // Button slots are validated against fixed source positions before evaluation.
+  const rowKeys = children
+    ? undefined
+    : displayKeys(rows.map((row) => formatTableCell(row[0], format)));
+  const column = options?.filter ? headers.indexOf(options.filter) : -1;
   return (
     <Analytics.Table
+      key={JSON.stringify([headers, options?.filter])}
       headers={headers}
+      sort={
+        options?.sortable
+          ? {
+              locale,
+              label: t('chat.interactive.sort'),
+              withFilterLabel: t('chat.interactive.sortAndFilter'),
+              ascending: t('chat.interactive.sortAscending'),
+              descending: t('chat.interactive.sortDescending'),
+              reset: t('chat.interactive.sortReset'),
+            }
+          : undefined
+      }
+      filter={
+        column >= 0
+          ? {
+              column,
+              label: t('common.filter'),
+              allLabel: t('chat.interactive.fullRange'),
+            }
+          : undefined
+      }
       rows={rows.map((row, i) => ({
-        key: rowKeys[i],
-        cells: row.map((value) => ({
-          text: formatMeasurement(value, format),
-          numeric: typeof value !== 'string',
-        })),
+        key: rowKeys?.[i] ?? String(i),
+        action: children?.[i] ? renderNode(children[i]) : undefined,
+        cells: row.map((cell) => {
+          const text = formatTableCell(cell, format);
+          return typeof cell === 'object' && 'badge' in cell
+            ? { text, badge: { tone: cell.tone } }
+            : { text, sortValue: cell };
+        }),
       }))}
     />
   );
@@ -79,19 +98,16 @@ const breakdown: CardRenderer<'Breakdown'> = function Breakdown({ props }) {
     value === null ? '—' : format.number(value, { maximumSignificantDigits: 17 });
   const formatPercent = (ratio: number) => format.percent(ratio, { maximumFractionDigits: 1 });
   return (
-    <ContentStack gap="compact">
-      <Typography.Body emphasis="medium">{title}</Typography.Body>
-      <DonutChart
-        accessibilityLabel={title}
-        items={labels.map((label, index) => ({
-          key: keys[index],
-          label: String(label),
-          value: values[index],
-        }))}
-        formatValue={formatAmount}
-        formatPercent={formatPercent}
-      />
-    </ContentStack>
+    <CardContent.Breakdown
+      title={title}
+      items={labels.map((label, index) => ({
+        key: keys[index],
+        label: String(label),
+        value: values[index],
+      }))}
+      formatValue={formatAmount}
+      formatPercent={formatPercent}
+    />
   );
 };
 
@@ -99,80 +115,42 @@ const progress: CardRenderer<'Progress'> = function Progress({ props }) {
   const { format } = useI18n();
   const { label, percent } = props;
   if (typeof label !== 'string' || !Number.isFinite(percent)) return null;
-  if (percent < 0 || percent > 100) {
-    return (
-      <ValueRow label={label} value={format.percent(Math.round(percent) / 100)} variant="detail" />
-    );
-  }
   return (
-    <ContentStack gap="tight">
-      <Typography.Compact>{label}</Typography.Compact>
-      <ProgressBar label={label} percent={Math.round(percent)} />
-    </ContentStack>
+    <CardContent.Progress
+      label={label}
+      percent={percent}
+      value={format.percent(Math.round(percent) / 100)}
+    />
   );
 };
 
 const steps: CardRenderer<'Steps'> = ({ props }) => {
   const result = cardComponents.Steps.props.safeParse(props);
-  if (!result.success) return null;
-  const keys = displayKeys(result.data.items);
-  return (
-    <ContentStack gap="compact">
-      {result.data.items.map((item, index) => (
-        <Inline align="baseline" gap="compact" key={keys[index]}>
-          <Typography.Caption format="numeric">{index + 1}.</Typography.Caption>
-          <Typography.Body fit="remaining">{item}</Typography.Body>
-        </Inline>
-      ))}
-    </ContentStack>
-  );
+  return result.success ? <CardContent.Steps items={result.data.items} /> : null;
 };
 
-const details: CardRenderer<'Details'> = function Details({ props }) {
-  const preserveReadingPosition = useMessageListDisclosureToggle();
+const details: CardRenderer<'Details'> = ({ props }) => {
   const result = cardComponents.Details.props.safeParse(props);
   if (!result.success) return null;
   return (
-    <Accordion type="single" variant="inline" onValueChange={preserveReadingPosition}>
-      <Accordion.Item value="details">
-        <Accordion.Trigger>{result.data.title}</Accordion.Trigger>
-        <Accordion.Content>
-          <Typography.Body>{result.data.text}</Typography.Body>
-        </Accordion.Content>
-      </Accordion.Item>
-    </Accordion>
+    <CardContent.Disclosure title={result.data.title}>{result.data.text}</CardContent.Disclosure>
   );
 };
 
 export const presentation = {
   Heading: ({ props }) =>
-    typeof props.text === 'string' ? (
-      <Typography.Body accessibilityRole="header" emphasis="strong">
-        {props.text}
-      </Typography.Body>
-    ) : null,
+    typeof props.text === 'string' ? <CardContent.Heading>{props.text}</CardContent.Heading> : null,
   Caption: ({ props }) => {
     const result = cardComponents.Caption.props.safeParse(props);
-    return result.success ? <Typography.Caption>{result.data.text}</Typography.Caption> : null;
+    return result.success ? <CardContent.Caption>{result.data.text}</CardContent.Caption> : null;
   },
   ValueRow: function Detail({ props }) {
     const { format } = useI18n();
     const result = cardComponents.ValueRow.props.safeParse(props);
     if (!result.success) return null;
     const { label, value, detail } = result.data;
-    const text = formatMeasurement(value, format);
-    return detail ? (
-      <Inline justify="between" wrap gap="compact">
-        <ContentStack gap="detail" size="contained">
-          <Typography.Body emphasis="medium">{label}</Typography.Body>
-          <Typography.Description>{detail}</Typography.Description>
-        </ContentStack>
-        <Typography.Heading format="numeric" fit="compress">
-          {text}
-        </Typography.Heading>
-      </Inline>
-    ) : (
-      <ValueRow label={label} value={text} variant="detail" />
+    return (
+      <CardContent.Detail label={label} detail={detail} value={formatMeasurement(value, format)} />
     );
   },
   Steps: steps,

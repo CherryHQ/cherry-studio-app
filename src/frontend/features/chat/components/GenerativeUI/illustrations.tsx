@@ -1,5 +1,4 @@
-import { Accordion, Button, Drawing, Typography } from '@cherrystudio/ui/components';
-import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
+import { CardContent, Drawing } from '@cherrystudio/ui/components';
 import { useStateField } from '@openuidev/react-lang';
 import { use } from 'react';
 
@@ -13,91 +12,28 @@ const diagramData = cardComponents.Diagram.props.omit({ value: true });
 
 function description(text: unknown) {
   return typeof text === 'string' && text ? (
-    <Typography.Description>{text}</Typography.Description>
+    <CardContent.Description>{text}</CardContent.Description>
   ) : null;
 }
 
 const diagram: CardRenderer<'Diagram'> = function Diagram({ props }) {
   const { t } = useI18n();
-  const preserve = useMessageListDisclosureToggle();
   const step = useStateField(props.label, props.value);
   const parsed = diagramData.safeParse(props);
   if (!parsed.success) return description(props.label);
-  const { label, keys, details, links = [] } = parsed.data;
+  const { label, keys, details, links } = parsed.data;
   if (!step.value || !keys.includes(step.value)) return description(label);
-  const select = (key: string | null) => {
-    if (key && key !== step.value) {
-      preserve();
-      step.setValue(key);
-    }
-  };
-  // Resolve a single hop, even for a cycle. An unknown endpoint cannot
-  // create a target. The original steps remain readable independently.
-  function neighbors(key: string, direction: 'outgoing' | 'incoming') {
-    const outgoing = direction === 'outgoing';
-    const destinations = keys.filter(
-      (other) =>
-        other !== key &&
-        links.some(([a, b]) => (outgoing ? a === key && b === other : b === key && a === other)),
-    );
-    if (!destinations.length) return null;
-    const title = outgoing ? t('chat.interactive.outgoing') : t('chat.interactive.incoming');
-    return (
-      <Inline wrap gap="compact">
-        <Typography.Caption>{title}</Typography.Caption>
-        {destinations.map((item) => (
-          <Button
-            key={item}
-            size="sm"
-            variant="secondary"
-            accessibilityLabel={[title, item].join(', ')}
-            onPress={() => select(item)}
-          >
-            {item}
-          </Button>
-        ))}
-      </Inline>
-    );
-  }
   return (
-    <ContentStack gap="tight">
-      <Typography.Body accessibilityRole="header" emphasis="strong">
-        {label}
-      </Typography.Body>
-      <Accordion
-        type="single"
-        variant="inline"
-        value={step.value}
-        collapsible={false}
-        onValueChange={select}
-      >
-        {keys.map((key, i) => (
-          <Accordion.Item
-            key={key}
-            value={key}
-            step={{
-              number: i + 1,
-              connected:
-                i + 1 < keys.length &&
-                (!links.length || links.some(([a, b]) => a === key && b === keys[i + 1])),
-            }}
-          >
-            <Accordion.Trigger>
-              <Typography.Body emphasis={key === step.value ? 'strong' : 'medium'}>
-                {key}
-              </Typography.Body>
-            </Accordion.Trigger>
-            <Accordion.Content>
-              <ContentStack gap="compact">
-                <Typography.Body>{details[i]}</Typography.Body>
-                {neighbors(key, 'incoming')}
-                {neighbors(key, 'outgoing')}
-              </ContentStack>
-            </Accordion.Content>
-          </Accordion.Item>
-        ))}
-      </Accordion>
-    </ContentStack>
+    <CardContent.Diagram
+      label={label}
+      keys={keys}
+      details={details}
+      links={links}
+      value={step.value}
+      onValueChange={step.setValue}
+      incomingLabel={t('chat.interactive.incoming')}
+      outgoingLabel={t('chat.interactive.outgoing')}
+    />
   );
 };
 
@@ -105,7 +41,8 @@ export const illustrations = {
   Diagram: diagram,
   Drawing: ({ props }) => {
     const drawing = cardComponents.Drawing.props.safeParse(props);
-    return drawing.success ? <Drawing {...drawing.data} /> : description(props.description);
+    if (!drawing.success) return description(props.description);
+    return <Drawing description={drawing.data.description} shapes={drawing.data.shapes} />;
   },
   Photo: function Photo({ props }) {
     const { media } = use(CardActions);

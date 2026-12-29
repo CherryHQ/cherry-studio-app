@@ -1,0 +1,134 @@
+import { ContentStack, Inline } from '../../../../layout/content-stack';
+import { Columns, Value } from '../../../analytics/details';
+import { Badge, type BadgeProps } from '../../../chip/badge';
+import { ContentList, type ContentListItemProps } from '../../../content-list';
+import { NoticeLine } from '../../../content-state/notice-line';
+import { ProgressBar } from '../../../progress/progress-bar';
+import { Section } from '../../../section';
+import { ValueRow } from '../../../section/value-row';
+import { Typography } from '../../../typography';
+import { Glyph } from '../../../typography/glyph';
+import { icons, type IconName } from '../icons';
+
+type Tone = 'success' | 'neutral' | 'info' | 'warning' | 'error';
+
+// Card renderers supply content only. Keep native text props private to CherryUI.
+type Copy = { children: string | number };
+
+export function Text({ children }: Copy) {
+  return <Typography.Body>{children}</Typography.Body>;
+}
+
+export function Caption({ children }: Copy) {
+  return <Typography.Caption>{children}</Typography.Caption>;
+}
+
+export function Description({ children }: Copy) {
+  return <Typography.Description>{children}</Typography.Description>;
+}
+
+export function Icon({ name, tone = 'neutral' }: { name: IconName; tone?: Tone }) {
+  return (
+    <Glyph
+      icon={icons[name]}
+      tone={tone === 'neutral' ? 'muted' : tone === 'info' ? 'tagBlue' : tone}
+      accessible={false}
+      fixed
+    />
+  );
+}
+
+export function Divider() {
+  return <Section.Separator inset="none" />;
+}
+
+export function Alert({
+  title,
+  text,
+  tone = 'info',
+}: {
+  title?: string;
+  text: string;
+  tone?: Exclude<Tone, 'neutral'>;
+}) {
+  return <NoticeLine title={title} text={text} tone={tone === 'error' ? 'danger' : tone} />;
+}
+
+export function Status({ label, tone }: { label: string; tone?: BadgeProps['tone'] }) {
+  return (
+    <Inline size="contained">
+      <Badge.Inline label={label} tone={tone} />
+    </Inline>
+  );
+}
+
+export function ListItem({
+  icon,
+  ...props
+}: Omit<ContentListItemProps, 'leading'> & { icon?: IconName }) {
+  return <ContentList.Item {...props} leading={icon && <Icon name={icon} />} />;
+}
+
+export function Heading({ children }: { children: string }) {
+  return (
+    <Typography.Body accessibilityRole="header" emphasis="strong">
+      {children}
+    </Typography.Body>
+  );
+}
+
+export function Detail({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail?: string;
+}) {
+  if (!detail) return <ValueRow label={label} value={value} variant="detail" />;
+  return (
+    <Inline justify="between" wrap gap="compact">
+      <ContentStack gap="detail" size="contained">
+        <Typography.Body emphasis="medium">{label}</Typography.Body>
+        <Typography.Description>{detail}</Typography.Description>
+      </ContentStack>
+      <Typography.Heading format="numeric" fit="compress">
+        {value}
+      </Typography.Heading>
+    </Inline>
+  );
+}
+
+export function Metrics({
+  items,
+}: {
+  items: readonly { key: string; label: string; value: string }[];
+}) {
+  return (
+    <Columns>
+      {items.map(({ key, label, value }) => (
+        <Value key={key} label={label} value={value} />
+      ))}
+    </Columns>
+  );
+}
+
+export function Progress({
+  label,
+  percent,
+  value,
+}: {
+  label: string;
+  percent: number;
+  value: string;
+}) {
+  if (percent < 0 || percent > 100)
+    return <ValueRow label={label} value={value} variant="detail" />;
+  return (
+    <ContentStack gap="tight">
+      <Typography.Compact>{label}</Typography.Compact>
+      <ProgressBar label={label} percent={Math.round(percent)} />
+    </ContentStack>
+  );
+}

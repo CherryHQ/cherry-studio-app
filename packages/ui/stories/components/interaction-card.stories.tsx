@@ -1,5 +1,8 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import {
+  Analytics,
+  CardContent,
+  ContentList,
   InteractionCard,
   PageControls,
   Typography,
@@ -14,6 +17,43 @@ import { fn } from 'storybook/test';
 const meta = { title: 'Components/InteractionCard' } satisfies Meta;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+export const InlineShortlist: Story = {
+  render: () => (
+    <InteractionCard.Inline title="Morning commute">
+      <CardContent.Group>
+        <Analytics.Metric
+          label="Monthly fare"
+          value="$112"
+          change={{ label: '12%', trend: 'up', tone: 'error' }}
+        />
+        <CardContent.Divider />
+        <ContentList
+          marker="number"
+          preview={{ count: 2, expandLabel: 'Show all routes', collapseLabel: 'Show fewer routes' }}
+        >
+          <CardContent.ListItem
+            icon="clock"
+            title="Express train"
+            description="18 min · No transfers"
+            value="$4"
+          >
+            <CardContent.Status label="Fastest" tone="positive" />
+          </CardContent.ListItem>
+          <CardContent.ListItem
+            title="Bus via the central market and library"
+            description="32 min"
+            value="$2"
+          >
+            <CardContent.Status label="Service change" tone="warning" />
+          </CardContent.ListItem>
+          <CardContent.ListItem title="Walk" description="55 min" value="Free" />
+        </ContentList>
+        <CardContent.Alert title="Peak hours" text="Allow extra time for transfers." tone="info" />
+      </CardContent.Group>
+    </InteractionCard.Inline>
+  ),
+};
 
 function Review() {
   const [selected, setSelected] = useState<'yes' | 'no'>();

@@ -11,6 +11,11 @@ const signatures = [...cardDefinitions.values()]
     const typed =
       name === 'Card' ||
       name === 'Grid' ||
+      name === 'Row' ||
+      name === 'List' ||
+      name === 'Icon' ||
+      name === 'Badge' ||
+      name === 'Alert' ||
       name === 'Button' ||
       ('value' in props.shape && isReactiveSchema(props.shape.value));
     const signature = typed
@@ -27,6 +32,9 @@ const examples = [
   cardExamples.comparisonTrend,
   cardExamples.budget,
   cardExamples.comparison,
+  cardExamples.shortlist,
+  cardExamples.sales,
+  cardExamples.inventory,
   cardExamples.preferences,
 ]
   .map((source) => ['```openui-lang', source, '```'].join('\n'))
@@ -49,7 +57,10 @@ Use + - * / %, comparisons, && || !, condition ? a : b, array[index], object.fie
 
 ### View and action rules
 - Values accept numbers, strings or {amount:12,currency:"USD",precision:2,period:"month"} with optional unit/currency/precision/period.
-- Trend already includes a table, title, scrubbing, legend, current values and a local two-series difference. Compare both series in one Trend inside Card("", [chart]). Avoid duplicating data, legends or controls. Bind the selected string to one of 2–31 unique keys. Supply 1–3 named series of matching length with the same unit. Keep null for missing data and 0 for zero. Use axis:"time" only for increasing YYYY-MM-DD dates. Bar mode takes one nonnegative series. Link detail with @At(keys,values,$value). Include ask only when the user requests a follow-up button for a selected record.
+- Use List for scannable choices. ListItem uses Icon names and accepts a formatted value. Keep important text in the row, even when using an icon or badge. Metric changes use Badge tones, e.g. Metric("Cost",120,{delta:"20%",trend:"up",tone:"error"}).
+- BarChart options accept unit/currency/precision/period. Use mode:"ranking" for horizontal bars sorted highest first. For "grouped" or "stacked" pass one array per series in names order, with one value per label. Stack only nonnegative parts of a whole. A null leaves a gap.
+- Table sorting and filtering are local. For sortable measurements use {amount,unit,currency,period} with consistent units, currencies and periods per column. Use a unique text or status header for filter. Only when requested, add row actions as a final array in source order with null for inactive rows. Start each actionable row with a unique constant name or number. Other cells can update. Use explicit labels and "link" or "ghost" buttons.
+- Trend includes a title and expandable data rows. Compare both series in one Trend inside Card("", [chart]). Avoid duplicating data, legends or controls. Bind the selected string to one of 2–31 unique keys. Supply 1–3 named series of matching length with the same unit. Keep null for missing data and 0 for zero. Use axis:"time" only for increasing YYYY-MM-DD dates. Bar mode takes one signed series on a category axis. Link detail with @At(keys,values,$value). Include ask only when the user requests a follow-up button for a selected record.
 - Grid([main,detail],"primary") emphasizes main. Pages and Diagram bind string keys. Tabs (2–3 views), Select, RadioGroup and CheckboxGroup take options without child panels. Pair them with conditionals ($v == 0 ? a : b).
 - Drawing uses a 320×180 viewport with 1–12 tuples ["line",x,y,x2,y2], ["rect",x,y,w,h], ["circle",x,y,r], ["text",x,y,"label"], ["path",[[x,y],...]], optional ink "primary"|"secondary"|"accent". Photo uses 1-based image index from this question + caption + optional [[x,y,"label"]] (0–1 fractions). Source uses a citation ID also cited in this reply. Never pass paths or URLs as media.
 - Allow local inspection and calculations without a send button. Only for a requested next reply, offer one Button("Plan my weekend", @ToAssistant("Plan my weekend"), "primary"). A label-only Button also sends. Only visible fields including text and Tabs are previewed for sending. Use literal labels and messages for submissions. For steps use @Set($page,1) and @Set($page,0). Keep fields to send visible on the final step. Do not pass hidden values in context. Pages, Diagram and Trend selections are excluded from the form. Never ask for secrets or hide inputs. No automatic submit. Never claim approval or an external action.

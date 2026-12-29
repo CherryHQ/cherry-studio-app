@@ -467,6 +467,8 @@ export { ProgressTrack } from './progress/progress-track';
 export type { ProgressTrackProps } from './progress/progress-track';
 export { NoticeLine } from './content-state/notice-line';
 export type { NoticeLineProps } from './content-state/notice-line';
+export { ContentList } from './content-list';
+export type { ContentListProps, ContentListItemProps } from './content-list';
 export { RecoveryNotice } from './content-state/recovery-notice';
 export type { RecoveryNoticeProps } from './content-state/recovery-notice';
 export { ZoomableImage } from './image-viewport/zoomable-image';
@@ -540,6 +542,7 @@ export type {
   NavigationDockProps,
 } from './navigation-dock/types';
 export { InteractionCard } from './interaction-card';
+export { CardContent } from './interaction-card/content';
 export { TextChange } from './interaction-card/text-change';
 export { EffortPicker } from './effort-picker';
 export type { EffortPickerProps } from './effort-picker';
