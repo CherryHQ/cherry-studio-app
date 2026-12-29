@@ -161,3 +161,24 @@ test('the confirmation omits an available Linux base but keeps it in the selecti
     expect.any(Function),
   );
 });
+
+test('a pending extension only offers repair for the unapplied tool', async () => {
+  mockRuntime.selected.mockResolvedValue({ catalog: 'digest', plugins: [linux, node] });
+  mockRuntime.preview.mockResolvedValue({
+    status: 'repair',
+    downloadBytes: 10,
+    releases: [linux, node],
+    pendingTools: ['node'],
+  });
+  await render();
+  expect(view.root.findByProps({ label: 'Linux' }).props.onPress).toBeUndefined();
+  const row = view.root.findByProps({ label: 'Node.js + npm' });
+  expect(row.props.accessibilityLabel).toContain('plugins.runtime.repair');
+  await act(async () => {
+    row.props.onPress();
+  });
+  expect(mockConfirm.mock.calls[0][0].title).toBe('Node.js + npm');
+  await act(async () => {
+    mockConfirm.mock.calls[0][0].onCancel();
+  });
+});

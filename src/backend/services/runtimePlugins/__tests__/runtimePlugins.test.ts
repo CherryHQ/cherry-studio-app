@@ -782,9 +782,10 @@ test('an existing project gains installed tools offline without swapping out its
 });
 
 test('missing archives leave previous tools usable without a background download', async () => {
-  const { runtime, execute, contents, requests } = setup();
+  const { runtime, execute, contents, requests, create } = setup();
   await runtime.execute('folder A', command, signal);
-  await runtime.install(selection, signal);
+  // Earlier clients published the template before applying it to the shared disk.
+  await create('legacy', false).install(selection, signal);
   contents.delete(objectUri('4'.repeat(64)));
   requests.length = 0;
   await runtime.execute('folder A', command, signal);
@@ -797,18 +798,69 @@ test('missing archives leave previous tools usable without a background download
   ).rejects.toMatchObject({ code: 'missing' });
   expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'run']);
   expect(requests).toEqual([]);
+  const selected = await runtime.selected(signal);
+  await expect(runtime.preview(selected, signal)).resolves.toMatchObject({
+    status: 'repair',
+    pendingTools: ['node'],
+    downloadBytes: 10,
+  });
+  await runtime.install(selected, signal);
+  expect(requests.map((url) => url.split('/').at(-1))).toEqual(['node.apk']);
+  expect(execute.mock.calls.at(-1)![1].kind).toBe('extend');
+  contents.delete(objectUri('4'.repeat(64)));
+  await expect(runtime.preview(selected, signal)).resolves.toMatchObject({
+    status: 'ready',
+    downloadBytes: 0,
+  });
+  await expect(
+    create().execute(null, { kind: 'install', manager: 'npm', packages: ['is-number'] }, signal),
+  ).resolves.toMatchObject({ exitCode: 0 });
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'run', 'extend', 'install']);
+});
+
+test('a committed extension survives interruption before the active selection was replaced', async () => {
+  const { runtime, contents, create } = setup();
+  await runtime.execute(null, command, signal);
+  await runtime.install(selection, signal);
+  contents.delete(directory + '/active.json');
+  const reopened = create();
+  const selected = await reopened.selected(signal);
+  expect(selected.plugins).toEqual([linux, node]);
+  await expect(reopened.preview(selected, signal)).resolves.toMatchObject({ status: 'ready' });
 });
 
 test('failed extension never advances the tools or starts the requested command', async () => {
   const { runtime, execute, create } = setup();
   await runtime.execute('folder A', command, signal);
-  await runtime.install(selection, signal);
   execute.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'probe failed' });
-  await expect(runtime.execute('folder A', command, signal)).rejects.toMatchObject({
-    code: 'probe',
-  });
+  await expect(runtime.install(selection, signal)).rejects.toMatchObject({ code: 'probe' });
+  expect((await runtime.selected(signal)).plugins).toEqual([linux]);
+  await runtime.install(selection, signal);
   await create().execute('folder A', command, signal);
   expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'extend', 'run']);
+});
+
+test('adding Python to a running Node disk applies only the missing tools before success', async () => {
+  const { runtime, prepare, execute, contents } = setup();
+  await runtime.install(selection, signal);
+  await runtime.execute(null, command, signal);
+  const key = execute.mock.calls[0]![0].key;
+  contents.delete(objectUri('4'.repeat(64)));
+  const both = { catalog, plugins: [node, python] };
+  await expect(runtime.preview(both, signal)).resolves.toMatchObject({
+    downloadBytes: 10,
+    pendingTools: ['python'],
+  });
+  expect(await runtime.install(both, signal)).toBe(key);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(execute.mock.calls.at(-1)![1].kind).toBe('extend');
+  expect(execute.mock.calls.at(-1)![0].releases.map((x) => x.id)).toEqual(['linux', 'python']);
+  await runtime.execute(
+    'folder B',
+    { kind: 'install', manager: 'pip', packages: ['idna'] },
+    signal,
+  );
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'install']);
 });
 
 test('older binaries retain per-folder bindings after a change of default and restart', async () => {

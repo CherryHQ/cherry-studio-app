@@ -18,6 +18,8 @@ export type RuntimePreview = {
   key: string;
   releases: readonly RuntimePluginPin[];
   status: 'absent' | 'ready' | 'repair';
+  /** Selected tools still absent from the active shared disk. */
+  pendingTools?: readonly string[];
   downloadBytes: number;
   reusedBytes: number;
   extraDiskBytes: number | null;
