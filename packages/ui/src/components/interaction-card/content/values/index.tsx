@@ -12,6 +12,21 @@ import { icons, type IconName } from '../icons';
 
 type Tone = 'success' | 'neutral' | 'info' | 'warning' | 'error';
 
+// Card renderers supply content only. Keep native text props private to CherryUI.
+type Copy = { children: string | number };
+
+export function Text({ children }: Copy) {
+  return <Typography.Body>{children}</Typography.Body>;
+}
+
+export function Caption({ children }: Copy) {
+  return <Typography.Caption>{children}</Typography.Caption>;
+}
+
+export function Description({ children }: Copy) {
+  return <Typography.Description>{children}</Typography.Description>;
+}
+
 export function Icon({ name, tone = 'neutral' }: { name: IconName; tone?: Tone }) {
   return (
     <Glyph

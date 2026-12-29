@@ -73,6 +73,8 @@ export function Column({
   );
 }
 
+const directions = { up: '↑', down: '↓', flat: '→' };
+
 /** A standalone result. The caller decides whether the change is favorable. */
 export function Metric({
   label,
@@ -81,7 +83,7 @@ export function Metric({
 }: {
   label: string;
   value: string | number;
-  change?: { label: string; tone?: BadgeProps['tone'] };
+  change?: { label: string; trend?: keyof typeof directions; tone?: BadgeProps['tone'] };
 }) {
   const amount = (
     <Typography.SectionTitle format="numeric" fit={change ? 'compress' : undefined}>
@@ -94,7 +96,10 @@ export function Metric({
       {change ? (
         <Inline wrap gap="compact">
           {amount}
-          <Badge.Inline label={change.label} tone={change.tone} />
+          <Badge.Inline
+            label={change.trend ? directions[change.trend] + ' ' + change.label : change.label}
+            tone={change.tone}
+          />
         </Inline>
       ) : (
         amount

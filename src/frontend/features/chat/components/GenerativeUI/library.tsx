@@ -64,8 +64,8 @@ const renderers = {
       {renderNode(props.children)}
     </CardContent.Disclosure>
   ),
-  Row: ({ props: { children, ...flow }, renderNode }) => (
-    <CardContent.Row flow={flow}>{renderNode(children)}</CardContent.Row>
+  Row: ({ props, renderNode }) => (
+    <CardContent.Row flow={props}>{renderNode(props.children)}</CardContent.Row>
   ),
   Card: function Answer({ props, renderNode }) {
     const { t } = useI18n();

@@ -385,20 +385,31 @@ export function readProgram(source: string, streaming = false) {
           }
           let reached = Math.max(data(headers), data(rows), options ? data(options) : depth);
           if (!rowActions) return reached;
-          // A row action is positional. Only a fixed-length source can keep the
-          // original association across edits, sorting and filtering.
-          const source = resolve(rows, depth + 1).node;
+          // The button array is positional. A fixed length alone still permits
+          // swapping the underlying records when an input changes.
+          const source = resolve(rows, depth + 1);
           check(
-            source.k === 'Arr' &&
-              source.els.length > 0 &&
-              source.els.length <= 8 &&
+            source.node.k === 'Arr' &&
+              source.node.els.length > 0 &&
+              source.node.els.length <= 8 &&
               rowActions.k === 'Arr' &&
-              rowActions.els.length === source.els.length,
+              rowActions.els.length === source.node.els.length,
           );
-          for (const slot of rowActions.els) {
+          const identities = new Set<string>();
+          for (const [index, slot] of rowActions.els.entries()) {
             const button = resolve(slot, depth + 1).node;
             check(slot.k === 'Null' || (button.k === 'Comp' && button.name === 'Button'));
             reached = Math.max(reached, visit(slot, depth + 1, kind, iterator));
+            if (slot.k === 'Null') continue;
+            // Only the record identifier is fixed. Prices, statuses and other
+            // cells may still depend on form fields or query results.
+            const row = resolve(source.node.els[index], source.depth + 1);
+            check(row.node.k === 'Arr' && row.node.els.length);
+            const id = resolve(row.node.els[0], row.depth + 1).node;
+            check(id.k === 'Str' || id.k === 'Num');
+            const key = String(id.v).trim();
+            check(key && !identities.has(key));
+            identities.add(key);
           }
           return reached;
         }

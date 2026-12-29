@@ -25,7 +25,7 @@ export const InlineShortlist: Story = {
         <Analytics.Metric
           label="Monthly fare"
           value="$112"
-          change={{ label: '↑ 12%', tone: 'error' }}
+          change={{ label: '12%', trend: 'up', tone: 'error' }}
         />
         <CardContent.Divider />
         <ContentList

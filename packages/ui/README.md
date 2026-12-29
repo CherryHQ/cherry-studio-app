@@ -1801,9 +1801,10 @@ Progress rings used by loading/import screens remain in `components/ring-chart` 
 Use `CardContent` inside `InteractionCard.Inline` for generated answers. Supply validated values,
 localized labels and callbacks. The package owns the row and page layout, control labels, search,
 disclosure, chart summaries, icons, status styling and media presentation. Keep protocol state,
-permissions, attachment resolution and submission in the caller. For instance, pass chart samples
-and formatters to `CardContent.Chart`. Its detail rows stay readable when a live edit makes a stack
-invalid.
+permissions, attachment resolution and submission in the caller. Forward the validated row to
+`CardContent.Row` as `flow` and give ordered instructions to `CardContent.Steps`. Pass chart samples,
+formatters and a localized `dataLabel` to `CardContent.Chart`. Plots have expandable readings even
+when labels do not fit. Rankings already show each value. Invalid plots show the readings directly.
 
 `InteractionCard.Inline` inherits its background and gutters from the message by default. Pass
 `surface="panel"` for an explicitly requested separate background and inset. Its busy state
@@ -1816,10 +1817,13 @@ shapes and resolves bound values. For an existing image, `AttachmentImage` accep
 read-only markers in normalized image coordinates. The host resolves the attachment and opens
 the full image viewer.
 
-Use `Analytics.Metric` for a standalone result. Pass `change={{ label: '↑ 20%', tone: 'error' }}`
-when a rise is unfavorable. Keep the direction readable in the label.
+Use `Analytics.Metric` for a standalone result. Pass `change={{ label: '20%', trend: 'up', tone: 'error' }}`
+when a rise is unfavorable. The component displays the direction independently of the tone.
 Use `Analytics.Table` for short comparisons. Supply `text` for every cell, optionally paired with
-`badge` to display that text as a status. Use `sortValue` for raw numbers and `null` for a missing amount.
+`badge` to display that text as a status. Supply a raw number or an object such as
+`sortValue={{ amount: 90, unit: 'min' }}` for measured values. Use `null` for a missing amount.
+CherryUI aligns numeric values and only offers sorting within comparable columns. Units,
+currencies and periods must agree across all nonmissing measurements, even in filtered rows.
 Pass localized `sort.label` and `sort.withFilterLabel` for the disclosure and `ascending`,
 `descending` and `reset` for the sort cycle. Use `filter` for one category column.
 The table keeps column widths stable across filters and groups each record into label/value

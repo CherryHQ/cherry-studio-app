@@ -21,11 +21,14 @@ const diagram: CardRenderer<'Diagram'> = function Diagram({ props }) {
   const step = useStateField(props.label, props.value);
   const parsed = diagramData.safeParse(props);
   if (!parsed.success) return description(props.label);
-  const { label, keys } = parsed.data;
+  const { label, keys, details, links } = parsed.data;
   if (!step.value || !keys.includes(step.value)) return description(label);
   return (
     <CardContent.Diagram
-      {...parsed.data}
+      label={label}
+      keys={keys}
+      details={details}
+      links={links}
       value={step.value}
       onValueChange={step.setValue}
       incomingLabel={t('chat.interactive.incoming')}
@@ -38,7 +41,8 @@ export const illustrations = {
   Diagram: diagram,
   Drawing: ({ props }) => {
     const drawing = cardComponents.Drawing.props.safeParse(props);
-    return drawing.success ? <Drawing {...drawing.data} /> : description(props.description);
+    if (!drawing.success) return description(props.description);
+    return <Drawing description={drawing.data.description} shapes={drawing.data.shapes} />;
   },
   Photo: function Photo({ props }) {
     const { media } = use(CardActions);

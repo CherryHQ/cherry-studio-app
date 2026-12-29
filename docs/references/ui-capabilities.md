@@ -162,8 +162,10 @@ rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./h
 ## Enforcement
 
 The generative UI renderer and its chat media and message slots use the CherryUI card components.
-`pnpm ui:check-boundaries` rejects direct native, layout and icon imports, lower-level component
-imports and presentation attributes in those adapters.
+`pnpm ui:check-boundaries` rejects native, layout, icon and lower-level component imports, JSX
+spreads, presentation attributes and nested style keys in those adapters. Forward validated model
+choices unchanged. CherryUI owns their defaults, including row layout, markers and button variants.
+The interactive program, shared schemas and text projections cannot render JSX or import UI components.
 
 - [Oxlint configuration](../../scripts/oxlint/cherryUiConfig.mts) defines the product and package
   boundaries for presentation, imports and motion. Keep feature state, content, actions and

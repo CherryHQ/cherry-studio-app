@@ -13,11 +13,11 @@ import { ValueRow } from '../../section/value-row';
 import { Typography } from '../../typography';
 import { TableActionContext } from './action-context';
 
+type Reading = { amount: number | null; unit?: string; currency?: string; period?: string };
 type Cell = {
   text: string;
-  numeric: boolean;
   /** Keep the underlying value separate from rounded or localized text. */
-  sortValue?: number | string | null;
+  sortValue?: number | string | null | Reading;
   badge?: { tone?: BadgeProps['tone'] };
 };
 type Row = { key: string; cells: readonly Cell[]; action?: ReactNode };
@@ -46,8 +46,33 @@ type TableProps = {
 
 const minColumnGap = 12;
 
-function orderValue(cell: Cell) {
-  return cell.sortValue === undefined ? cell.text : cell.sortValue;
+function orderValue({ sortValue, text }: Cell) {
+  if (sortValue === undefined) return text;
+  return sortValue !== null && typeof sortValue === 'object' ? sortValue.amount : sortValue;
+}
+
+// Inspect the entire column, including filtered-out records. Missing readings
+// have no magnitude to compare and precision only affects the displayed text.
+function canSort(rows: readonly Row[], column: number) {
+  const kinds = new Set<string>();
+  for (const { cells } of rows) {
+    const cell = cells[column];
+    const value = orderValue(cell);
+    if (value === null) continue;
+    if (typeof value === 'string') {
+      kinds.add('text');
+    } else {
+      const reading = typeof cell.sortValue === 'object' ? cell.sortValue : undefined;
+      kinds.add(
+        JSON.stringify([
+          reading?.currency,
+          reading?.unit?.trim() || undefined,
+          reading?.period?.trim() || undefined,
+        ]),
+      );
+    }
+  }
+  return kinds.size === 1;
 }
 
 function compareRows(a: Row, b: Row, sort: Sort, locale?: string) {
@@ -58,11 +83,7 @@ function compareRows(a: Row, b: Row, sort: Sort, locale?: string) {
   const result =
     typeof left === 'number' && typeof right === 'number'
       ? left - right
-      : typeof left === 'number'
-        ? -1
-        : typeof right === 'number'
-          ? 1
-          : left.localeCompare(right, locale);
+      : String(left).localeCompare(String(right), locale);
   return sort.direction === 'ascending' ? result : -result;
 }
 
@@ -72,7 +93,7 @@ function textWidth(text: string) {
   return Array.from(text).reduce((width, char) => width + (char.charCodeAt(0) > 255 ? 1 : 0.62), 0);
 }
 
-export function Table({ headers, rows, sort, filter }: TableProps) {
+export function Table({ headers, rows, sort: requestedSort, filter }: TableProps) {
   const { width, onLayout } = useLayoutWidth();
   const { fontScale } = useWindowDimensions();
   const { fontSize } = useResolveClassNames('text-sm');
@@ -87,7 +108,11 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
     options.length > 1 && selection && options.includes(selection) ? selection : undefined;
   const filtered =
     filter && selected ? rows.filter(({ cells }) => cells[filter.column].text === selected) : rows;
-  const active = sort && order && headers[order.column] !== undefined ? order : undefined;
+  const sortable = requestedSort ? headers.map((_, i) => canSort(rows, i)) : [];
+  const sort = sortable.some(Boolean) ? requestedSort : undefined;
+  const active = order && sortable[order.column] ? order : undefined;
+  // A live edit may invalidate the current order. Do not silently restore it later.
+  if (order && !active) setOrder(undefined);
   const visible = active
     ? [...filtered].sort((a, b) => compareRows(a, b, active, sort?.locale))
     : filtered;
@@ -97,7 +122,7 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
     const direction = active?.column === index ? active.direction : undefined;
     const units = Math.max(
       2.5,
-      textWidth(header) + (sort ? 1.25 : 0),
+      textWidth(header) + (sortable[index] ? 1.25 : 0),
       ...rows.map(({ cells }) => textWidth(cells[index].text)),
     );
     return {
@@ -105,7 +130,7 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
       header,
       direction,
       label: header + (direction === 'ascending' ? ' ↑' : direction ? ' ↓' : ''),
-      numeric: rows.some(({ cells }) => cells[index].numeric),
+      numeric: rows.every(({ cells }) => typeof orderValue(cells[index]) !== 'string'),
       minWidth: Math.ceil(units * em),
     };
   });
@@ -150,6 +175,7 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
                   <Inline wrap gap="compact">
                     <Typography.Caption>{sort.label}</Typography.Caption>
                     {columns.map(({ key, header, label, direction }, column) => {
+                      if (!sortable[column]) return null;
                       const next = !direction
                         ? 'ascending'
                         : direction === 'ascending'

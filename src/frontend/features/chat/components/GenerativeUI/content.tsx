@@ -1,6 +1,6 @@
 import { Analytics, CardContent, ContentList } from '@cherrystudio/ui/components';
 
-import { formatMeasurement, formatMetricChange } from '@/frontend/components/Message/interactive';
+import { formatMeasurement } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
 import { cardComponents } from '@/shared/data/types/generativeUI';
 import { listElements } from '@/shared/utils/interactive';
@@ -10,12 +10,16 @@ import type { CardRenderers } from './renderers';
 export const content = {
   Icon: ({ props }) => {
     const result = cardComponents.Icon.props.safeParse(props);
-    return result.success ? <CardContent.Icon {...result.data} /> : null;
+    if (!result.success) return null;
+    const { name, tone } = result.data;
+    return <CardContent.Icon name={name} tone={tone} />;
   },
   Divider: () => <CardContent.Divider />,
   Alert: ({ props }) => {
     const result = cardComponents.Alert.props.safeParse(props);
-    return result.success ? <CardContent.Alert {...result.data} /> : null;
+    if (!result.success) return null;
+    const { text, title, tone } = result.data;
+    return <CardContent.Alert text={text} title={title} tone={tone} />;
   },
   Badge: ({ props }) => {
     const result = cardComponents.Badge.props.safeParse(props);
@@ -32,7 +36,13 @@ export const content = {
       <Analytics.Metric
         label={label}
         value={typeof value === 'object' ? formatMeasurement(value, format) : value}
-        change={change && { label: formatMetricChange(change, format), tone: change.tone }}
+        change={
+          change && {
+            label: formatMeasurement(change.delta, format),
+            trend: change.trend,
+            tone: change.tone,
+          }
+        }
       />
     );
   },

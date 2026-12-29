@@ -77,6 +77,7 @@ jest.mock('@test/cherry-ui/typography', () => ({
     Body: 'Body',
     Caption: 'Caption',
     Compact: 'Compact',
+    SectionTitle: 'Result',
     Heading: 'Heading',
     Description: 'Description',
   },
@@ -92,10 +93,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Drawing: 'Drawing',
   Analytics: {
     Table: jest.requireActual('@test/cherry-ui/analytics-table').Table,
-    Metric: ({ value, change }: { value: string | number; change?: object }) => {
-      const { createElement } = jest.requireActual<typeof import('react')>('react');
-      return createElement('Result', { change }, value);
-    },
+    Metric: jest.requireActual('@test/cherry-ui/analytics-details').Metric,
   },
   InteractionCard: {
     Inline: ({
@@ -284,6 +282,7 @@ test.each([
   'root = Card("Bad",[Table(["A","B","C","D","E"],[[1,2,3,4,5]])])',
   'root = Card("Bad",[Table(["A","B"],[[1,2],[3,4]],{},[Button("Only")])])',
   'root = Card("Bad",[Table(["A","B"],[[1,2]],{},[Text("Action")])])',
+  'root = Card("Bad",[Table(["A","B"],[["Mini",9],["Mini",19]],{},[Button("Pick A"),Button("Pick B")])])',
   'root = Card("Bad",[Table(["A","B"],[[1,{badge:@ToAssistant("Hidden")}]])])',
   'root = Card("Bad",[Button("Act",@ShareAnswer(),"link","custom-path")])',
   'root = Card("Bad",[BarChart("Cost",["A","B"],[[1,2],[3]],{mode:"grouped",names:["X","Y"]})])',
@@ -715,6 +714,92 @@ async function interactive(source: string) {
   };
 }
 
+test.each([
+  '[$flip ? ["Pro",19] : ["Mini",9],$flip ? ["Mini",9] : ["Pro",19]]',
+  '[[$flip ? "Pro" : "Mini",9],[$flip ? "Mini" : "Pro",19]]',
+])('a live table can swap records only without positional actions %#', (rows) => {
+  const source = `root = Card("",[toggle,items])
+$flip = false
+toggle = Switch("Reverse",$flip)
+rows = ${rows}
+items = Table(["Model","Cost"],rows`;
+  const withButtons = source + ',{},[Button("Compare Mini"),Button("Compare Pro")])';
+  expect(readProgram(withButtons, true)).toBeNull();
+  expect(readProgram(withButtons)).toBeNull();
+  const root = mount(source + ')');
+  const first = () => root.findAllByType('Compact')[0].props.children;
+  expect(first()).toBe('Mini');
+  act(() => root.findByType('Switch').props.onValueChange(true));
+  expect(first()).toBe('Pro');
+});
+
+test('an actionable record can change its price and sort position without changing its identity', async () => {
+  const { root, press } = await interactive(`root = Card("",[control,items])
+$price = 9
+control = Slider("Price",$price,1,30)
+model = "Mini"
+mini = [model,$price]
+items = Table(["Model","Cost"],[mini,["Pro",19]],{sortable:true},[Button("Compare Mini"),Button("Compare Pro")])`);
+  const buttons = () => root.findAllByType('Button').map((node) => node.props.children);
+  act(() => root.findByProps({ accessibilityLabel: 'Cost' }).props.onSelectedChange(true));
+  expect(buttons()).toEqual(['Compare Mini', 'Compare Pro']);
+  act(() => root.findByType('Slider').props.onValueChange(22));
+  expect(buttons()).toEqual(['Compare Pro', 'Compare Mini']);
+  expect(root.findAllByType('Compact').map((node) => node.props.children)).toEqual([
+    'Pro',
+    '19',
+    'Mini',
+    '22',
+  ]);
+  expect(send).not.toHaveBeenCalled();
+  await press('Compare Mini');
+  expect(send).toHaveBeenCalledWith('Compare Mini\n• Price = 22');
+});
+
+test('mixed units, currencies and periods leave the category filter usable', () => {
+  const root = mount(`root = Card("",[items])
+items = Table(["Plan","Time","Cost","Rate"],[["Mini",{amount:90,unit:"min"},{amount:5,currency:"USD"},{amount:7,period:"day"}],["Pro",{amount:2,unit:"h"},{amount:9,currency:"EUR"},{amount:3,period:"hour"}]],{sortable:true,filter:"Plan"})`);
+  const sorts = () =>
+    root
+      .findAllByType('FilterChoice')
+      .map((node) => node.props.accessibilityLabel)
+      .filter(Boolean);
+  expect(sorts()).toEqual(['Plan']);
+  act(() =>
+    root
+      .findAllByType('FilterChoice')
+      .find((node) => node.props.children === 'Mini')!
+      .props.onSelectedChange(true),
+  );
+  expect(sorts()).toEqual(['Plan']);
+  expect(root.findAllByType('Compact')).toHaveLength(4);
+});
+
+test('a unit change clears the order without losing missing values or sorting rounded text', () => {
+  const root = mount(`root = Card("",[units,items])
+$hours = false
+units = Switch("Hours",$hours)
+unit = $hours ? "h" : "min"
+items = Table(["Plan","Time"],[["A",{amount:2.4,unit:"min",precision:0}],["B",{amount:null}],["C",{amount:2.1,unit:unit,precision:1}]],{sortable:true})`);
+  const plans = () =>
+    root
+      .findAllByType('Compact')
+      .filter((node) => node.props.accessibilityLabel.startsWith('Plan,'))
+      .map((node) => node.props.children);
+  const time = () =>
+    root.findAllByType('FilterChoice').find((node) => node.props.accessibilityLabel === 'Time');
+  act(() => time()!.props.onSelectedChange(true));
+  expect(plans()).toEqual(['C', 'A', 'B']);
+  act(() => time()!.props.onSelectedChange(false));
+  expect(plans()).toEqual(['A', 'C', 'B']);
+  act(() => root.findByType('Switch').props.onValueChange(true));
+  expect(time()).toBeUndefined();
+  expect(plans()).toEqual(['A', 'B', 'C']);
+  act(() => root.findByType('Switch').props.onValueChange(false));
+  expect(time()?.props.selected).toBe(false);
+  expect(plans()).toEqual(['A', 'B', 'C']);
+});
+
 test('a table keeps badges and explicit actions on the original row through sorting and filtering', async () => {
   const { root, press, button } = await interactive(cardExamples.inventory);
   const statuses = () => root.findAllByType('Label').map((node) => node.props.children);
@@ -767,6 +852,19 @@ items = Table(["Plan","Cost","Seats","Status"],[["Lite",0,1,{badge:"Free",tone:"
   expect(send).toHaveBeenCalledWith('Pick Lite');
 });
 
+test('single-series bars retain all readings even when the plot omits labels', () => {
+  const root = mount(
+    'root = Card("",[BarChart("Net",["A","B","C","D","E","F","G","H"],[-1234,2345,null,0,-4321,1111,2222,3333])])',
+  );
+  expect(root.findByType('Trigger').props.children).toBe('chat.interactive.data');
+  const details = root.findByType('Content').findAllByType('ValueRow');
+  expect(details).toHaveLength(8);
+  expect(details[0].props).toMatchObject({ label: 'A', value: '-1,234' });
+  expect(details[2].props).toMatchObject({ label: 'C', value: 'chat.interactive.missing' });
+  expect(details[3].props).toMatchObject({ label: 'D', value: '0' });
+  expect(send).not.toHaveBeenCalled();
+});
+
 test('named series share categories and missing observations rank last', () => {
   const root = mount(cardExamples.sales);
   expect(root.findByType('BarChart').props).toMatchObject({
@@ -785,6 +883,7 @@ test('named series share categories and missing observations rank last', () => {
     { label: 'A', value: -2 },
     { label: 'B', value: null },
   ]);
+  expect(renderer.root.findAllByType('Trigger')).toHaveLength(0);
 });
 
 test('a stack that becomes negative keeps its details and recovers on the next edit', () => {
@@ -863,9 +962,9 @@ control = Slider("Estimate",$cost,101,200)`);
     expect.objectContaining({ justify: 'between', align: 'center', gap: 'compact', wrap: true }),
   );
   expect(root.findByType('Glyph').props.tone).toBe('warning');
-  expect(root.findByType('Result').props.change).toEqual({ label: '↑ 10', tone: 'error' });
+  expect(root.findByType('Label').props).toMatchObject({ children: '↑ 10', tone: 'error' });
   act(() => root.findByType('Slider').props.onValueChange(120));
-  expect(root.findByType('Result').props.change).toEqual({ label: '↑ 20', tone: 'error' });
+  expect(root.findByType('Label').props).toMatchObject({ children: '↑ 20', tone: 'error' });
 });
 
 test('official steps switch between conditional questions, reset and submit one explicit intent', async () => {

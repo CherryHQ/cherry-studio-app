@@ -158,7 +158,8 @@ function NativeCard({
   );
   return (
     <Card
-      {...block}
+      source={block.source}
+      isStreaming={block.isStreaming}
       fallback={<IncompleteAnswer source={block.source} />}
       host={host}
       scope={cardScope(sessionId, messageId, partKey, block.blockKey)}

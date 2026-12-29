@@ -3,6 +3,7 @@ import type { PropsWithChildren, ReactNode } from 'react';
 import { ContentStack, Inline } from '../../../../layout/content-stack';
 import { useMessageListDisclosureToggle } from '../../../../layout/message-list-disclosure';
 import { Accordion } from '../../../accordion';
+import { ContentList } from '../../../content-list';
 import { PageControls } from '../../../page-controls';
 import { Typography } from '../../../typography';
 
@@ -36,6 +37,10 @@ export function Row({
   );
 }
 
+export function Steps({ items }: { items: readonly string[] }) {
+  return <ContentList marker="number">{items}</ContentList>;
+}
+
 export function Disclosure({ title, children }: { title: string; children: ReactNode }) {
   const preserve = useMessageListDisclosureToggle();
   return (
@@ -43,7 +48,13 @@ export function Disclosure({ title, children }: { title: string; children: React
       <Accordion.Item value="details">
         <Accordion.Trigger>{title}</Accordion.Trigger>
         <Accordion.Content>
-          <ContentStack gap="compact">{children}</ContentStack>
+          <ContentStack gap="compact">
+            {typeof children === 'string' ? (
+              <Typography.Body>{children}</Typography.Body>
+            ) : (
+              children
+            )}
+          </ContentStack>
         </Accordion.Content>
       </Accordion.Item>
     </Accordion>

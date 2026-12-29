@@ -152,17 +152,16 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
     const { t, locale } = useI18n();
     const field = useFormField(label, value);
     if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
-    const labels = {
-      label,
-      options,
-      locale,
-      searchLabel: t('navigation.search'),
-      emptyLabel: t('chat.webSearch.noResults'),
-    };
+    const searchLabel = t('navigation.search');
+    const emptyLabel = t('chat.webSearch.noResults');
     if (name === 'CheckboxGroup') {
       return Array.isArray(field.value) ? (
         <CardContent.Choice
-          {...labels}
+          label={label}
+          options={options}
+          locale={locale}
+          searchLabel={searchLabel}
+          emptyLabel={emptyLabel}
           kind="multiple"
           value={field.value}
           onValueChange={field.setValue}
@@ -171,7 +170,11 @@ function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<t
     }
     return typeof field.value === 'number' ? (
       <CardContent.Choice
-        {...labels}
+        label={label}
+        options={options}
+        locale={locale}
+        searchLabel={searchLabel}
+        emptyLabel={emptyLabel}
         kind={name === 'Select' ? 'select' : 'radio'}
         value={field.value}
         onValueChange={field.setValue}

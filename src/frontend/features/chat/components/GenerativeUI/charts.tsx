@@ -10,7 +10,7 @@ import { SelectionAction } from './cardActions';
 import type { CardRenderer, CardRenderers } from './renderers';
 
 const line: CardRenderer<'LineChart'> = function Line({ props: { title, labels, values } }) {
-  const { format } = useI18n();
+  const { format, t } = useI18n();
   if (
     !labels?.length ||
     !values?.length ||
@@ -26,13 +26,11 @@ const line: CardRenderer<'LineChart'> = function Line({ props: { title, labels, 
   return (
     <CardContent.Chart
       title={title}
-      mode="line"
       series={[]}
       points={points}
+      dataLabel={t('chat.interactive.data')}
       formatTick={format.numberFormatter({ maximumSignificantDigits: 4 }).format}
-      formatValue={(n) =>
-        n == null || !Number.isFinite(n) ? '—' : format.number(n, { maximumSignificantDigits: 15 })
-      }
+      formatValue={measurementFormatter(format, undefined, t('chat.interactive.missing'))}
     />
   );
 };
@@ -50,7 +48,7 @@ const bars: CardRenderer<'BarChart'> = function Bars({ props }) {
       series={names}
       formatValue={measurementFormatter(format, options, t('chat.interactive.missing'))}
       formatTick={format.numberFormatter({ maximumSignificantDigits: 4 }).format}
-      dataLabel={names.length ? t('chat.interactive.data') : undefined}
+      dataLabel={t('chat.interactive.data')}
     />
   );
 };
@@ -96,24 +94,15 @@ const trend: CardRenderer<'Trend'> = function Trend({ props, bindSource, stateme
   });
   const formatValue = measurementFormatter(format, options, t('chat.interactive.missing'));
   const formatTick = format.numberFormatter({ maximumSignificantDigits: 4 }).format;
-  const index = keys.indexOf(selected.value);
-  const valid =
-    index >= 0 &&
-    !(options?.mode === 'bar' && (series.length !== 1 || date)) &&
-    !(
-      date &&
-      points.some(
-        (point, i) =>
-          point.at === undefined || (i > 0 && point.at <= (points[i - 1].at ?? Infinity)),
-      )
-    );
-  const selection = valid && options?.ask ? points[index] : undefined;
+  const selection = points.find((point) => point.key === selected.value);
   return (
     <CardContent.Chart
       title={label}
       points={points}
       series={names}
-      mode={valid ? (options?.mode ?? 'line') : 'values'}
+      mode={options?.mode}
+      axis={options?.axis}
+      selectedKey={selected.value}
       formatTick={formatTick}
       formatValue={formatValue}
       dataLabel={t('chat.interactive.data')}

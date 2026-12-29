@@ -283,9 +283,8 @@ function ActionButton({
 
 export function CardButton({ props }: { props: ButtonDisplay & { action?: unknown } }) {
   // The action schema describes the wire value. Renderer evaluates it to a plan.
-  const { action, ...display } = props;
-  if (action === undefined) return <ActionButton {...display} />;
-  const plan = action as ActionPlan | null;
-  if (!Array.isArray(plan?.steps)) return null;
-  return <ActionButton {...display} plan={plan} />;
+  const { label, variant, icon, action } = props;
+  const plan = action as ActionPlan | undefined;
+  if (plan !== undefined && !Array.isArray(plan?.steps)) return null;
+  return <ActionButton label={label} variant={variant} icon={icon} plan={plan} />;
 }

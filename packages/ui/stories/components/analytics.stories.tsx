@@ -62,12 +62,11 @@ export const ComparisonTable: Story = {
         return {
           key: model,
           cells: [
-            { text: model, numeric: false },
-            { text: '$' + price, numeric: true, sortValue: price },
-            { text: hours + ' h', numeric: true, sortValue: hours },
+            { text: model },
+            { text: '$' + price, sortValue: { amount: price, currency: 'USD' } },
+            { text: hours + ' h', sortValue: { amount: hours, unit: 'h' } },
             {
               text: status,
-              numeric: false,
               badge: { tone: available ? 'positive' : 'warning' },
             },
           ],

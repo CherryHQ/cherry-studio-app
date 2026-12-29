@@ -306,8 +306,17 @@ function CardStream({ host, scope, source, isStreaming = false, fallback }: Prop
   );
 }
 
-export function GenerativeUI(props: Props) {
-  return <CardStream key={props.scope} {...props} />;
+export function GenerativeUI({ scope, host, source, isStreaming, fallback }: Props) {
+  return (
+    <CardStream
+      key={scope}
+      scope={scope}
+      host={host}
+      source={source}
+      isStreaming={isStreaming}
+      fallback={fallback}
+    />
+  );
 }
 
 export type { CardHost } from './cardActions';

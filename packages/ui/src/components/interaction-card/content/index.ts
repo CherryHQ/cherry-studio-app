@@ -1,12 +1,13 @@
 import { AdaptiveGrid } from '../../../layout/adaptive-grid';
-import { Typography } from '../../typography';
 import { Action } from './actions';
 import { Breakdown, Chart } from './charts';
 import { Choice, Dates, Field, Range, StepperField, SwitchField, TabPicker } from './controls';
 import { Diagram, Photo, Source } from './illustrations';
-import { Disclosure, Group, Pages, Row, Stack } from './layout';
+import { Disclosure, Group, Pages, Row, Stack, Steps } from './layout';
 import {
   Alert,
+  Caption,
+  Description,
   Detail,
   Divider,
   Heading,
@@ -15,18 +16,18 @@ import {
   Metrics,
   Progress,
   Status,
+  Text,
 } from './values';
 
 export const CardContent = {
-  Text: Typography.Body,
-  Caption: Typography.Caption,
-  Description: Typography.Description,
   Action,
   Alert,
   Breakdown,
+  Caption,
   Chart,
   Choice,
   Dates,
+  Description,
   Detail,
   Diagram,
   Disclosure,
@@ -47,6 +48,8 @@ export const CardContent = {
   Stack,
   Status,
   Stepper: StepperField,
+  Steps,
   Switch: SwitchField,
   Tabs: TabPicker,
+  Text,
 } as const;

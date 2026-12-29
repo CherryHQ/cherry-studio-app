@@ -212,7 +212,7 @@ export const cardComponents = {
   Table: {
     summary: 'table',
     description:
-      '2–4 headers and 1–8 equal-width rows. Cells accept values or {badge:"Ready",tone:"success"}. Optional {sortable:true,filter:"Header"} and one Button or null per row.',
+      '2–4 headers and 1–8 equal-width rows. Cells accept values or {badge:"Ready",tone:"success"}. Optional {sortable:true,filter:"Header"} and one Button or null per row. Each row with a Button must start with a unique constant name or number.',
     props: z.object({
       headers: z.array(z.string()).min(2).max(4),
       rows: z.array(z.array(tableCell).min(2).max(4)).min(1).max(8),

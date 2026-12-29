@@ -1,4 +1,4 @@
-import { Analytics, CardContent, ContentList } from '@cherrystudio/ui/components';
+import { Analytics, CardContent } from '@cherrystudio/ui/components';
 
 import { formatMeasurement, formatTableCell } from '@/frontend/components/Message/interactive';
 import { useI18n } from '@/frontend/i18n';
@@ -43,7 +43,10 @@ const table: CardRenderer<'Table'> = function Table({ props, renderNode }) {
   const data = readTable(props);
   if (!data) return null;
   const { headers, rows, options, children } = data;
-  const rowKeys = displayKeys(rows.map((row) => formatTableCell(row[0], format)));
+  // Button slots are validated against fixed source positions before evaluation.
+  const rowKeys = children
+    ? undefined
+    : displayKeys(rows.map((row) => formatTableCell(row[0], format)));
   const column = options?.filter ? headers.indexOf(options.filter) : -1;
   return (
     <Analytics.Table
@@ -71,22 +74,13 @@ const table: CardRenderer<'Table'> = function Table({ props, renderNode }) {
           : undefined
       }
       rows={rows.map((row, i) => ({
-        key: rowKeys[i],
+        key: rowKeys?.[i] ?? String(i),
         action: children?.[i] ? renderNode(children[i]) : undefined,
         cells: row.map((cell) => {
           const text = formatTableCell(cell, format);
-          if (typeof cell === 'object' && 'badge' in cell) {
-            return {
-              text,
-              numeric: false,
-              badge: { tone: cell.tone },
-            };
-          }
-          return {
-            text,
-            numeric: typeof cell !== 'string',
-            sortValue: typeof cell === 'object' ? cell.amount : cell,
-          };
+          return typeof cell === 'object' && 'badge' in cell
+            ? { text, badge: { tone: cell.tone } }
+            : { text, sortValue: cell };
         }),
       }))}
     />
@@ -132,16 +126,14 @@ const progress: CardRenderer<'Progress'> = function Progress({ props }) {
 
 const steps: CardRenderer<'Steps'> = ({ props }) => {
   const result = cardComponents.Steps.props.safeParse(props);
-  return result.success ? <ContentList marker="number">{result.data.items}</ContentList> : null;
+  return result.success ? <CardContent.Steps items={result.data.items} /> : null;
 };
 
 const details: CardRenderer<'Details'> = ({ props }) => {
   const result = cardComponents.Details.props.safeParse(props);
   if (!result.success) return null;
   return (
-    <CardContent.Disclosure title={result.data.title}>
-      <CardContent.Text>{result.data.text}</CardContent.Text>
-    </CardContent.Disclosure>
+    <CardContent.Disclosure title={result.data.title}>{result.data.text}</CardContent.Disclosure>
   );
 };
 
