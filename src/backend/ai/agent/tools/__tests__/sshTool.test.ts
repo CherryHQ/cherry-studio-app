@@ -1,6 +1,11 @@
 import type { SshTarget } from '@/shared/data/types/ssh';
 
-import { createSshTool, previewSshOutput, type SshToolAccess } from '../ssh/terminal';
+import {
+  createSshListConnectionsTool,
+  createSshTool,
+  previewSshOutput,
+  type SshToolAccess,
+} from '../ssh/terminal';
 
 const target: SshTarget = {
   selectionId: 'selection',
@@ -51,6 +56,29 @@ const input = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+});
+
+test('direct remote execution keeps connection details out of the initial model request', async () => {
+  const tool = createSshTool(ssh, 'conversation', target);
+  const declaration = JSON.stringify([tool.description, tool.inputSchema]);
+  for (const value of [
+    target.profile.name,
+    target.profile.host,
+    target.profile.username,
+    target.profile.remoteDirectory,
+  ]) {
+    expect(declaration).not.toContain(value);
+  }
+  expect(createSshListConnectionsTool(ssh, 'conversation').description).toContain(
+    'only for remote',
+  );
+  await tool.execute(call({ command: 'pwd' }));
+  expect(ssh.executeForAgent).toHaveBeenCalledWith(
+    'conversation',
+    target,
+    expect.objectContaining({ cwd: target.profile.remoteDirectory }),
+    expect.any(AbortSignal),
+  );
 });
 
 test('requires no tool approval and binds execution to this selection', () => {

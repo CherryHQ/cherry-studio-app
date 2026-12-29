@@ -1526,7 +1526,7 @@ describe('durable human interactions', () => {
         args: action === 'run' ? ['sh', '-c', 'echo ok > result.txt'] : ['demo'],
       };
       const approval = applyToolApprovalMode(tool.approval, 'auto', tool.autoApprovalEligible);
-      const { runtime } = await start({ ...tool, approval, deferred: false }, args);
+      const { runtime, requests } = await start({ ...tool, approval }, args);
       const observed = await observe(runtime);
       try {
         await runtime.submit(lane, input('auto-' + action));
@@ -1536,6 +1536,9 @@ describe('durable human interactions', () => {
             observed.terminal.promise.then(() => 'done'),
           ]),
         ).toBe('done');
+        expect(getCurrentTools(requests[0]!.messages).map(({ name }) => name)).toContain(
+          'run_workspace',
+        );
         expect(execute).toHaveBeenCalledTimes(1);
         expect(execute).toHaveBeenCalledWith(
           'folder',

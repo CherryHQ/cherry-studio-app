@@ -40,7 +40,7 @@ export function createWorkspaceTool(
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
     providerName: 'run_workspace',
-    deferred: true,
+    deferred: !mounted,
     // An approval from a read-only or explicitly imported mount cannot authorize this contract.
     executionSettingsKey: JSON.stringify([
       folderId,
@@ -49,12 +49,12 @@ export function createWorkspaceTool(
     ]),
     displayName: 'Run in workspace',
     description: shared
-      ? `Commands start in ${cwd}. Use relative paths from there. Run as root inside Alpine Linux with phone network access. Use sh -c for scripts. System changes persist across chats and folders. ` +
+      ? `On-device Alpine Linux with root and network access. Commands start in ${cwd}. Use relative paths and sh -c for scripts. System changes persist across chats and folders. ` +
         (attachments.length
           ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
           : '') +
         (mounted && projectFiles
-          ? 'npm and pip actions install for this project without reading project files. Run node or python3 directly here, without cd or activating a venv. For package.json, lockfiles or an existing node_modules folder, run npm install or npm ci here. '
+          ? 'Run node or python3 here without cd or venv activation. npm and pip actions install named packages for this project. For package.json, lockfiles or existing node_modules, run npm install or npm ci here. '
           : 'npm and pip actions install in /data/project. ') +
         (mounted
           ? 'Read and write the linked Cherry folder directly, including nested and binary files. Exit 0 saves changes together. ' +

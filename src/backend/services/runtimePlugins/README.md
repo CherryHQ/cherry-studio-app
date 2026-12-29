@@ -70,10 +70,12 @@ plugins from verified local archives without replacing that image. The tools rec
 only after installation, checks and sync. The original device catalog keeps its old disk key
 only when the complete disk recipe still matches the reviewed digest.
 
-The Agent can discover `run_workspace` before a folder is selected. Commands and npm/pip
-installs follow the Agent's existing approval policy. Manual session grants are scoped to the
-Agent, folder and action. They do not travel with the disk. Pre-shared clients retain offline
-per-folder execution without access to Cherry files.
+The Agent receives `run_workspace` directly when the selected Cherry folder can be mounted.
+Preparing the tool starts no Linux process. Without a linked folder, shared Linux stays
+discoverable through `tool_search`. A selected SSH server handles remote steps only.
+Commands and npm/pip installs follow the Agent's existing approval policy. Manual session grants
+are scoped to the Agent, folder and action. They do not travel with the disk. Pre-shared clients
+retain offline per-folder execution without access to Cherry files.
 
 The model supplies only an action and arguments. The backend supplies the selected folder
 and current message's validated attachments. A manual approval shows the captured folder name

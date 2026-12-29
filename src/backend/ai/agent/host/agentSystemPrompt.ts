@@ -1,5 +1,8 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
-import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
+import {
+  type BuiltInToolCapabilityId,
+  builtInToolsWithPromptRole,
+} from '@/shared/data/builtInTools/catalog';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 
@@ -227,20 +230,13 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       tool.approval !== 'deny' &&
       MANAGED_FILE_TOOL_NAMES.has(tool.ref.capabilityId),
   );
-  const script = tools.find(
-    (tool) =>
-      tool.ref.source === 'builtin' &&
-      tool.ref.capabilityId === RUN_JS_TOOL_NAME &&
-      tool.approval !== 'deny',
-  );
-  const canAskUser =
-    !delegated &&
-    tools.some(
+  const findBuiltIn = (id: BuiltInToolCapabilityId) =>
+    tools.find(
       (tool) =>
-        tool.ref.source === 'builtin' &&
-        tool.ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME &&
-        tool.approval !== 'deny',
+        tool.ref.source === 'builtin' && tool.ref.capabilityId === id && tool.approval !== 'deny',
     );
+  const script = findBuiltIn(RUN_JS_TOOL_NAME);
+  const canAskUser = !delegated && !!findBuiltIn(ASK_USER_QUESTION_TOOL_NAME);
   function guide(
     key: string,
     group: readonly RuntimeTool[],
@@ -261,18 +257,31 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       });
     else if (!cue) sections.push(text);
   }
-  const workspace = tools.find(
-    (tool) =>
-      tool.ref.source === 'builtin' &&
-      tool.ref.capabilityId === 'run_workspace' &&
-      tool.approval !== 'deny',
-  );
+  const workspace = findBuiltIn('run_workspace');
+  const folder = findBuiltIn(LIST_WORKSPACE_TOOL_NAME);
   if (workspace) {
+    const execution =
+      folder && !workspace.deferred
+        ? 'Default to `run_workspace` for this linked project. Run commands, tests and dependency checks directly on the phone.'
+        : `Use run_workspace for local Linux. ${workspace.description}`;
     guide(
       'workspace:guidance',
       [workspace],
-      `Use run_workspace for local Linux. ${workspace.description} For dependency checks, directly require or import the package. Skip preliminary directory or version probes unless requested or needed to diagnose a failure. Do not repeat successful checks. Node.js/npm and Python/pip are optional under Plugins. The npm and pip actions may run package scripts. Never send user data to a service without authorization or replay an interrupted command automatically.`,
-      'For local Linux, downloads, Node.js/npm or Python/pip, use `run_workspace`. Load it via `tool_search` only if not already offered. Installing or verifying a named package alone needs no file listing.',
+      `${execution} For dependency checks, directly require or import the package. Skip preliminary directory or version probes unless requested or needed to diagnose a failure. Do not repeat successful checks. Node.js/npm and Python/pip are optional under Plugins. The npm and pip actions may run package scripts. Never send user data to a service without authorization or replay an interrupted command automatically.`,
+      'For local Linux tasks including downloads, Node.js/npm and Python/pip, use `run_workspace`. Load it via `tool_search` only if not already offered. Installing or verifying a named package alone needs no file listing.',
+    );
+  } else if (folder && !delegated) {
+    sections.push(
+      'Local Linux execution is unavailable this turn. Use the available file tools for the linked folder.',
+    );
+  }
+  if (findBuiltIn('ssh_execute')) {
+    sections.push(
+      'Use `ssh_execute` only for remote steps on the selected server. Keep linked project work local. Never switch environments after a failure without permission. Clarify ambiguous targets before acting.',
+    );
+  } else if (findBuiltIn('ssh_list_connections')) {
+    sections.push(
+      'Look up SSH connections only for remote server tasks or SSH settings. Local work needs no server selection.',
     );
   }
   if (fileTools.length)
@@ -299,11 +308,7 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
     );
   }
   // Only a conversation with a workspace receives the workspace tools.
-  if (
-    tools.some(
-      (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === LIST_WORKSPACE_TOOL_NAME,
-    )
-  ) {
+  if (folder) {
     sections.push(`## Workspace
 
 The user linked this conversation to a file-library folder. \`${LIST_WORKSPACE_TOOL_NAME}\` names it. Relative paths in file tools resolve inside it, and files you save or generate are stored there. If a task depends on unknown folder contents, list or search it first. Reuse current results.`);
@@ -411,7 +416,7 @@ Available on demand: ${onDemand.join(' ')}. When needed, call \`tool_search\` on
       ),
       `## Desktop Agent Delegation
 
-- Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only when work crosses mobile boundaries (editing a local repo, builds/tests, long coding tasks). Wait for the user to agree before dialing the desktop, discovering targets, or dispatching.
+- Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only when work requires desktop resources such as a desktop-only repository or toolchain. Wait for the user to agree before dialing the desktop, discovering targets, or dispatching.
 ${desktopExecution}`,
       buildDeferredDesktopCue(),
       desktopExecution,
@@ -636,7 +641,7 @@ ${buildMiniAppsExecutionSection()}`;
 function buildDeferredDesktopCue(): string {
   return `## Desktop Agent Delegation
 
-Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only for work beyond mobile (editing a local repo, builds/tests, long coding tasks), and wait for the user to agree before loading \`desktop_*\` via \`tool_search\`, dialing, or dispatching.`;
+Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only for work that requires desktop resources such as a desktop-only repository or toolchain, and wait for the user to agree before loading \`desktop_*\` via \`tool_search\`, dialing, or dispatching.`;
 }
 
 function buildDeferredManagedFilesSection(): string {

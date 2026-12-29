@@ -456,7 +456,9 @@ describe('buildAgentSystemPrompt', () => {
         text: expect.stringContaining('/data/project'),
       }),
     );
-    expect(buildAgentSystemPrompt({ ...chat, tools: [linux] })).toContain('/data/project');
+    const unlinked = buildAgentSystemPrompt({ ...chat, tools: [linux] });
+    expect(unlinked).toContain('/data/project');
+    expect(unlinked).not.toContain('this linked project');
     const mounted = prepareAgentPrompt({
       ...chat,
       tools: [
@@ -492,6 +494,50 @@ describe('buildAgentSystemPrompt', () => {
     expect(
       buildAgentSystemPrompt({ ...chat, tools: [{ ...linux, approval: 'deny' }] }),
     ).not.toContain('local Linux');
+  });
+
+  test('routes a linked project directly and keeps remote discovery separate', () => {
+    const chat = { agentInstructions: '', appLanguage: 'en-US' } as const;
+    const local = {
+      ...tool('run_workspace'),
+      description: 'Commands start in /workspace. Use published.files.',
+    };
+    const folder = tool('list_workspace');
+    const direct = prepareAgentPrompt({
+      ...chat,
+      tools: [folder, local, { ...tool('ssh_list_connections'), deferred: true }],
+    });
+    expect(direct.instructions).toContain('Default to `run_workspace`');
+    expect(direct.instructions).toContain('directly require or import');
+    expect(direct.instructions).toContain('Skip preliminary directory or version probes');
+    expect(direct.instructions).toContain('only for remote');
+    expect(direct.instructions).not.toContain('published.files');
+    expect(direct.instructions).not.toContain('ssh_execute');
+    expect(direct.instructions).not.toMatch(/Available on demand:.*run_workspace/);
+    expect(direct.initialInstructions.some((item) => item.key === 'workspace:guidance')).toBe(
+      false,
+    );
+
+    const remote = tool('ssh_execute');
+    const both = buildAgentSystemPrompt({ ...chat, tools: [folder, local, remote] });
+    expect(both).toContain('Default to `run_workspace`');
+    expect(both).toContain('`ssh_execute` only for remote');
+    expect(both).toContain('Never switch');
+    const remoteOnly = buildAgentSystemPrompt({ ...chat, tools: [remote] });
+    expect(remoteOnly).toContain('`ssh_execute` only for remote');
+    expect(remoteOnly).not.toContain('run_workspace');
+    const localOnly = buildAgentSystemPrompt({
+      ...chat,
+      tools: [folder, local, { ...remote, approval: 'deny' }],
+    });
+    expect(localOnly).not.toContain('ssh_execute');
+    const unavailable = buildAgentSystemPrompt({
+      ...chat,
+      tools: [folder, { ...local, approval: 'deny' }, remote],
+    });
+    expect(unavailable).toContain('Local Linux execution is unavailable');
+    expect(unavailable).not.toContain('run_workspace');
+    expect(unavailable).not.toContain('select a folder');
   });
 
   test('names deferred built-in and runtime meta-tools for tool_search without denied or MCP names', () => {
