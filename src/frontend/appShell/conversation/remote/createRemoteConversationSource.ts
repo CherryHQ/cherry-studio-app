@@ -157,6 +157,9 @@ export function createRemoteConversationSource(
     hasSubmission: (draftId) =>
       remote.getStarts().some((start) => start.draftId === draftId && !isUndelivered(start)),
     tasks: {
+      supportsMutations: () =>
+        remote.getState().taskMutations !== false &&
+        Boolean(remote.tasks.pause && remote.tasks.resume && remote.tasks.create),
       list: (cursor, signal) =>
         read(signal, async () => {
           const page = await remote.tasks.list(
@@ -199,6 +202,104 @@ export function createRemoteConversationSource(
             ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
           };
         }),
+      get: (taskId, signal) =>
+        read(signal, async () => {
+          if (!remote.tasks.get) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          return remote.tasks.get(taskId, signal);
+        }),
+      pause: async (taskId) => {
+        assertSource();
+        if (!remote.tasks.pause) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          return await remote.tasks.pause(taskId);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
+      resume: async (taskId) => {
+        assertSource();
+        if (!remote.tasks.resume) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          return await remote.tasks.resume(taskId);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
+      run: async (taskId) => {
+        assertSource();
+        if (!remote.tasks.run) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          await remote.tasks.run(taskId);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
+      cancelRun: async (taskId, runId) => {
+        assertSource();
+        if (!remote.tasks.cancelRun) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          await remote.tasks.cancelRun(taskId, runId);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
+      create: async (input) => {
+        assertSource();
+        if (!remote.tasks.create) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          await remote.tasks.create(input);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
+      update: async (input) => {
+        assertSource();
+        if (!remote.tasks.update) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          return await remote.tasks.update(input);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
+      delete: async (taskId, options) => {
+        assertSource();
+        if (!remote.tasks.delete) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        try {
+          await remote.tasks.delete(taskId, options);
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        }
+      },
     },
     catalog: {
       cacheScope,

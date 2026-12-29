@@ -247,3 +247,78 @@ it.each(['tasks', 'task sessions', 'task runs'] as const)(
     expect(request).toHaveBeenCalledTimes(1);
   },
 );
+
+it('reads task detail including paged prompt content and executes pause, resume, run, cancelRun, create, update, and delete', async () => {
+  const detail = {
+    taskId: 't1',
+    agentId: 'a1',
+    name: 'Daily digest',
+    status: 'paused' as const,
+    trigger: { kind: 'cron' as const, expr: '0 9 * * *', timezone: 'UTC' },
+    nextRunAt: null,
+    createdAt: '2026-12-28T00:00:00.000Z',
+    updatedAt: '2026-12-28T01:00:00.000Z',
+    prompt: { text: 'Summarize today' },
+    timeoutMinutes: 15,
+    workspace: { kind: 'system' as const },
+    reuse: { kind: 'fresh' as const },
+  };
+  const request = jest.fn(async (method: string, params: Record<string, unknown>) => {
+    if (
+      method === 'agent.tasks.get' ||
+      method === 'agent.tasks.pause' ||
+      method === 'agent.tasks.resume' ||
+      method === 'agent.tasks.update'
+    ) {
+      return { task: detail };
+    }
+    return {
+      commandId: params.commandId,
+      method,
+      status: 'applied',
+    };
+  });
+  const onSupport = jest.fn();
+  const catalog = new RemoteTaskCatalog(new RemoteReadCoordinator(), request as never, onSupport);
+
+  expect(await catalog.get('t1', signal())).toMatchObject({
+    id: 't1',
+    name: 'Daily digest',
+    prompt: 'Summarize today',
+    timeoutMinutes: 15,
+    workspace: { kind: 'system' },
+    reuse: { kind: 'fresh' },
+  });
+  expect(await catalog.pause('t1')).toMatchObject({ id: 't1', status: 'paused' });
+  expect(await catalog.resume('t1')).toMatchObject({ id: 't1' });
+  await catalog.run('t1');
+  await catalog.cancelRun('t1', 'run-1');
+  await catalog.create({
+    agentId: 'a1',
+    name: 'Daily digest',
+    prompt: 'Summarize today',
+    trigger: { kind: 'interval', ms: 3_600_000 },
+    workspace: { kind: 'system' },
+    timeoutMinutes: 0,
+  });
+  await catalog.update({ taskId: 't1', name: 'Renamed' });
+  await catalog.delete('t1', { deleteConversations: false });
+
+  expect(request).toHaveBeenCalledWith(
+    'agent.tasks.run',
+    expect.objectContaining({ taskId: 't1', commandId: expect.any(String) }),
+  );
+  expect(request).toHaveBeenCalledWith(
+    'agent.tasks.runs.cancel',
+    expect.objectContaining({ taskId: 't1', runId: 'run-1', commandId: expect.any(String) }),
+  );
+  expect(request).toHaveBeenCalledWith(
+    'agent.tasks.delete',
+    expect.objectContaining({
+      taskId: 't1',
+      deleteConversations: false,
+      commandId: expect.any(String),
+    }),
+  );
+  expect(onSupport).toHaveBeenCalledWith(true);
+});

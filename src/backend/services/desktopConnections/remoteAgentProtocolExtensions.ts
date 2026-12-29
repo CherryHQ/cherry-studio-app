@@ -6,6 +6,7 @@ import {
   modelSelectionSchema,
   modelSummarySchema,
   sessionSchema,
+  taskDetailSchema,
   uploadReferencesSchema,
   workspaceSelectionSchema,
 } from '@cherrystudio/remote-protocol/agent';
@@ -193,6 +194,57 @@ const followupOrderSchema = z
   .min(1)
   .max(100)
   .refine((ids) => new Set(ids).size === ids.length);
+
+const taskNameInputSchema = unicodeText
+  .min(1)
+  .max(200)
+  .refine((value) => value === value.trim(), { message: 'Task name must be trimmed' })
+  .refine(
+    (value) => {
+      for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i);
+        if (code === 0 || code === 9 || code === 10 || code === 13) return false;
+      }
+      return true;
+    },
+    { message: 'Task name cannot contain control characters' },
+  )
+  .refine((value) => !value.startsWith('__'), {
+    message: 'Task name cannot start with "__"',
+  });
+
+const taskPromptInputSchema = unicodeText
+  .min(1)
+  .max(32_768)
+  .refine((value) => value.trim().length > 0, { message: 'Task prompt must not be empty' });
+
+const taskTriggerInputSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('cron'),
+    expr: unicodeText
+      .min(1)
+      .max(4096)
+      .refine((value) => value.trim().length > 0, { message: 'Cron expression must not be empty' }),
+    timezone: unicodeText.min(1).max(256).optional(),
+    limit: z.number().int().positive().optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('interval'),
+    ms: z.number().int().min(1).max(2_147_483_647),
+    anchor: z.enum(['createdAt', 'lastRun']).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('once'),
+    at: z.number().int().nonnegative(),
+  }),
+]);
+
+const taskTimeoutMinutesInputSchema = z.union([z.literal(0), z.number().min(1).max(10_080)]);
+
+const taskReuseInputSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('fresh') }),
+  z.strictObject({ kind: z.literal('reuse'), sessionId: opaqueId.nullable().optional() }),
+]);
 
 /**
  * Temporary client-side wire schemas mirroring Desktop PRs #30708–#30712 until
@@ -416,6 +468,61 @@ export const remoteAgentExtensionMethods = {
       expectedQueueRevision: decimal.optional(),
     }),
   ),
+  'agent.tasks.pause': method(
+    z.strictObject({ taskId: opaqueId }),
+    z.looseObject({ task: taskDetailSchema }),
+  ),
+  'agent.tasks.resume': method(
+    z.strictObject({ taskId: opaqueId }),
+    z.looseObject({ task: taskDetailSchema }),
+  ),
+  'agent.tasks.run': commandMethod(z.strictObject({ commandId: opaqueId, taskId: opaqueId })),
+  'agent.tasks.runs.cancel': commandMethod(
+    z.strictObject({ commandId: opaqueId, taskId: opaqueId, runId: opaqueId }),
+  ),
+  'agent.tasks.create': commandMethod(
+    z.strictObject({
+      commandId: opaqueId,
+      agentId: opaqueId,
+      name: taskNameInputSchema,
+      prompt: taskPromptInputSchema,
+      trigger: taskTriggerInputSchema,
+      workspace: workspaceSelectionSchema,
+      timeoutMinutes: taskTimeoutMinutesInputSchema.optional(),
+      reuse: taskReuseInputSchema.optional(),
+    }),
+  ),
+  'agent.tasks.update': method(
+    z
+      .strictObject({
+        taskId: opaqueId,
+        expectedUpdatedAt: timestamp.optional(),
+        name: taskNameInputSchema.optional(),
+        prompt: taskPromptInputSchema.optional(),
+        trigger: taskTriggerInputSchema.optional(),
+        workspace: workspaceSelectionSchema.optional(),
+        timeoutMinutes: taskTimeoutMinutesInputSchema.optional(),
+        reuse: taskReuseInputSchema.optional(),
+      })
+      .refine(
+        (input) =>
+          input.name !== undefined ||
+          input.prompt !== undefined ||
+          input.trigger !== undefined ||
+          input.workspace !== undefined ||
+          input.timeoutMinutes !== undefined ||
+          input.reuse !== undefined,
+        { message: 'At least one mutable task field must be provided' },
+      ),
+    z.looseObject({ task: taskDetailSchema }),
+  ),
+  'agent.tasks.delete': commandMethod(
+    z.strictObject({
+      commandId: opaqueId,
+      taskId: opaqueId,
+      deleteConversations: z.boolean().optional(),
+    }),
+  ),
 };
 
 export const extendedAgentMethods = {
@@ -451,13 +558,25 @@ const FOLLOWUP_EXTENSION_METHODS = new Set<string>([
   'agent.followups.setPaused',
 ]);
 
+const TASK_MUTATION_EXTENSION_METHODS = new Set<string>([
+  'agent.tasks.pause',
+  'agent.tasks.resume',
+  'agent.tasks.run',
+  'agent.tasks.runs.cancel',
+  'agent.tasks.create',
+  'agent.tasks.update',
+  'agent.tasks.delete',
+]);
+
 const OPT_IN_AGENT_EXTENSION_METHODS = new Set<string>([
   'agent.tasks.list',
+  'agent.tasks.get',
   'agent.tasks.runs.list',
   ...AGENT_CONTROL_EXTENSION_METHODS,
   ...SESSION_MANAGEMENT_EXTENSION_METHODS,
   ...ATTENTION_EXTENSION_METHODS,
   ...FOLLOWUP_EXTENSION_METHODS,
+  ...TASK_MUTATION_EXTENSION_METHODS,
 ]);
 
 export function isAgentControlExtensionMethod(methodName: string): boolean {
@@ -474,6 +593,10 @@ export function isAttentionExtensionMethod(methodName: string): boolean {
 
 export function isFollowupExtensionMethod(methodName: string): boolean {
   return FOLLOWUP_EXTENSION_METHODS.has(methodName);
+}
+
+export function isTaskMutationExtensionMethod(methodName: string): boolean {
+  return TASK_MUTATION_EXTENSION_METHODS.has(methodName);
 }
 
 /**
