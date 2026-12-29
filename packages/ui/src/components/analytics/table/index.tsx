@@ -139,7 +139,7 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
                     setOrder(next === 'reset' ? undefined : { column, direction: next });
                   }}
                 >
-                  {header + (direction === 'ascending' ? ' ↑' : direction ? ' ↓' : ' ↕')}
+                  {header + (direction === 'ascending' ? ' ↑' : direction ? ' ↓' : ' ⇅')}
                 </Button>
               </ContentStack>
             );

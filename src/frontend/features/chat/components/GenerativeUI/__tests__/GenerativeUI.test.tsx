@@ -715,7 +715,7 @@ test('a table keeps badges and explicit actions on the original row through sort
   const { root, press, button } = await interactive(cardExamples.inventory);
   const statuses = () => root.findAllByType('Label').map((node) => node.props.children);
   expect(statuses()).toEqual(['Available', 'Sold out']);
-  await press('Price ↕');
+  await press('Price ⇅');
   expect(statuses()).toEqual(['Available', 'Sold out']);
   await press('Price ↑');
   expect(statuses()).toEqual(['Sold out', 'Available']);
@@ -727,8 +727,8 @@ test('a table keeps badges and explicit actions on the original row through sort
   act(() => soldOut().props.onSelectedChange(false));
   await press('Price ↓');
   expect(statuses()).toEqual(['Available', 'Sold out']);
-  expect(button('Compare Mini').variant).toBe('link');
-  expect(button('Compare Mini').icon).toBeDefined();
+  expect(button('Compare Mini')?.variant).toBe('link');
+  expect(button('Compare Mini')?.icon).toBeDefined();
   expect(send).not.toHaveBeenCalled();
   await press('Compare Mini');
   expect(send).toHaveBeenCalledWith('Compare Mini');
@@ -795,10 +795,10 @@ test('the prompt shortlist expands in place and keeps status, price and notice t
     text: 'Allow extra time for transfers.',
     tone: 'warning',
   });
-  expect(button('chat.interaction.expand').accessibilityState.expanded).toBe(false);
+  expect(button('chat.interaction.expand')?.accessibilityState.expanded).toBe(false);
   await press('chat.interaction.expand');
   expect(items()).toEqual(['Train', 'Bus', 'Walk']);
-  expect(button('chat.interaction.collapse').accessibilityState.expanded).toBe(true);
+  expect(button('chat.interaction.collapse')?.accessibilityState.expanded).toBe(true);
   await press('chat.interaction.collapse');
   expect(items()).toEqual(['Train', 'Bus']);
   expect(send).not.toHaveBeenCalled();

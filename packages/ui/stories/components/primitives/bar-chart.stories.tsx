@@ -1,4 +1,4 @@
-import { BarChart, type BarChartPoint } from '@cherrystudio/ui/charts';
+import { BarChart, type BarChartPoint, type BarChartProps } from '@cherrystudio/ui/charts';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { View } from 'react-native';
 
@@ -28,7 +28,7 @@ const meta = {
       </View>
     ),
   ],
-} satisfies Meta<typeof BarChart>;
+} satisfies Meta<Extract<BarChartProps, { mode?: 'single' }>>;
 
 export default meta;
 
