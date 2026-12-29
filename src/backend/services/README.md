@@ -78,8 +78,20 @@ dispatches it. In particular:
   exists only while data collection is consented under the current privacy policy, so revoking
   consent destroys it along with anything queued. It keeps the desktop-aligned client identity in
   `app.user.id`, which a desktop pairing replaces. Local usage facts stay in
-  `src/backend/data/services/aiUsageRecord`, which forwards each newly committed invocation
-  here; this module owns no persistence of its own.
+  `src/backend/data/services/aiUsageRecord`, which forwards each newly committed invocation.
+  The profile cache retains up to 1,000 pending anonymous usage events with the original model
+  completion time. Each is sent individually for acknowledgement, including when the reply
+  finishes after background entry. Unacknowledged usage survives restart and is retried at
+  launch, on foreground/background transitions and on new usage. Expired events (35 days),
+  permanent client errors and records for a previous identity are discarded. The HTTP bridge
+  maps native network errors and timeouts to retryable fetch errors for the SDK. The service
+  provides no server-side deduplication guarantee if a response is lost.
+  The Host separately signals a successful user reply after saving nonempty text. The service
+  checks existing local replies once under consent so upgrades skip previous activations.
+  It sends the ordinary `activated` event on the mobile channel with an empty payload.
+  The backend cache keeps the original time and identity until acknowledgement, for retries
+  on startup and foreground entry. Withdrawn consent discards pending delivery. Reports must
+  deduplicate by mobile channel and client ID because a lost response may cause redelivery.
 - `jsSandbox` adapts the native `modules/js-sandbox` runtime: run ids, concurrency slots,
   cancellation through the caller's `AbortSignal`, and outcome validation. `run` serves bounded
   computations such as local page extraction, whose callers own their limits; `startBridge` is the

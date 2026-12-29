@@ -146,7 +146,7 @@ async function startRuntime(
     resolveTool: jest.fn(),
     requestApproval: jest.fn(),
     admitArtifacts: jest.fn(),
-    recordUsage: jest.fn(),
+    recordUsage: jest.fn(async () => true),
     traceModel,
     imageProcessor,
   };

@@ -35,6 +35,22 @@ describe('AgentSessionMessageService persistence', () => {
     sqlite.close();
   });
 
+  test('recognizes only locally completed top-level replies with non-blank text', async () => {
+    insertMessage(sqlite, { createdAt: 1, id: 'user', role: 'user', text: 'Question' });
+    insertMessage(sqlite, { createdAt: 2, id: 'partial', status: 'streaming', text: 'Partial' });
+    insertMessage(sqlite, { createdAt: 3, id: 'blank', text: '\n\t\u3000' });
+    insertMessage(sqlite, { createdAt: 4, id: 'import', text: 'Imported answer' });
+    sqlite.exec("UPDATE agent_session_message SET stats = NULL WHERE id = 'import'");
+    expect(await agentSessionMessageService.hasCompletedTextReply()).toBe(false);
+
+    insertSession(sqlite, 'parent');
+    sqlite.exec("UPDATE agent_session SET owner_session_id = 'parent' WHERE id = 'session-1'");
+    insertMessage(sqlite, { createdAt: 5, id: 'answer', text: 'Answer' });
+    expect(await agentSessionMessageService.hasCompletedTextReply()).toBe(false);
+    sqlite.exec("UPDATE agent_session SET owner_session_id = NULL WHERE id = 'session-1'");
+    expect(await agentSessionMessageService.hasCompletedTextReply()).toBe(true);
+  });
+
   test('reads only the selected branch and lists the alternatives at each branch point', async () => {
     insertMessage(sqlite, { createdAt: 100, id: 'q1', text: 'Q1', role: 'user', turnId: 't1' });
     insertMessage(sqlite, { createdAt: 110, id: 'a1', text: 'A1', turnId: 't1' });

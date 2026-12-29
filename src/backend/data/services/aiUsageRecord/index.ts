@@ -1271,7 +1271,13 @@ async function rebuildMessageUsageProjectionTx(
 export type CommittedAiInvocationUsage = Readonly<
   Pick<
     InsertAiUsageRecordRow,
-    'requestId' | 'providerId' | 'modelId' | 'sourceType' | 'inputTokens' | 'outputTokens'
+    | 'requestId'
+    | 'createdAt'
+    | 'providerId'
+    | 'modelId'
+    | 'sourceType'
+    | 'inputTokens'
+    | 'outputTokens'
   >
 >;
 
@@ -1309,8 +1315,9 @@ export class AiUsageRecordService {
     await this.recordInvocations([input]);
   }
 
-  async recordInvocations(inputs: readonly RecordAiInvocationInput[]): Promise<void> {
-    if (inputs.length === 0) return;
+  /** A durable producer may retire its receipt only after commit, including a duplicate replay. */
+  async recordInvocations(inputs: readonly RecordAiInvocationInput[]): Promise<boolean> {
+    if (inputs.length === 0) return true;
     try {
       const rows = inputs.map(invocationToRow);
       const { insertedRows, messagePaths } = await this.dbService.withWriteTx(async (tx) => {
@@ -1338,7 +1345,8 @@ export class AiUsageRecordService {
             .from(aiUsageRecordTable)
             .where(eq(aiUsageRecordTable.requestId, row.requestId))
             .limit(1);
-          if (existing && !sameImmutablePayload(existing, row)) {
+          if (!existing) throw new Error('Usage insert was skipped without a matching request');
+          if (!sameImmutablePayload(existing, row)) {
             logger.warn('Duplicate requestId has a different immutable payload', {
               requestId: row.requestId,
             });
@@ -1355,9 +1363,18 @@ export class AiUsageRecordService {
         this.committedInvocations.fire(
           Object.freeze(
             insertedRows.map(
-              ({ requestId, providerId, modelId, sourceType, inputTokens, outputTokens }) =>
+              ({
+                requestId,
+                createdAt,
+                providerId,
+                modelId,
+                sourceType,
+                inputTokens,
+                outputTokens,
+              }) =>
                 Object.freeze({
                   requestId,
+                  createdAt,
                   providerId,
                   modelId,
                   sourceType,
@@ -1368,6 +1385,7 @@ export class AiUsageRecordService {
           ),
         );
       }
+      return true;
     } catch (error) {
       const first = inputs[0];
       logger.error('Failed to record AI usage', error as Error, {
@@ -1377,6 +1395,7 @@ export class AiUsageRecordService {
         modelId: first?.context.modelId,
         requestIds: inputs.map(({ requestId }) => requestId),
       });
+      return false;
     }
   }
 

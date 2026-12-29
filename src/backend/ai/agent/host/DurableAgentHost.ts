@@ -832,7 +832,7 @@ export class DurableAgentHost implements AgentProtocol {
           const session = await this.store.getSession(identity.sessionId);
           const agentId = prepared?.plan.agent.id ?? session?.agentId;
           // Deleted owners are never reconstructed from the disposable execution log.
-          if (!agentId) return;
+          if (!agentId) return true;
           let assistantMessageId: string | undefined;
           if (identity.requestId) {
             try {
@@ -860,7 +860,7 @@ export class DurableAgentHost implements AgentProtocol {
             }
           }
           if (!initialized) this.controller.signal.throwIfAborted();
-          await this.ports.recordDurableUsage!(identity, report, {
+          return await this.ports.recordDurableUsage!(identity, report, {
             agentId,
             agentName: prepared?.plan.agent.name ?? null,
             assistantMessageId: assistantMessageId ?? null,
@@ -4289,6 +4289,19 @@ export class DurableAgentHost implements AgentProtocol {
           },
         });
         markCommitted();
+        // Only top-level turns come from the chat client. Delegated sessions can
+        // finish (and consume tokens) before their parent has a successful answer.
+        if (
+          status === 'completed' &&
+          liveTurn.metadata.delegated !== true &&
+          assistant.parts.some((part) => part.type === 'text' && part.text.trim().length > 0)
+        ) {
+          try {
+            this.ports.onReplyCompleted?.();
+          } catch (error) {
+            logger.warn('Could not report the committed reply', error as Error);
+          }
+        }
         signal?.throwIfAborted();
         try {
           this.ports.durableStorage?.notifyTranscript(turn.identity.sessionId);

@@ -183,12 +183,31 @@ export type BackendPersistCacheSchema = {
   // Local date (`YYYY-MM-DD`) of the last analytics activity ping, so cold starts
   // and foreground entries report at most once a day. Empty means never reported.
   'analytics.last_activity_date': string;
+  // Keep the original time only until acknowledged. A closed activation cannot
+  // be attributed a second time after pairing, revocation, or a process restart.
+  'analytics.activation': null | 'eligible' | { clientId: string; occurredAt: number } | 'closed';
+  // Only the anonymous wire fields of committed calls made under this identity and consent.
+  'analytics.pending_usage': {
+    clientId: string;
+    items: {
+      occurredAt: number;
+      data: {
+        provider: string;
+        model: string;
+        input_tokens: number;
+        output_tokens: number;
+        source: 'chat' | 'agent';
+      };
+    }[];
+  } | null;
   'internal.persist_probe': number;
 };
 
 export const DefaultBackendPersistCache: BackendPersistCacheSchema = {
   'notifications.feeds': {},
   'analytics.last_activity_date': '',
+  'analytics.activation': null,
+  'analytics.pending_usage': null,
   'internal.persist_probe': 0,
 };
 

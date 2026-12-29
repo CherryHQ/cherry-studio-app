@@ -245,8 +245,8 @@ importers:
         specifier: 0.1.16
         version: 0.1.16(@ai-sdk/anthropic@3.0.103(zod@4.6.7))(@ai-sdk/google@3.0.132(patch_hash=1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e)(zod@4.6.7))(@ai-sdk/openai-compatible@2.0.72(patch_hash=d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60)(zod@4.6.7))(@ai-sdk/openai@3.0.137(patch_hash=7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c)(zod@4.6.7))(zod@4.6.7)
       '@cherrystudio/analytics-client':
-        specifier: ^1.4.0
-        version: 1.4.0(typescript@7.1.2)
+        specifier: 2.0.0
+        version: 2.0.0(typescript@7.1.2)
       '@cherrystudio/app-icons':
         specifier: workspace:*
         version: link:packages/app-icons
@@ -1916,8 +1916,8 @@ packages:
       '@ai-sdk/openai': 3.0.137
       '@ai-sdk/openai-compatible': 2.0.72
 
-  '@cherrystudio/analytics-client@1.4.0':
-    resolution: {integrity: sha512-67Tg76o6Gl5upLqigZjpY5xMscf6WA1F6bQMD3JcuoeZmcl+qTNCjZC8XC10OdTdE5l1D6TWXuiEqVv1NnB31A==}
+  '@cherrystudio/analytics-client@2.0.0':
+    resolution: {integrity: sha512-MtUd1xd+lBJTVDQZ24AfdUWksO7oBzUuN98/FKBOnCRKhapSsWrOwpQyfeO0wxOCVN8d4nJv05LWuxohSog2cA==}
     engines: {node: '>=16.0.0'}
     peerDependencies:
       typescript: '>=4.7.0'
@@ -12762,7 +12762,9 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  '@cherrystudio/analytics-client@1.4.0(typescript@7.1.2)':
+  '@cherrystudio/analytics-client@2.0.0(typescript@7.1.2)':
+    dependencies:
+      zod: 4.6.6
     optionalDependencies:
       typescript: 7.1.2
 

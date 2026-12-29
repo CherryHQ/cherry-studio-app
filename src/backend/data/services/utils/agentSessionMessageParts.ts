@@ -569,13 +569,14 @@ function bindList(values: readonly string[]) {
 
 // Keep JSON operations total for unreadable rows, then let the view reader decide how to surface them.
 export const validMessagePartPayload = sql`CASE WHEN json_valid(part.payload) THEN part.payload ELSE 'null' END`;
+// Match String.trim() when checking stored reply or reasoning text in SQLite.
+export const hasNonBlankPartText = sql`trim(json_extract(${validMessagePartPayload}, '$.text'), ${' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'}) <> ''`;
 function partPayload(omitReasoningText: boolean) {
   if (!omitReasoningText) return sql`part.payload`;
   const payload = validMessagePartPayload;
   return sql`CASE WHEN part.type = 'reasoning' AND json_type(${payload}, '$.text') = 'text'
     THEN json_set(${payload}, '$.text', '', '$.hasText',
-      CASE WHEN json_extract(${payload}, '$.hasText') = 1 OR
-        trim(json_extract(${payload}, '$.text'), ${' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'}) <> ''
+      CASE WHEN json_extract(${payload}, '$.hasText') = 1 OR ${hasNonBlankPartText}
       THEN json('true') ELSE json('false') END)
     ELSE part.payload END`;
 }
