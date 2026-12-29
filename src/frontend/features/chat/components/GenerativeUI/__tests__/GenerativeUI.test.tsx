@@ -754,7 +754,8 @@ items = Table(["Plan","Cost","Seats","Status"],[["Lite",0,1,{badge:"Free",tone:"
   const layout = table.find(
     (node) => typeof node.type === 'string' && typeof node.props.onLayout === 'function',
   );
-  act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 360 } } }));
+  // The React Native preset uses a 2x font scale. Start at its full window width.
+  act(() => layout.props.onLayout({ nativeEvent: { layout: { width: 750 } } }));
   expect(table.findByProps({ accessibilityLabel: 'Cost, 0' }).props.align).toBe('right');
   expect(
     table.findAllByType('Caption').find((node) => node.props.children === 'Cost')?.props.align,

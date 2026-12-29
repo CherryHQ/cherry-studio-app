@@ -44,6 +44,8 @@ type TableProps = {
   filter?: { column: number; label: string; allLabel: string };
 };
 
+const minColumnGap = 12;
+
 function orderValue(cell: Cell) {
   return cell.sortValue === undefined ? cell.text : cell.sortValue;
 }
@@ -109,9 +111,16 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
   });
   // A short label and its icon share any extra space with the data columns.
   const actionWidth = rows.some(({ action }) => action) ? Math.ceil(em * 7) : 0;
-  const gaps = (columns.length - 1 + (actionWidth ? 1 : 0)) * 12;
-  const requiredWidth = columns.reduce((sum, column) => sum + column.minWidth, gaps + actionWidth);
+  const count = columns.length + (actionWidth ? 1 : 0);
+  const contentWidth = columns.reduce((sum, column) => sum + column.minWidth, actionWidth);
+  const requiredWidth = contentWidth + (count - 1) * minColumnGap;
   const stack = width > 0 && requiredWidth > width;
+  // Share surplus width with the gutters so a right-aligned value and the next label stay distinct.
+  const grid = {
+    columns,
+    actionWidth,
+    columnGap: minColumnGap + Math.max(0, width - requiredWidth) / (count + 1),
+  };
   const category = options.length > 1 ? filter : undefined;
   const controls = category && sort ? sort.withFilterLabel : (sort?.label ?? category?.label);
   const summary = [stack && active && columns[active.column].label, selected]
@@ -136,7 +145,7 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
               </Inline>
             </Accordion.Trigger>
             <Accordion.Content>
-              <ContentStack gap="item">
+              <View className="gap-3 pb-2">
                 {sort ? (
                   <Inline wrap gap="compact">
                     <Typography.Caption>{sort.label}</Typography.Caption>
@@ -191,22 +200,25 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
                     ))}
                   </Inline>
                 ) : null}
-              </ContentStack>
+              </View>
             </Accordion.Content>
           </Accordion.Item>
         </Accordion>
       ) : null}
       {stack ? (
         visible.map((row, index) => (
-          <View key={row.key} className={index ? 'border-t border-border-subtle py-3' : 'pb-3'}>
+          <View
+            key={row.key}
+            className={index ? 'mt-3 border-t border-border-subtle pt-3' : undefined}
+          >
             <RecordDetails columns={columns} row={row} />
           </View>
         ))
       ) : (
         <>
-          <GridRow columns={columns} actionWidth={actionWidth} />
+          <GridRow {...grid} />
           {visible.map((row) => (
-            <GridRow key={row.key} columns={columns} actionWidth={actionWidth} row={row} />
+            <GridRow key={row.key} {...grid} row={row} />
           ))}
         </>
       )}
@@ -217,19 +229,22 @@ export function Table({ headers, rows, sort, filter }: TableProps) {
 function GridRow({
   columns,
   actionWidth,
+  columnGap,
   row,
 }: {
   columns: readonly Column[];
   actionWidth: number;
+  columnGap: number;
   row?: Row;
 }) {
   return (
     <View
       className={
         row
-          ? 'min-h-11 flex-row items-center gap-3 border-t border-border-subtle py-1.5'
-          : 'flex-row items-center gap-3 py-2'
+          ? 'min-h-11 flex-row items-center border-t border-border-subtle py-1.5'
+          : 'flex-row items-center py-2'
       }
+      style={{ columnGap }}
     >
       {columns.map(({ key, header, label, numeric, minWidth }, i) => {
         const cell = row?.cells[i];
