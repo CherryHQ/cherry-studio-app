@@ -58,11 +58,15 @@ export type {
 export type { RemoteCommand, RemoteDispatchReceipt, RemoteStartOperation } from './views';
 export type { RemoteAgentModule, RemoteAgentSource, RemoteHistoryIndexItem } from './module';
 export type {
+  RemoteTaskCreateInput,
+  RemoteTaskDetail,
   RemoteTaskQueries,
+  RemoteTaskReuse,
   RemoteTaskRunStatus,
   RemoteTaskRunView,
   RemoteTaskStatus,
   RemoteTaskTrigger,
+  RemoteTaskUpdateInput,
   RemoteTaskView,
 } from './tasks';
 export {

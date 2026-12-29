@@ -32,6 +32,7 @@ import {
   isFollowupExtensionMethod,
   isOptInAgentExtensionMethod,
   isSessionManagementExtensionMethod,
+  isTaskMutationExtensionMethod,
 } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import {
   DesktopUnreachableError,
@@ -239,6 +240,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private sessionManagementSupported?: boolean;
   private attentionSupported?: boolean;
   private followupsSupported?: boolean;
+  private taskMutationsSupported?: boolean;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
   private uploadAbort?: { id: string; controller: AbortController };
@@ -287,7 +289,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.scope = `${lease.scope}:${randomUUID()}`;
     this.draftScope = lease.scope;
     this.state = lease.getSnapshot();
-    this.taskCatalog = new RemoteTaskCatalog(this.reads, this.baseRequest);
+    this.taskCatalog = new RemoteTaskCatalog(this.reads, this.request, (supported) =>
+      this.setTaskMutationsSupported(supported),
+    );
     this.tasks = this.taskCatalog;
     this.actions = new RemoteAgentActions(
       `${lease.connectionId}:${lease.scope}`,
@@ -647,6 +651,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       sessionManagement: _previousSessionManagement,
       attention: _previousAttention,
       followups: _previousFollowups,
+      taskMutations: _previousTaskMutations,
       ...rest
     } = this.state;
     this.state = { ...rest, ...this.lease.getSnapshot() };
@@ -655,6 +660,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.sessionManagementSupported = undefined;
     this.attentionSupported = undefined;
     this.followupsSupported = undefined;
+    this.taskMutationsSupported = undefined;
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -795,6 +801,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.state = { ...this.state, followups: supported };
     for (const listener of this.stateListeners) listener();
   }
+  private setTaskMutationsSupported(supported: boolean) {
+    if (this.taskMutationsSupported === supported && this.state.taskMutations === supported) return;
+    this.taskMutationsSupported = supported;
+    this.state = { ...this.state, taskMutations: supported };
+    for (const listener of this.stateListeners) listener();
+  }
   private syncCapabilities(session: DesktopSession) {
     this.avatarsSupported = session.agentAvatarsVersion === 1;
     const preupload = session.agentAttachmentSelections === true;
@@ -869,6 +881,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           if (isSessionManagementExtensionMethod(method)) this.setSessionManagementSupported(false);
           if (isAttentionExtensionMethod(method)) this.setAttentionSupported(false);
           if (isFollowupExtensionMethod(method)) this.setFollowupsSupported(false);
+          if (isTaskMutationExtensionMethod(method)) this.setTaskMutationsSupported(false);
           if (
             !isOptInAgentExtensionMethod(method) &&
             method !== 'agent.avatars.read' &&

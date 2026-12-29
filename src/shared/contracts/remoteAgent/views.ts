@@ -117,6 +117,7 @@ export type RemoteSourceState = Readonly<{
   sessionManagement?: boolean;
   attention?: boolean;
   followups?: boolean;
+  taskMutations?: boolean;
   attachmentDrafts?: readonly RemoteAttachmentDraftView[];
   upload?: { id: string; sent: number; total: number; sessionId?: string; draftId?: string };
 }>;
