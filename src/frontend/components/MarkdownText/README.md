@@ -1,8 +1,8 @@
 # Markdown
 
 Application adapter over CherryUI `MarkdownText` for chat content and non-chat previews. It owns
-the global typography preference and opening external links. The transcript and expanded answers
-share the inline image preview action for chat Markdown containing data images. During share
+the global typography preference and opening external links. The transcript, expanded answers and
+subagent details share the inline image preview action for chat Markdown containing data images. During share
 selection, the transcript leaves image taps to the selection row. CherryUI owns renderer selection,
 theme tokens, syntax highlighting, GitHub flavor, LaTeX, and typography styles.
 
