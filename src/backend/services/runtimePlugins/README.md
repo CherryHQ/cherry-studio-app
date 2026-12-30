@@ -10,7 +10,8 @@ client supplies that module and trusted release pins, device creation returns `n
 1. The signed app supplies every approved catalog, host script, kernel and root filesystem.
    iOS reads its resource bundle directly. Android restores a seekable private copy from the
    APK when missing or corrupt. Both verify the pinned digests and byte counts locally.
-   Only optional tool archives use the regional GitCode and GitHub mirror order.
+   Node and Python archives use the regional Alpine mirror order. Up to three distinct archives
+   download at once across installs. Shared files count once and retries keep their byte progress.
 2. A project records the catalog digest and exact tool builds. The catalog fixes the Linux build
    each tool needs, including guest architecture, system library and kernel ABI. An installation
    preview resolves conflicts and counts shared files once. Unspecified expansion size stays unknown.
@@ -21,8 +22,10 @@ client supplies that module and trusted release pins, device creation returns `n
    and process death. An interrupted object starts over. The engine prepares a separate system image,
    closes its writers and boots it offline to run every declared check. Only then does the installer
    record the image hash and move the candidate into the installed directory.
-4. Opening uses the same pinned selection and rechecks local bytes. An engine fingerprint change
-   requires a fresh probe. Missing or damaged tools require explicit repair. A failed upgrade
+4. Opening uses the same pinned selection and rechecks local bytes. A new OS, runtime engine
+   or signed host triggers an offline boot check. On shared Linux, native verification of the
+   published system image preserves the tool checks from installation. Other clients rerun every
+   check. Missing or damaged tools require explicit repair. A failed upgrade
    leaves other build keys intact. A project must retain its former selection until it accepts a
    successfully installed replacement.
 
@@ -37,8 +40,9 @@ versions belong to the workspace operation.
 ## Native obligations
 
 The signed module owns channel eligibility, a private persistent root excluded from device backup,
-and a fingerprint covering the app, OS and engine. iOS uses the system JavaScriptCore engine. Android uses
-V8 in every distribution. The module must return no configuration on an unverified platform.
+and an engine fingerprint independent of the app build number. iOS uses the system JavaScriptCore
+engine and OS version. Android combines the Javet version with the OS build fingerprint.
+The module must return no configuration on an unverified platform.
 Reading configuration must leave engines unloaded.
 
 The service hashes profile and active storage identifiers into a scope. Under that scope, use

@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import com.caoccao.javet.interop.loader.JavetLibLoader
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -55,8 +56,7 @@ private class Channel(context: Context) {
     }
   }
 
-  fun configuration(context: Context): Any? {
-    val build = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+  fun configuration(): Any? {
     metadata.remove("hosts")
     metadata.put("host", "android-v8")
     metadata.put("environmentVersion", 1)
@@ -64,7 +64,7 @@ private class Channel(context: Context) {
     metadata.put("verifiesImages", true)
     metadata.put("privateRoot", Uri.fromFile(root).toString())
     metadata.put("bundledRoot", Uri.fromFile(bundledRoot).toString())
-    metadata.put("fingerprint", "$build/${Build.FINGERPRINT}")
+    metadata.put("fingerprint", "${JavetLibLoader.LIB_VERSION}/${Build.FINGERPRINT}")
     return toBridge(metadata)
   }
 }
@@ -97,7 +97,7 @@ class WorkspaceRunnerModule : Module() {
     Function("configuration") {
       val context = appContext.reactContext
       if (context == null || Build.VERSION.SDK_INT < 37 || !Build.SUPPORTED_ABIS.contains("arm64-v8a")) null
-      else runCatching { Channel(context).configuration(context) }.getOrNull()
+      else runCatching { Channel(context).configuration() }.getOrNull()
     }
     Function("memoryInfo") {
       memoryInfo(appContext.reactContext)?.let { info ->

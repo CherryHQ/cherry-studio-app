@@ -27,12 +27,30 @@ export function linuxNetwork(io) {
       let timer;
       function destroy() {
         if (!connections.delete(destroy)) return;
-        clearInterval(timer);
+        clearTimeout(timer);
         if (socket > 0) io.close(socket);
       }
       function failed() {
         destroy();
         events.onClose(new Error('Linux connection failed'));
+      }
+      function receive() {
+        let busy = false;
+        // Both native readers are nonblocking and return at most 64 KiB. Drain a
+        // bounded burst, yielding to the guest TCP stack and other connections.
+        for (let i = 0; i < 4; i++) {
+          if (paused || !connections.has(destroy)) break;
+          const data = io.receive(socket);
+          if (data == null) {
+            destroy();
+            events.onEnd();
+            return;
+          }
+          if (!data.byteLength) break;
+          busy = true;
+          events.onData(new Uint8Array(data));
+        }
+        if (connections.has(destroy)) timer = setTimeout(receive, busy && !paused ? 1 : 4);
       }
       connections.add(destroy);
       // Open after connect returns so the TCP stack already owns the handle.
@@ -42,14 +60,7 @@ export function linuxNetwork(io) {
           return failed();
         socket = io.open(host, port);
         if (!(socket > 0)) return failed();
-        timer = setInterval(() => {
-          if (paused) return;
-          const data = io.receive(socket);
-          if (data == null) {
-            destroy();
-            events.onEnd();
-          } else if (data.byteLength) events.onData(new Uint8Array(data));
-        }, 4);
+        timer = setTimeout(receive, 1);
         events.onConnect();
       });
       return {

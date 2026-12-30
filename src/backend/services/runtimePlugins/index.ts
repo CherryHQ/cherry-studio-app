@@ -304,7 +304,15 @@ export function createRuntimePlugins(
       directory,
       installation.systemDigest,
       probeKey(installation.releases),
-      () => probe(installation, signal),
+      // Publication already required every tool check. Native authenticates this exact
+      // immutable image again on open. Only the new engine's Linux boot needs testing.
+      () =>
+        probe(
+          engine.sharedLinux && engine.verifiesImages
+            ? { ...installation, releases: installation.releases.slice(0, 1) }
+            : installation,
+          signal,
+        ),
       signal,
     );
     signal.throwIfAborted();
@@ -350,25 +358,40 @@ export function createRuntimePlugins(
       signal,
       'plugins',
     );
-    // A mirror retry starts at zero for that archive. Keep one high-water mark for this install.
-    let completed = 0;
-    let reported = -1;
-    function reportBytes(receivedBytes: number) {
-      if (receivedBytes <= reported || receivedBytes >= missingBytes) return;
-      reported = receivedBytes;
+    if (missingBytes) {
+      let receivedBytes = 0;
       progress?.({ status: 'downloading', receivedBytes, totalBytes: missingBytes });
+      const failed = new AbortController();
+      const batch = linkAbortSignals([signal, failed.signal]);
+      const transfers = assets
+        .filter((asset) => !objects.has(asset.sha256))
+        .map(async (asset) => {
+          // A retry starts at zero for just this archive. Count only new bytes across mirrors.
+          let credited = 0;
+          function credit(bytes: number) {
+            if (bytes <= credited || batch.signal.aborted) return;
+            receivedBytes += bytes - credited;
+            credited = bytes;
+            if (receivedBytes < missingBytes)
+              progress?.({ status: 'downloading', receivedBytes, totalBytes: missingBytes });
+          }
+          const uri = await downloads.acquire(asset, batch.signal, (event) => {
+            if (event.status === 'downloading') credit(event.receivedBytes);
+          });
+          objects.set(asset.sha256, uri);
+          credit(asset.bytes);
+        });
+      try {
+        await Promise.all(transfers);
+      } catch (error) {
+        failed.abort(error);
+        await Promise.allSettled(transfers);
+        throw error;
+      } finally {
+        batch.dispose();
+      }
+      progress?.({ status: 'verifying' });
     }
-    reportBytes(0);
-    for (const asset of assets) {
-      if (objects.has(asset.sha256)) continue;
-      const uri = await downloads.acquire(asset, signal, (event) => {
-        if (event.status === 'downloading') reportBytes(completed + event.receivedBytes);
-      });
-      objects.set(asset.sha256, uri);
-      completed += asset.bytes;
-      reportBytes(completed);
-    }
-    if (missingBytes) progress?.({ status: 'verifying' });
 
     const release = await writer.acquire(signal);
     try {

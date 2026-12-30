@@ -14,7 +14,7 @@ uses 4 KiB block records, zero markers and explicit reverts to the seed. The ind
 its four-byte little-endian length closes an attempt.
 
 Wrap the operation with `withWorkspace`. Use `installTools` for verified Alpine packages during
-setup, execute the catalog checks on a fresh offline VM during the probe, and use `executeProject`
+setup, execute the requested catalog checks on a fresh offline VM during the probe, and use `executeProject`
 for the approved operation. Commands and dependency jobs use guest root and outbound TCP through the phone network.
 Setup, probes and verified tool extensions run offline. A linked folder is the writable working
 directory at `/workspace`. Without a folder, commands run in `/data/project`. Install shortcuts
@@ -39,6 +39,12 @@ to 2 GiB. Android subtracts the system low-memory threshold and caps the tier by
 physical RAM. iOS reports the current process headroom. The SDK can fall back to smaller
 tiers during allocation. A later sample never restarts a warm kernel or replays a command.
 In-memory compressed swap (zram) serves short bursts without a swap file in the journal.
+
+Before syncing a reusable session, the guest samples the dirty and cached file pages in
+`/proc/meminfo`. If dirty pages account for more than half of the cache and at least 16 MiB,
+it asks Linux to release clean file pages after a successful sync. This makes pages reusable
+inside the running guest. The host process may retain physical pages. Read-heavy commands
+such as npm and pip keep their caches. The disk flush and publication checks still apply.
 
 Both native hosts run one guest CPU. Additional CPUs require an SMP kernel and workers
 that share its Wasm memory. For commands and package installs, unkernel's JIT compiles

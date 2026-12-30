@@ -42,7 +42,7 @@ export type RuntimePluginEngine = {
   verifiesImages?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
-  /** Bound to the OS, app, engine and capability probe revision. */
+  /** Native engine and OS identity. The plugin service also binds the signed host digest. */
   fingerprint: string;
   /** Write a self-contained system layer. Settle only after releasing all writable handles. */
   prepare(installation: Installation, signal: AbortSignal): Promise<void>;

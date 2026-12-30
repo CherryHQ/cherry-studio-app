@@ -155,6 +155,23 @@ async function guestProcesses(vm, signal) {
   return result.exitCode === 0 ? result.stdout : null;
 }
 
+// The guest sees up to 2 GiB of RAM and cannot see the phone's resident footprint.
+// Sample before sync clears Dirty. Only reclaim after at least 16 MiB of writes
+// dominate the cache. Cold npm/pip reads alone can account for over 64 MiB.
+const syncResident = `
+cached=0 dirty=0
+while read -r key kib unit; do
+  case "$key" in
+    Cached:) cached=$kib ;;
+    Dirty:) dirty=$kib; break ;;
+  esac
+done 2>/dev/null < /proc/meminfo || :
+/bin/busybox sync
+if [ "$dirty" -ge 16384 ] && [ "$dirty" -gt "$((cached / 2))" ]; then
+  echo 1 2>/dev/null > /proc/sys/vm/drop_caches || :
+fi
+`;
+
 /** Each successful run has a durable boundary, even when the next command reuses Linux. */
 export async function withWorkspace(sdk, options, task, session) {
   const machine = session?.current ?? (await boot(sdk, options));
@@ -178,7 +195,10 @@ export async function withWorkspace(sdk, options, task, session) {
     // Linux must write its file pages before CowDisk drains pending saves. vm.sync()
     // requests a second guest sync and can time out waiting for a new block flush.
     options.report?.('checkpoint');
-    const sync = await vm.exec('sync', [], { user: 'root', signal: options.signal });
+    const syncOptions = { user: 'root', signal: options.signal };
+    const sync = reusable
+      ? await vm.exec('/bin/sh', ['-ec', syncResident], syncOptions)
+      : await vm.exec('sync', [], syncOptions);
     if (sync.exitCode !== 0) throw new Error('Workspace sync failed');
     await disk.flush();
     options.signal.throwIfAborted();

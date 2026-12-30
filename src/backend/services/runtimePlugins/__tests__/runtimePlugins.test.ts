@@ -638,6 +638,35 @@ test('offline use still works after deleting setup archives', async () => {
   expect(requests).toHaveLength(2);
 });
 
+test('an upgraded native engine checks Linux on the verified image without rerunning installed tools', async () => {
+  const { create, probe, prepare, execute, requests } = setup();
+  const original = create('previous', true, true, true);
+  const all = { catalog, plugins: [node, python] };
+  await original.install(all, signal);
+  const job = { kind: 'run' as const, argv: ['pwd'] };
+  await original.execute(null, job, signal);
+  const image = execute.mock.calls[0]![0];
+  expect(probe.mock.calls[0]![0].releases.flatMap((r) => r.checks)).toHaveLength(5);
+  await original.dispose();
+  requests.length = 0;
+  execute.mockClear();
+  probe.mockClear();
+  const upgraded = create('new', true, true, true);
+  probe.mockResolvedValueOnce([1]);
+  await expect(upgraded.execute(null, job, signal)).rejects.toMatchObject({ code: 'probe' });
+  expect(execute).not.toHaveBeenCalled();
+  await upgraded.execute(null, job, signal);
+  await upgraded.execute(null, job, signal);
+  expect(probe.mock.calls.map(([input]) => input.releases.map((r) => r.id))).toEqual([
+    ['linux'],
+    ['linux'],
+  ]);
+  expect(probe.mock.calls[1]![0].systemDigest).toEqual(image.systemDigest);
+  expect(execute.mock.calls[0]![0]).toMatchObject(image);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(requests).toEqual([]);
+});
+
 test('an OS change rechecks the original disk offline without moving an existing project', async () => {
   const { runtime, create, probe, requests, prepare, execute } = setup();
   const original = await runtime.install(selection, signal);
@@ -764,6 +793,43 @@ test('teardown cancels an active installation and drains work before releasing t
   expect(releaseWorkspace).toHaveBeenCalledTimes(1);
   expect(workflow.busy()).toBe(false);
   expect(probe).not.toHaveBeenCalled();
+});
+
+test('tool archives overlap, but the installation waits for the slowest verified download', async () => {
+  const { runtime, receive, prepare, requests } = setup();
+  const gate = Promise.withResolvers<void>();
+  receive.mockImplementationOnce(async (digest) => {
+    await gate.promise;
+    return { bytes: 10, digest };
+  });
+  const pending = runtime.install({ catalog, plugins: [node, python] }, signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  const started = requests.length;
+  expect(prepare).not.toHaveBeenCalled();
+  gate.resolve();
+  await pending;
+  expect(started).toBe(3);
+  expect(requests).toHaveLength(3);
+  expect(prepare).toHaveBeenCalledTimes(1);
+});
+
+test('an archive failure joins sibling cleanup before a fresh install can reuse the destinations', async () => {
+  const { runtime, receive, prepare, contents } = setup();
+  const sibling = Promise.withResolvers<void>();
+  receive.mockImplementationOnce(async () => {
+    await sibling.promise;
+    throw new Error('ENOSPC');
+  });
+  receive.mockImplementationOnce(async (digest) => {
+    sibling.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    return { bytes: 10, digest };
+  });
+  await expect(runtime.install(selection, signal)).rejects.toMatchObject({ reason: 'disk-space' });
+  expect(prepare).not.toHaveBeenCalled();
+  expect([...contents.keys()].some((uri) => uri.includes('/objects/'))).toBe(false);
+  await runtime.install(selection, signal);
+  expect(prepare).toHaveBeenCalledTimes(1);
 });
 
 test('one download total spans missing archives, shared packages and a mirror retry', async () => {

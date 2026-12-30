@@ -112,6 +112,35 @@ test('an unbundled catalog or Linux file cannot be supplied by the object cache 
   expect(getRegion).not.toHaveBeenCalled();
 });
 
+test('queued archives use no native slot after cancellation and can be retried', async () => {
+  const disk = createDisk();
+  const storage = create();
+  const gate = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  disk.receive.mockImplementation(async (digest) => {
+    if (disk.requests.length === 3) started.resolve();
+    await gate.promise;
+    return { bytes: 10, digest };
+  });
+  const archives = ['6', '7', '8', '9'].map((id) => ({
+    ...archive,
+    name: id + '.apk',
+    sha256: id.repeat(64),
+  }));
+  const active = archives.slice(0, 3).map((file) => storage.acquire(file, signal));
+  await started.promise;
+  const controller = new AbortController();
+  const queued = storage.acquire(archives[3]!, controller.signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  controller.abort(new Error('left queue'));
+  gate.resolve();
+  await expect(queued).rejects.toThrow('left queue');
+  await Promise.all(active);
+  expect(disk.requests).toHaveLength(3);
+  await expect(storage.acquire(archives[3]!, signal)).resolves.toBe(objectUri(archives[3]!.sha256));
+  expect(disk.requests).toHaveLength(4);
+});
+
 test('two consumers share one transfer when one cancels, even with the same progress callback', async () => {
   const disk = createDisk();
   const storage = create();

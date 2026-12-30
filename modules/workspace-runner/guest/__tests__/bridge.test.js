@@ -98,6 +98,46 @@ test('a failed disk flush discards the session without publishing or replaying t
   assert.throws(() => scope.workspaceResume(request), /No idle/);
 });
 
+test('a burst yields to the guest, respects backpressure and stops after the final bytes', async () => {
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+  const chunks = [1, 2, 3, 4, 5, 6];
+  const io = {
+    open: () => 1,
+    receive: jest.fn(() => (chunks.length ? Uint8Array.of(chunks.shift()).buffer : null)),
+    close: jest.fn(),
+  };
+  const broker = linuxNetwork(io);
+  try {
+    const received = [];
+    const onEnd = jest.fn();
+    const stream = broker.connect(
+      { host: '93.184.216.34', port: 443 },
+      {
+        onConnect() {},
+        onData(bytes) {
+          received.push(...bytes);
+          if (received.length === 5) stream.pause();
+        },
+        onEnd,
+      },
+    );
+    await Promise.resolve();
+    jest.advanceTimersToNextTimer();
+    expect(received).toEqual([1, 2, 3, 4]);
+    jest.advanceTimersByTime(20);
+    expect(io.receive).toHaveBeenCalledTimes(5);
+    expect(onEnd).not.toHaveBeenCalled();
+    stream.resume();
+    jest.advanceTimersByTime(20);
+    expect(received).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(io.close).toHaveBeenCalledTimes(1);
+  } finally {
+    broker.close();
+    jest.useRealTimers();
+  }
+});
+
 test('internet and LAN downloads dial the same addresses returned by the phone resolver', async () => {
   const io = {
     lookup: jest.fn((host) => (host === 'nas.local' ? '192.168.1.9,127.0.0.1' : '93.184.216.34')),
@@ -173,6 +213,7 @@ function hostFixture(io = {}) {
   const execute = vm.exec;
   vm.exec = async (program) => {
     if (program === '/bin/busybox') return { exitCode: 0, stdout: 'console' };
+    if (program === '/bin/sh') return execute('sync');
     if (program === 'npm') await vm.store.save([[7, new Uint8Array(4096)]], []);
     return execute(program);
   };
@@ -295,9 +336,15 @@ test('one kernel, fresh project mounts and no extra journal bytes for a clean sy
 
 test('root commands and package installs share one online kernel and commit separately', async () => {
   const { scope, request, result, steps, vm } = hostFixture();
+  const exec = jest.spyOn(vm, 'exec');
   scope.workspaceStart(request);
   const first = await result();
   expect(first).toMatchObject({ reusable: true, environmentVersion: 1 });
+  expect(exec).toHaveBeenCalledWith(
+    '/bin/sh',
+    ['-ec', expect.stringMatching(/\/bin\/busybox sync\n[\s\S]*drop_caches/)],
+    expect.objectContaining({ user: 'root' }),
+  );
   expect(vm.net.connect).toEqual(expect.any(Function));
   const command = request.operation;
   const install = {
@@ -444,7 +491,7 @@ test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
         child = reason === 'orphan';
       }
       if (program === '/bin/busybox' && child) return { exitCode: 0, stdout: 'console and orphan' };
-      if (program === 'sync' && reason === 'sync') return { exitCode: 1 };
+      if (program === '/bin/sh' && reason === 'sync') return { exitCode: 1 };
       return run(program);
     };
     scope.workspaceStart(request);

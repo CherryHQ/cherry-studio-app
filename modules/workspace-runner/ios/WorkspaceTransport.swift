@@ -50,11 +50,10 @@ private final class WorkspaceSocket {
   func receive() -> Data? {
     lock.lock()
     defer { lock.unlock() }
-    if let data = input {
-      input = nil
-      return data
-    }
-    if eof { return nil }
+    // Re-arm while returning this chunk, without waiting for another guest poll.
+    let available = input
+    input = nil
+    if eof { return available }
     if !reading {
       reading = true
       connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, complete, error in
@@ -66,7 +65,7 @@ private final class WorkspaceSocket {
         self.lock.unlock()
       }
     }
-    return Data()
+    return available ?? Data()
   }
 
   func send(_ bytes: Data) -> Bool {

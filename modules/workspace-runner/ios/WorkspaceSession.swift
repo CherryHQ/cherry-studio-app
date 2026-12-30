@@ -48,8 +48,7 @@ final class WorkspaceSession {
     info["verifiesImages"] = true
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
-    let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
-    info["fingerprint"] = version + "/" + ProcessInfo.processInfo.operatingSystemVersionString
+    info["fingerprint"] = ProcessInfo.processInfo.operatingSystemVersionString
     return info
   }
 

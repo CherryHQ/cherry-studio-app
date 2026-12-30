@@ -7,6 +7,7 @@ import {
 } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/hash';
 import { regionalOrder, type NetworkRegion } from '@/backend/services/region';
+import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -60,6 +61,8 @@ export function createRuntimeDownloads({ directory, bundle, getRegion }: Runtime
   if (!root.startsWith('file:///')) throw new FileDownloadError('invalid-request');
   const bundled = new Set(bundle.digests);
   const active = new Map<string, Transfer>();
+  // Limit native transfers across overlapping installs, after coalescing identical objects.
+  const slots = createConcurrencySlots(3);
   let disposed = false;
 
   function checkActive(signal: AbortSignal) {
@@ -159,9 +162,10 @@ export function createRuntimeDownloads({ directory, bundle, getRegion }: Runtime
     if (!job) {
       const controller = new AbortController();
       const observers = new Set<Observer>();
-      const promise = transfer(pin, controller.signal, observers).finally(() => {
-        active.delete(key);
-      });
+      const promise = slots
+        .acquire(controller.signal)
+        .then((release) => transfer(pin, controller.signal, observers).finally(release))
+        .finally(() => active.delete(key));
       job = { controller, observers, promise, bytes: pin.bytes };
       active.set(key, job);
     }
