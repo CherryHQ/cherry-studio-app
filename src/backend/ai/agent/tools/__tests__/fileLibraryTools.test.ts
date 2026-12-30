@@ -10,6 +10,7 @@ import {
   createReadFileContentReader,
   createReadFileTool,
   READ_FILE_MAX_CACHED_BYTES,
+  READ_FILE_MAX_SOURCE_BYTES,
 } from '../file/read';
 import { WorkspaceFileAccess } from '../workspaceFileAccess';
 
@@ -355,7 +356,71 @@ test('searches explicit unclassified text once per matching line and rejects a b
   expect((await execute(search, { ...input, query: 'b\na' })).value).toMatchObject({ matches: [] });
   source.revision = 2;
   files.readAsBytes.mockResolvedValueOnce(Uint8Array.from([...body, 0xff]));
-  expect((await execute(search, input)).value).toMatchObject({ skipped: 1, matches: [] });
+  expect((await execute(search, input)).value).toMatchObject({
+    skipped: 1,
+    matches: [],
+    skippedFiles: [{ fileEntryId: FILE_ID, reason: 'invalid-utf8' }],
+  });
+});
+
+function searchExplicitFiles(files: ManagedFileResolver) {
+  const access = {
+    folderId: null,
+    resolveRead: async ({ file_entry_id }: { file_entry_id: FileEntryId }) => file_entry_id,
+  } as unknown as WorkspaceFileAccess;
+  return createSearchFileContentTool(access, files, createReadFileContentReader(files));
+}
+
+test('distinguishes oversized explicit files from files searched with no matches', async () => {
+  const { files, source } = setup();
+  Object.assign(source, {
+    name: 'large.log',
+    mediaType: 'text/plain',
+    size: READ_FILE_MAX_SOURCE_BYTES + 1,
+  });
+  const small = { ...source, fileEntryId: OTHER_ID, name: 'small.log', size: 2 };
+  files.resolveAvailable.mockResolvedValue(
+    new Map([
+      [FILE_ID, source],
+      [OTHER_ID, small],
+    ]),
+  );
+  files.readAsBytes.mockResolvedValue(new TextEncoder().encode('OK'));
+  const search = searchExplicitFiles(files);
+  const result = await execute(search, { file_entry_ids: [FILE_ID, OTHER_ID], query: 'ERROR' });
+  expect(result.value).toMatchObject({
+    matches: [],
+    skipped: 1,
+    truncated: false,
+    skippedFiles: [{ fileEntryId: FILE_ID, reason: 'file-bytes' }],
+  });
+  expect(files.readAsBytes).toHaveBeenCalledTimes(1);
+});
+
+test('prioritizes matches over skipped file details in either file order', async () => {
+  const { files, source } = setup();
+  const body = new TextEncoder().encode(('OK' + 'x'.repeat(700) + '\n').repeat(40));
+  Object.assign(source, { name: 'notes.txt', mediaType: 'text/plain', size: body.length });
+  files.readAsBytes.mockResolvedValue(body);
+  const search = searchExplicitFiles(files);
+  // The skip details alone exceed the result budget.
+  const missing = Array.from(
+    { length: 600 },
+    (_, i) => `00000000-0000-7000-8000-${String(i + 2).padStart(12, '0')}`,
+  );
+  for (const ids of [
+    [...missing, FILE_ID],
+    [FILE_ID, ...missing],
+  ]) {
+    const { value } = await execute(search, { file_entry_ids: ids, query: 'OK' });
+    expect(value).toMatchObject({
+      skipped: missing.length,
+      truncated: false,
+      skippedFiles: expect.arrayContaining([{ fileEntryId: OTHER_ID, reason: 'unavailable' }]),
+    });
+    expect(value).toHaveProperty('matches.length', 40);
+    expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThan(50 * 1024);
+  }
 });
 
 test('keeps empty context lines, excludes the trailing newline and refreshes search on revision changes', async () => {
@@ -425,6 +490,7 @@ test('searches paged workspace descendants by relative prefix, skipping binaries
     createReadFileContentReader(files),
   );
   const output = await execute(search, { query: 'a.b', path: 'docs', max_matches: 200 });
+  expect(output.value).not.toHaveProperty('skippedFiles');
   expect(output.value).toMatchObject({
     status: 'ok',
     skipped: 1,

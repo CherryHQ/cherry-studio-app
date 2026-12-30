@@ -16,6 +16,8 @@ export type RankingBarChartItem = {
 
 export type RankingBarChartProps = {
   items: readonly RankingBarChartItem[];
+  /** A shared origin lets gains and losses extend in opposite directions. */
+  signed?: boolean;
   accessibilityLabel: string;
   formatValue?: (value: number | null) => string;
   emptyLabel?: string;
@@ -24,9 +26,10 @@ export type RankingBarChartProps = {
 
 const defaultFormat = (value: number | null) => (value === null ? '—' : String(value));
 
-/** Pure-display horizontal ranking bars scaled to the largest positive comparable value. */
+/** Read-only rankings with an optional shared zero for gains and losses. */
 export function RankingBarChart({
   items,
+  signed = false,
   accessibilityLabel,
   formatValue = defaultFormat,
   emptyLabel,
@@ -41,6 +44,17 @@ export function RankingBarChart({
       item.value !== null && Number.isFinite(item.value) && item.value > max ? item.value : max,
     0,
   );
+  const negativeSpan = signed
+    ? items.reduce(
+        (max, { value }) =>
+          value !== null && Number.isFinite(value) ? Math.max(max, -value) : max,
+        0,
+      )
+    : 0;
+  // Normalize before adding the two ends so large finite values cannot overflow.
+  const scale = Math.max(maxPositive, negativeSpan) || 1;
+  const span = maxPositive / scale + negativeSpan / scale || 1;
+  const origin = (negativeSpan / scale / span) * 100;
 
   const spoken = [
     accessibilityLabel,
@@ -52,9 +66,9 @@ export function RankingBarChart({
       <ContentStack gap="compact">
         {items.map((item, index) => {
           const value = item.value;
-          const widthPercent =
-            value !== null && Number.isFinite(value) && value > 0 && maxPositive > 0
-              ? Math.min(100, (value / maxPositive) * 100)
+          const extent =
+            value !== null && Number.isFinite(value) && (signed || value > 0)
+              ? (value / scale / span) * 100
               : 0;
           const colorIndex = item.colorKey
             ? stableTokenAt(item.colorKey, index, CHART_BG_CLASSES.length)
@@ -71,10 +85,19 @@ export function RankingBarChart({
                 </Typography.Compact>
               </Inline>
               <View className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                {widthPercent > 0 ? (
+                {extent !== 0 ? (
                   <View
-                    className={`h-full rounded-full ${barClass}`}
-                    style={{ width: `${widthPercent}%` }}
+                    className={`absolute h-full rounded-full ${barClass}`}
+                    style={{
+                      left: `${Math.max(0, origin + Math.min(0, extent))}%`,
+                      width: `${Math.abs(extent)}%`,
+                    }}
+                  />
+                ) : null}
+                {origin > 0 && origin < 100 ? (
+                  <View
+                    className="absolute h-full w-px bg-foreground"
+                    style={{ left: `${origin}%` }}
                   />
                 ) : null}
               </View>

@@ -40,6 +40,7 @@ import type {
   RuntimeInputPart,
   RuntimeModelPreflight,
   RuntimeModel,
+  RuntimeTool,
 } from '../runtime';
 import type { createReadFileContentReader } from '../tools/file/read';
 import { collectNestedToolParents, type RuntimeAttachmentContents } from './turnRuntimeInput';
@@ -273,6 +274,7 @@ export async function resolveRuntimeContentAttachments(
   documentParserMode: DocumentParserMode,
   selectedModel?: RuntimeModel,
   mode: AgentMode = 'standard',
+  tools: readonly RuntimeTool[] = [],
   readContent?: ReturnType<typeof createReadFileContentReader>,
 ): Promise<RuntimeAttachmentContents> {
   if (mode === 'pure') {
@@ -336,6 +338,7 @@ export async function resolveRuntimeContentAttachments(
       documentParserMode,
       allowDeferredDocuments: mode === 'standard',
       inlinePdfIds,
+      tools,
       deferDocument: (file) =>
         inlinePdfIds.has(file.fileEntryId) ||
         (providerDocuments && isDeepseekDocument(file.mediaType)),

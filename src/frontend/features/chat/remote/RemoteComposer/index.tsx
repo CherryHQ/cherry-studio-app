@@ -47,11 +47,13 @@ import {
 import { toAgentInputParts } from '../../components/ChatInput/utils/agentInputParts';
 import { ConversationActionError, conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from '../RemoteComposerMenu';
+import { resolveRemoteModelAvatarProps } from '../remoteModelDisplay';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
 export const RemoteComposer = memo(function RemoteComposer({
   agent,
+  agentAvatarUri,
   selectedModel,
   setModel,
   hasSession,
@@ -74,6 +76,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   onSessionCreated,
 }: {
   agent?: AgentSummary;
+  agentAvatarUri?: string;
   selectedModel: ReturnType<typeof useRemoteDraftModel>['model'];
   setModel: ReturnType<typeof useRemoteDraftModel>['setModel'];
   hasSession: boolean;
@@ -232,6 +235,7 @@ export const RemoteComposer = memo(function RemoteComposer({
     <>
       <Composer.ExpansionMeasure>
         <UndeliveredMessageRow
+          agentAvatarUri={agentAvatarUri}
           message={undelivered}
           onEdit={async (input) => {
             const restored = await restoreRemoteInput(input, (id) => files.getUri(id));
@@ -360,8 +364,10 @@ export const RemoteComposer = memo(function RemoteComposer({
                     icon={
                       modelIdentity && modelName ? (
                         <ModelPickerIcon
-                          builtinOnly
-                          model={{ ...modelIdentity, name: modelName }}
+                          {...resolveRemoteModelAvatarProps(
+                            { ...modelIdentity, name: modelName },
+                            agentAvatarUri,
+                          )}
                           size={avatarMetrics.control}
                         />
                       ) : undefined
@@ -404,9 +410,9 @@ export const RemoteComposer = memo(function RemoteComposer({
       {!existing && agent ? (
         <RemoteModelPicker
           agent={agent.ref}
+          agentAvatarUri={agentAvatarUri}
           open={choosingModel && canSelectModel && !modelLocked}
           defaultModelIdentity={agent.modelIdentity}
-          defaultModelName={agent.modelName}
           selected={boundTarget ? stagedModel : selectedModel}
           onClose={() => setChoosingModel(false)}
           onSelect={selectModel}

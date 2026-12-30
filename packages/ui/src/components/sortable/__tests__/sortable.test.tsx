@@ -412,6 +412,31 @@ describe('Sortable', () => {
     expect(renderer!.root.findAllByProps({ testID: 'menu-content' })).toHaveLength(0);
   });
 
+  it('allows the first long press after a cancelled drag even when onTouchesDown precedes onTouchStart', async () => {
+    renderList({});
+
+    const firstGesture = panGesturesByOrder[0];
+    const scrollSurface = renderer!.root.findByProps({ testID: 'scroll-surface' });
+
+    act(() => {
+      scrollSurface.props.onTouchStart({ nativeEvent: { touches: [{}] } });
+      scrollSurface.props.onTouchCancel({ nativeEvent: { touches: [] } });
+      scrollSurface.props.onScrollBeginDrag({});
+    });
+
+    // Native ACTION_CANCEL drops onScrollEndDrag; on the next single-pointer gesture,
+    // RNGH onTouchesDown may arrive before RN onTouchStart and must not fail the gesture.
+    act(() => {
+      firstGesture.onTouchesDown?.({ numberOfTouches: 1 }, { fail: mockFail });
+      scrollSurface.props.onTouchStart({ nativeEvent: { touches: [{}] } });
+      firstGesture.onStart?.();
+    });
+    await flushMicrotasks();
+
+    expect(mockFail).not.toHaveBeenCalled();
+    expect(renderer!.root.findByProps({ testID: 'sortable-root-overlay' })).toBeDefined();
+  });
+
   it('exposes accessibility reorder and menu actions without requiring long press', () => {
     const onReorder = jest.fn();
     const onDelete = jest.fn();

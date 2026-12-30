@@ -1,5 +1,5 @@
-import { isLiquidGlassAvailable, supportsLiquidGlass } from '@cherrystudio/ui/materials';
-import { isGlassEffectAPIAvailable } from 'expo-glass-effect';
+import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
+import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 
 jest.mock('expo-glass-effect', () => ({
   isGlassEffectAPIAvailable: jest.fn(),

@@ -17,7 +17,10 @@ export type BadgeProps = {
   label: string;
   testID?: string;
   truncate?: boolean;
-} & ({ tone?: 'neutral' | 'positive'; icon?: never } | { tone: 'warning'; icon?: BadgeIcon });
+} & (
+  | { tone?: 'neutral' | 'positive' | 'success' | 'info' | 'error'; icon?: never }
+  | { tone: 'warning'; icon?: BadgeIcon }
+);
 
 export type BadgeIconProps = {
   icon: BadgeIcon;
@@ -31,16 +34,23 @@ export type BadgeStatusProps = {
   testID?: string;
 };
 
+const statusStyles = {
+  positive: { background: 'bg-tag-green', text: 'text-tag-green-foreground' },
+  info: { background: 'bg-tag-blue', text: 'text-tag-blue-foreground' },
+  error: { background: 'bg-tag-red', text: 'text-tag-red-foreground' },
+} as const;
+
 /** Read-only metadata badge; inline annotations share one continuous rounded-md geometry. */
 function BadgeRoot({
   accessible = false,
   icon: Icon,
   label,
   testID,
-  tone = 'neutral',
+  tone: status = 'neutral',
   truncate = false,
 }: BadgeProps) {
   const a11yProps = accessible ? undefined : silent;
+  const tone = status === 'success' ? 'positive' : status;
   const shrinkClassName = truncate ? 'shrink' : 'shrink-0';
 
   switch (tone) {
@@ -63,17 +73,24 @@ function BadgeRoot({
           </Text>
         </View>
       );
+    case 'info':
+    case 'error':
     case 'positive':
       return (
         <View
           {...a11yProps}
           className={cn(
-            'self-center justify-center rounded-md border-continuous bg-tag-green px-2 py-0.5',
+            'max-w-full self-center justify-center rounded-md border-continuous',
+            statusStyles[tone].background,
+            'px-2 py-0.5',
             shrinkClassName,
           )}
           testID={testID}
         >
-          <Text className="font-medium text-xs text-tag-green-foreground" numberOfLines={1}>
+          <Text
+            className={cn('font-medium text-xs', statusStyles[tone].text)}
+            numberOfLines={truncate || tone === 'positive' ? 1 : undefined}
+          >
             {label}
           </Text>
         </View>
@@ -83,7 +100,7 @@ function BadgeRoot({
         <View
           {...a11yProps}
           className={cn(
-            'self-center rounded-md border-continuous bg-secondary px-2 py-0.5',
+            'max-w-full self-center rounded-md border-continuous bg-secondary px-2 py-0.5',
             shrinkClassName,
           )}
           testID={testID}
@@ -131,6 +148,24 @@ function Status({ accessible = true, label, testID }: BadgeStatusProps) {
   );
 }
 
+const inlineTones = {
+  neutral: 'muted',
+  info: 'tagBlue',
+  positive: 'success',
+  success: 'success',
+  warning: 'warning',
+  error: 'error',
+} as const;
+
+/** Unboxed status text for dense rows and values with their own hierarchy. */
+function Inline({ label, tone = 'neutral' }: Pick<BadgeProps, 'label' | 'tone'>) {
+  return (
+    <Typography.Caption emphasis="medium" fit="compress" tone={inlineTones[tone]}>
+      {label}
+    </Typography.Caption>
+  );
+}
+
 function Action({ children }: { children: string }) {
   return (
     <View className="rounded-full bg-foreground px-2.5 py-0.5">
@@ -149,4 +184,4 @@ function Slot({ children }: { children?: ReactNode }) {
   );
 }
 
-export const Badge = Object.assign(BadgeRoot, { Slot, Icon: IconBadge, Status, Action });
+export const Badge = Object.assign(BadgeRoot, { Slot, Icon: IconBadge, Status, Action, Inline });

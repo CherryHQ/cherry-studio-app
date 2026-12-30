@@ -4,6 +4,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
+import { ProgressiveBlur } from '../../progressive-blur';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import { ComposerEditor } from '../components/composer-editor';
 import { ComposerExpansion, useComposerExpansion } from '../components/composer-expansion';
@@ -300,6 +301,46 @@ describe('Composer.Dock', () => {
     mockNativeEdge = undefined;
     act(() => renderer!.update(conversationDock('default', false, 'conversation')));
     expect(floors()).toHaveLength(1);
+  });
+
+  it('omits the page floor inside a ProgressiveBlur.Scope when Android GPU glass is available', () => {
+    mockExpansion = compactExpansion();
+    mockNativeEdge = 'glass';
+    const pageDock = () => (
+      <ProgressiveBlur.Scope>
+        <ComposerDock layoutMode="expandable-overlay" surface="page">
+          <View />
+        </ComposerDock>
+      </ProgressiveBlur.Scope>
+    );
+    act(() => {
+      renderer = create(pageDock());
+    });
+    const floors = () =>
+      renderer!.root.findAllByProps({ testID: 'composer-dock-floor' }, { deep: false });
+    expect(floors()).toHaveLength(0);
+    mockNativeEdge = undefined;
+    act(() => renderer!.update(pageDock()));
+    expect(floors()).toHaveLength(1);
+    expect(floors()[0]!.props.className).toBe('bg-background');
+  });
+
+  it('keeps the page floor outside a ProgressiveBlur.Scope even when Android GPU glass is supported', () => {
+    mockExpansion = compactExpansion();
+    mockNativeEdge = 'glass';
+    act(() => {
+      renderer = create(
+        <ComposerDock layoutMode="expandable-overlay" surface="page">
+          <View />
+        </ComposerDock>,
+      );
+    });
+    const floors = renderer!.root.findAllByProps(
+      { testID: 'composer-dock-floor' },
+      { deep: false },
+    );
+    expect(floors).toHaveLength(1);
+    expect(floors[0]!.props.className).toBe('bg-background');
   });
 
   it('applies safe-area geometry, keyboard offset, and measured height', () => {

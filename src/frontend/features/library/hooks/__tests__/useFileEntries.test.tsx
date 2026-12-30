@@ -639,7 +639,7 @@ describe('useFileEntries', () => {
     expect(latestResult?.entries.map((item) => item.entry.id)).toEqual([documentEntry.id]);
   });
 
-  test('keeps previous entries visible while switching from Recents to an uncached Folders root', async () => {
+  test('keeps previous entries visible while switching from a cross-library scope to an uncached root directory', async () => {
     let resolveFoldersPage: ((value: unknown) => void) | undefined;
     dataApi.get.mockResolvedValueOnce({ items: [entry].map(libraryFile) }).mockImplementationOnce(
       () =>

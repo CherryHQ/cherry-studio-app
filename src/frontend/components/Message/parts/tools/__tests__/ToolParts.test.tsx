@@ -302,6 +302,57 @@ describe('tool message detail sheets', () => {
     expect(findByTestID('tool-part-trigger').props.title).toBe('calculator');
   });
 
+  it.each([
+    ['query_data', 'Duplicate header.'],
+    ['library_authorize_file', 'File version is stale.'],
+    ['create_workspace_folder', 'A new folder name is required.'],
+  ])(
+    'flags a rejected %s call and keeps the error in its detail sheet',
+    async (toolName, message) => {
+      const part = makeToolPart({
+        toolName,
+        toolRef: { source: 'builtin', capabilityId: toolName },
+        output: { status: 'error', message },
+      });
+      await render(<GenericToolPart part={part} />);
+      const trigger = findByTestID('tool-part-trigger');
+      expect(trigger.props).toMatchObject({
+        statusText: 'chat.tool.callError',
+        statusTone: 'danger',
+      });
+      await act(async () => trigger.props.onPress());
+      expect(findByTestID('mock-code-block').props.code).toContain(message);
+    },
+  );
+
+  it('leaves an unrelated tool with a matching name and payload alone', async () => {
+    const part = makeToolPart({
+      toolName: 'query_data',
+      output: { status: 'error', message: 'External data' },
+    });
+    await render(<GenericToolPart part={part} />);
+    expect(findByTestID('tool-part-trigger').props.statusText).toBeUndefined();
+  });
+
+  it('shows a saved file error from the summary without loading the full result', async () => {
+    const part = makeToolPart({
+      toolName: 'read_archive',
+      toolRef: { source: 'builtin', capabilityId: 'read_archive' },
+      deferredToolResult: {
+        sessionId: 's',
+        messageId: 'm',
+        toolCallId: 'call-1',
+        partId: 'p',
+        byteLength: 40000,
+      },
+      output: { status: 'error' },
+    });
+    mockReadToolOutput.mockClear();
+    await render(<GenericToolPart part={part} />);
+    expect(findByTestID('tool-part-trigger').props.statusText).toBe('chat.tool.callError');
+    expect(mockReadToolOutput).not.toHaveBeenCalled();
+  });
+
   it('renders structured generic output as a highlighted JSON block', async () => {
     await render(
       <GenericToolPart part={makeToolPart({ output: { answer: 42 }, toolName: 'calculator' })} />,

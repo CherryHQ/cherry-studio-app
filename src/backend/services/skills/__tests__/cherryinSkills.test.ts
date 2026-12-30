@@ -84,10 +84,91 @@ it('requires the documented mobile-support classification in catalog responses',
 it('keeps details addressable when upstream no longer marks an installed Skill as mobile-supported', async () => {
   mockRequest.mockResolvedValueOnce({ data: { ...listing, mobileSupport: 'unsupported' } });
   await expect(createCherryinSkillClient().detail(listing.id)).resolves.toMatchObject({
+    domain: 'Other',
+    githubRepoUrl: null,
+    icon: null,
     mobileSupport: 'unsupported',
   });
   expect(mockRequest.mock.calls[0]![0]).toMatchObject({ path: `/api/skills/${listing.id}` });
   expect(mockRequest.mock.calls[0]![0].query).toBeUndefined();
+});
+
+it('preserves domain, githubRepoUrl, and icon metadata and emits progress only after the first page', async () => {
+  const firstItem = {
+    ...listing,
+    id: 'skill-a',
+    domain: 'Design',
+    githubRepoUrl: 'https://github.com/anthropics/skills',
+    icon: 'palette',
+  };
+  const secondItem = {
+    ...listing,
+    id: 'skill-b',
+    domain: 'Documentation',
+    githubRepoUrl: null,
+    icon: null,
+  };
+  const thirdItem = {
+    ...listing,
+    id: 'skill-c',
+    domain: 'Automation',
+    githubRepoUrl: null,
+    icon: 'workflow',
+  };
+  mockRequest.mockResolvedValueOnce({
+    data: { items: [firstItem], pagination: { offset: 0, limit: 100, hasMore: true } },
+  });
+  mockRequest.mockResolvedValueOnce({
+    data: { items: [secondItem], pagination: { offset: 100, limit: 100, hasMore: true } },
+  });
+  mockRequest.mockResolvedValueOnce({
+    data: { items: [thirdItem], pagination: { offset: 200, limit: 100, hasMore: false } },
+  });
+
+  const progress: string[][] = [];
+  const items = await createCherryinSkillClient().listAll({
+    onProgress: (partial) => progress.push(partial.map((item) => item.id)),
+  });
+
+  expect(progress).toEqual([['skill-a']]);
+  expect(items).toMatchObject([
+    {
+      id: 'skill-a',
+      domain: 'Design',
+      githubRepoUrl: 'https://github.com/anthropics/skills',
+      icon: 'palette',
+    },
+    {
+      id: 'skill-b',
+      domain: 'Documentation',
+      githubRepoUrl: null,
+      icon: null,
+    },
+    {
+      id: 'skill-c',
+      domain: 'Automation',
+      githubRepoUrl: null,
+      icon: 'workflow',
+    },
+  ]);
+  expect(mockRequest.mock.calls[0]![0].query).toMatchObject({ offset: 0, limit: 100 });
+  expect(mockRequest.mock.calls[1]![0].query).toMatchObject({ offset: 100, limit: 100 });
+  expect(mockRequest.mock.calls[2]![0].query).toMatchObject({ offset: 200, limit: 100 });
+});
+
+it('caches CherryIN skill details in memory across repeated reads', async () => {
+  const client = createCherryinSkillClient();
+  const marketplace = createSkillMarketplace({} as ReturnType<typeof createGithubSkillSource>, {
+    client,
+    source: createCherryinSkillSource(client),
+  });
+  mockRequest.mockResolvedValueOnce({ data: listing });
+
+  const first = await marketplace.getCherryin(listing.id);
+  const second = await marketplace.getCherryin(listing.id);
+
+  expect(first).toEqual(second);
+  expect(mockRequest).toHaveBeenCalledTimes(1);
 });
 
 it('prefers CherryIN for Agent discovery and only falls back when the catalog has no match', async () => {

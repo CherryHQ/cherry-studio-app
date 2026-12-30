@@ -211,4 +211,51 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     );
     expect(onConsumerCountChanged).toContain('contentNode?.discardDisplayList()');
   });
+
+  test('LiquidBackdropHostView preserves scaled visible bounds and LiquidGlassSurfaceView tracks ancestor translation with zero-allocation throttling', () => {
+    const hostSource = readKotlin('LiquidBackdropHostView.kt');
+    const targetRect = sliceBetween(
+      hostSource,
+      'private fun computeTargetScreenRect(target: View, out: Rect): Boolean {',
+      'private fun recordPendingSettleRect(rect: Rect)',
+    );
+    expect(targetRect).toContain('target.getGlobalVisibleRect(out)');
+    expect(targetRect).toContain('target.rootView');
+    expect(targetRect).toContain('out.offset(targetLoc[0], targetLoc[1])');
+    expect(targetRect).not.toContain('target.width');
+    expect(targetRect).not.toContain('target.height');
+
+    const computeOffset = sliceBetween(
+      hostSource,
+      'fun computeRelativeOffset(',
+      'private inline fun forEachConsumer(',
+    );
+    expect(computeOffset).toContain('hostAncestors: ArrayList<View>');
+    expect(computeOffset).toContain('finally {\n      hostAncestors.clear()\n    }');
+
+    const glassSource = readKotlin('LiquidGlassSurfaceView.kt');
+    expect(glassSource).toContain('private val hostAncestorsScratch = ArrayList<View>(16)');
+    expect(glassSource).toContain(
+      'private val preDrawListener = ViewTreeObserver.OnPreDrawListener',
+    );
+    expect(glassSource).toContain('movedSinceObserved');
+    expect(glassSource).toContain('detachPreDrawObserver()');
+
+    const effectSetter = sliceBetween(glassSource, 'var effectEnabled: Boolean = true', 'init {');
+    expect(effectSetter).toContain('updatePreDrawObserver()');
+
+    const onDetached = sliceBetween(
+      glassSource,
+      'override fun onDetachedFromWindow()',
+      'super.onDetachedFromWindow()',
+    );
+    expect(onDetached).toContain('detachPreDrawObserver()');
+
+    const onHostChanged = sliceBetween(
+      glassSource,
+      'override fun onBackdropHostChanged(host: LiquidBackdropHostView?)',
+      'override fun onBackdropContentDirty()',
+    );
+    expect(onHostChanged).toContain('updatePreDrawObserver()');
+  });
 });

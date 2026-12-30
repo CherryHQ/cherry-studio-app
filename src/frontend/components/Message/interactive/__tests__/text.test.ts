@@ -1,4 +1,5 @@
 import { formatForLocale } from '@/frontend/i18n/format';
+import { cardExamples } from '@/shared/data/types/generativeUI';
 
 import { inputState } from '../inputState';
 import { formatMeasurement } from '../measurement';
@@ -63,15 +64,83 @@ test('copy, quotation and export read the same scoped values across two inline r
   expect(projectAnswer(parts, 'answer', context, 'plain').quote).toContain('$450');
 });
 
+test('a table exports the original rows with localized amounts and status text but no actions', () => {
+  expect(summarizeCard({ scope: 'stock', source: cardExamples.inventory }, labels)).toBe(
+    [
+      'Sample inventory',
+      'Item Mini · Price $9.00 · Stock Available',
+      'Item Pro · Price $19.00 · Stock Sold out',
+    ].join('\n'),
+  );
+});
+
+test('export pairs named observations by category and keeps signed rankings in display order', () => {
+  expect(summarizeCard({ scope: 'sales', source: cardExamples.sales }, labels)).toBe(
+    [
+      'Sample sales',
+      'Orders',
+      'Apr · Store 10 · Online 8',
+      'May · Store 16 · Online 11',
+      'Jun · Store 12 · Online 15',
+    ].join('\n'),
+  );
+  const source =
+    'root = Card("",[BarChart("Net",["A","B","C","D"],[-2,null,4,0],{mode:"ranking",unit:"kg"})])';
+  expect(summarizeCard({ scope: 'rank', source }, labels)).toBe(
+    'Net\nC · 4\u00a0kg\nD · 0\u00a0kg\nA · -2\u00a0kg\nB · Missing',
+  );
+});
+
+test('table badges and series cannot publish local state or usage data', () => {
+  const source = `root = Card("Private",[draft,items,plot])
+$draft = "Do not share"
+draft = TextField("Note",$draft)
+items = Table(["Plan","Notes"],[["Basic",{badge:$draft}]])
+data = Query("usage",{limit:2},{totals:[901,902]})
+plot = BarChart("Activity",["A","B"],[[1,2],data.totals],{mode:"grouped",names:["Plan","Tokens"]})`;
+  expect(summarizeCard({ scope: 'private-data', source }, labels)).toBe('Private');
+});
+
+test('a preview exports the full ordered shortlist with status text and no decoration', () => {
+  expect(summarizeCard({ scope: 'shortlist', source: cardExamples.shortlist }, labels)).toBe(
+    [
+      'Sample commute',
+      '1. Train · 18 min · $4 · Fastest',
+      '2. Bus · 32 min · $2',
+      '3. Walk · 55 min · Free',
+      'Peak hours · Allow extra time for transfers.',
+    ].join('\n'),
+  );
+});
+
+test('a list shares measured zeroes, flat changes and text independently of icons and actions', () => {
+  const source = `root = Card("",[Icon("clock"),items,amount])
+items = List([ListItem("Walk",{value:{amount:0,unit:"min"}},[Button("Select")]),ListItem("Wait")],"bullet")
+amount = Metric("Delay",0,{delta:0,trend:"flat"})`;
+  expect(summarizeCard({ scope: 'zeroes', source }, labels)).toBe(
+    '• Walk · 0\u00a0min\n• Wait\nDelay · 0 · → 0',
+  );
+});
+
+test('a mixed list counts repeated entries and skips empty branches before numbering', () => {
+  const source = `root = Card("",[items])
+names = ["Bus","Bike"]
+items = List([ListItem("Walk"),null,@Each(names,"name",ListItem(name))],"number",2)`;
+  expect(summarizeCard({ scope: 'mixed-items', source }, labels)).toBe('1. Walk\n2. Bus\n3. Bike');
+});
+
 test('a text draft and local query results do not escape through derived result text', () => {
-  const source = `root = Card("Notes",[draft, shown, derived, amount])
+  const source = `root = Card("Notes",[draft, shown, derived, amount, items, note, change])
 $draft = ""
 draft = TextField("Private",$draft)
 shown = Text($draft)
 privateValue = $draft + "!"
 derived = Metric("Derived", privateValue)
 data = Query("usage",{limit:1},{totals:[999]})
-amount = Metric("Local history",@Sum(data.totals))`;
+amount = Metric("Local history",@Sum(data.totals))
+items = List([ListItem("Private",{description:privateValue}),ListItem("Usage",{value:@Sum(data.totals)})])
+note = Alert("Reminder","info",privateValue)
+change = Metric("Change",0,{delta:privateValue})`;
   const scope = 'local-note';
   inputState(scope, source, readProgram(source)!.fields).save({ $draft: 'personal draft' });
   expect(summarizeCard({ scope, source }, labels)).toBe('Notes');

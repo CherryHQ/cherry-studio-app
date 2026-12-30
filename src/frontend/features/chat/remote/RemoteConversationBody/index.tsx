@@ -492,6 +492,7 @@ export function RemoteConversationBody({
                   draftId={activeDraftId}
                   draftKey={draftKey}
                   agent={agent}
+                  agentAvatarUri={assistantAvatarUri}
                   selectedModel={modelSelection.model}
                   setModel={modelSelection.setModel}
                   draftState={draft.state}

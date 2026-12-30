@@ -1,4 +1,4 @@
-import { Typography, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
+import { CardContent, type MarkdownBlockRenderer } from '@cherrystudio/ui/components';
 import {
   createContext,
   lazy,
@@ -88,9 +88,9 @@ export function previousCard(
 function IncompleteAnswer({ source }: { source: string }) {
   const { t } = useI18n();
   return (
-    <Typography.Description>
+    <CardContent.Description>
       {interruptedSummary(source, t('chat.interactive.incomplete'))}
-    </Typography.Description>
+    </CardContent.Description>
   );
 }
 
@@ -158,7 +158,8 @@ function NativeCard({
   );
   return (
     <Card
-      {...block}
+      source={block.source}
+      isStreaming={block.isStreaming}
       fallback={<IncompleteAnswer source={block.source} />}
       host={host}
       scope={cardScope(sessionId, messageId, partKey, block.blockKey)}

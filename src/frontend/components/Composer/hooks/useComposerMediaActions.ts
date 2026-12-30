@@ -1,11 +1,8 @@
-// Named imports stay lazy, so the picker's native module resolves on first use, not with the composer.
-import {
-  launchCameraAsync,
-  launchImageLibraryAsync,
-  UIImagePickerPreferredAssetRepresentationMode,
-} from 'expo-image-picker';
+// Named import stays lazy, so the picker's native module resolves on first use, not with the composer.
+import { launchCameraAsync } from 'expo-image-picker';
 import { useCallback } from 'react';
 
+import { usePhotoUploadPicker } from '@/frontend/hooks/file';
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 
 import { useComposerActions, useComposerPresentationActions } from '../context/ComposerProvider';
@@ -19,6 +16,7 @@ import {
 export function useComposerMediaActions() {
   const { addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
+  const pickPhotos = usePhotoUploadPicker();
   const requestCameraAccess = useCameraAccess();
 
   const captureCameraPhoto = useCallback(
@@ -37,34 +35,25 @@ export function useComposerMediaActions() {
   }, [addAttachments, captureCameraPhoto]);
   const openPhotoLibrary = useCallback(async () => {
     await runInputReplacement(async () => {
-      const result = await launchImageLibraryAsync({
-        allowsMultipleSelection: true,
-        mediaTypes: ['images'],
-        orderedSelection: true,
-        preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
-        quality: 1,
-      });
-
-      if (result.canceled) {
-        return;
-      }
+      const photos = await pickPhotos();
+      if (photos.length === 0) return;
 
       addAttachments(
-        result.assets.map((asset) => {
+        photos.map((photo) => {
           const attachment = createPhotoAttachmentDraft({
-            fileName: asset.fileName ?? undefined,
-            id: asset.assetId ?? asset.uri,
-            uri: asset.uri,
+            fileName: photo.name,
+            id: photo.id,
+            uri: photo.uri,
           });
 
           return {
             ...attachment,
-            mediaType: asset.mimeType ?? attachment.mediaType,
-            size: asset.fileSize ?? attachment.size,
+            mediaType: photo.mediaType ?? attachment.mediaType,
+            size: photo.size ?? attachment.size,
           };
         }),
       );
     });
-  }, [addAttachments, runInputReplacement]);
+  }, [addAttachments, pickPhotos, runInputReplacement]);
   return { captureCameraPhoto, openCamera, openPhotoLibrary };
 }

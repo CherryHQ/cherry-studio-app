@@ -1,6 +1,4 @@
-import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
-import { AttachmentImage, Glyph, TactilePressable, Typography } from '@cherrystudio/ui/components';
-import { ContentStack, Inline } from '@cherrystudio/ui/layout';
+import { CardContent } from '@cherrystudio/ui/components';
 import { useSyncExternalStore } from 'react';
 
 import {
@@ -53,28 +51,17 @@ function CardPhoto({
   const { data } = useResolvedFile(id);
   const { openFileEntry } = useOpenFileEntry();
   if (!data || fileEntryPreviewKind(data.entry) !== 'image') {
-    return <Typography.Description>{caption}</Typography.Description>;
+    return <CardContent.Description>{caption}</CardContent.Description>;
   }
   const annotations = marks.map(([x, y, text], i) => ({ id: i + 1, x, y, text }));
   return (
-    <ContentStack gap="compact">
-      <AttachmentImage
-        key={data.uri}
-        label={caption}
-        failureLabel={t('documentExport.content.imageUnavailable')}
-        uri={data.uri}
-        inspection={{
-          annotations,
-          onOpen: () => openFileEntry(data),
-        }}
-      />
-      <Typography.Description>{caption}</Typography.Description>
-      {annotations.map(({ id, text }) => (
-        <Typography.Caption key={id}>
-          {id}. {text}
-        </Typography.Caption>
-      ))}
-    </ContentStack>
+    <CardContent.Photo
+      caption={caption}
+      failureLabel={t('documentExport.content.imageUnavailable')}
+      uri={data.uri}
+      annotations={annotations}
+      onOpen={() => openFileEntry(data)}
+    />
   );
 }
 
@@ -86,26 +73,13 @@ function CardSource({ history, messageId, id, note }: Reference & { id: string; 
     message &&
     collectCitationSources(message.data.parts ?? [], message.data.citationSources).get(id);
   const url = source?.url;
+  const canOpen = url && /^https:\/\//i.test(url);
   return (
-    <ContentStack gap="tight">
-      <Typography.Description>{note}</Typography.Description>
-      {url && /^https:\/\//i.test(url) ? (
-        <TactilePressable
-          accessibilityRole="link"
-          accessibilityLabel={source?.title || url}
-          onPress={() => void openExternalUrl(url)}
-        >
-          <Inline gap="snug">
-            <Typography.Body emphasis="medium" fit="compress">
-              {source?.title || url}
-            </Typography.Body>
-            <Glyph icon={ExternalLinkIcon} size="message" tone="muted" />
-          </Inline>
-        </TactilePressable>
-      ) : source?.title ? (
-        <Typography.Caption>{source.title}</Typography.Caption>
-      ) : null}
-    </ContentStack>
+    <CardContent.Source
+      note={note}
+      title={source?.title || (canOpen ? url : undefined)}
+      onOpen={canOpen ? () => void openExternalUrl(url) : undefined}
+    />
   );
 }
 

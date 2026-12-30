@@ -198,6 +198,7 @@ beforeEach(() => {
   mockUpdate.getDownload.mockReturnValue({ status: 'idle' });
   mockUpdate.install.mockResolvedValue('opened');
   cacheService.deletePersist('app_update.last_reminder');
+  cacheService.deletePersist('app_update.notifications');
   queryClient = new QueryClient();
 });
 async function launch() {
@@ -482,6 +483,14 @@ test('a supported launch defers the optional channel check until startup idle, o
   expect(cacheService.getPersist('app_update.last_reminder')).toMatchObject({
     releaseId: latestRelease.id,
   });
+  expect(cacheService.getPersist('app_update.notifications')).toEqual([
+    expect.objectContaining({
+      id: latestRelease.id,
+      version: latestRelease.latestVersion,
+      read: false,
+      active: true,
+    }),
+  ]);
 
   act(() => mockDialog.actions.close());
   expect(mockDialog.release).toBeNull();

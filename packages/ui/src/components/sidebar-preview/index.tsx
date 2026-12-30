@@ -135,7 +135,7 @@ function SidebarSample({
         >
           {compact ? (
             <View className="flex-1 items-start">
-              <AvatarTrigger.Capsule overPhoto={Boolean(photo)}>
+              <AvatarTrigger.Capsule>
                 <View className="size-11 android:size-12 items-center justify-center">
                   <DrawerGlyph icon={CircleUserRoundIcon} />
                 </View>

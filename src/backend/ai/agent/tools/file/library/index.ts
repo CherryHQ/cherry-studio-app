@@ -1,6 +1,6 @@
 import * as z from 'zod';
 
-import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+import { FileAttachmentError, type DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import { FileEntryIdSchema, type FileEntryId, SafeNameSchema } from '@/shared/data/types/file';
 import {
@@ -476,7 +476,7 @@ export function createSearchFileContentTool(
       (access.folderId
         ? 'Search UTF-8 lines in the workspace by default, or just the supplied file_entry_ids. Supply path as well to search both.'
         : 'Search UTF-8 lines in authorized file_entry_ids.') +
-      ' Case-insensitive substring or line regex. Default 50 matching lines with optional context. Read the relevant window with read_file.',
+      ` Case-insensitive substring or line regex. Default 50 matching lines with optional context. Read the relevant window with read_file. Files over ${READ_FILE_MAX_SOURCE_BYTES / 1024 / 1024} MiB are skipped (file-bytes). For large UTF-8 files use scan_text if available (case-sensitive literals only). Report skips.`,
     inputSchema: toRuntimeInputSchema(
       access.folderId ? contentSearchSchema : contentSearchByIdSchema,
     ),
@@ -514,15 +514,24 @@ export function createSearchFileContentTool(
         return invalid('Invalid regular expression.');
       }
       const matches: RuntimeJsonValue[] = [];
+      const skippedFiles: RuntimeJsonValue[] = [];
       const seen = new Set<string>();
       const encoder = new TextEncoder();
+      const itemBytes = (item: RuntimeJsonValue) => encoder.encode(JSON.stringify(item)).length + 1;
+      let remainingBytes = READ_FILE_MAX_TEXT_BYTES;
+      let skippedBytes = 0;
+      let skipped = 0;
       // A timer can cost an entire display frame. Check elapsed work across files
       // so short scans can finish while long ones still yield to input and cancellation.
       let sliceStart = performance.now();
-      let bytes = 0;
-      let skipped = 0;
       const result = (truncated: boolean) => ({
-        value: { status: 'ok', matches, truncated, skipped },
+        value: {
+          status: 'ok',
+          matches,
+          truncated,
+          skipped,
+          ...(skippedFiles.length ? { skippedFiles } : {}),
+        },
         artifacts: [],
       });
       const scan = async (entries: ReadonlyMap<FileEntryId, string | undefined>) => {
@@ -533,26 +542,35 @@ export function createSearchFileContentTool(
           if (seen.has(id)) continue;
           seen.add(id);
           const source = sources.get(id);
-          if (
-            !source ||
-            source.size > READ_FILE_MAX_SOURCE_BYTES ||
-            // Only explicitly requested files may try strict UTF-8 for an unfamiliar type.
-            (!isSupportedTextAttachment(source) &&
-              !isSvgMediaType(source.mediaType) &&
-              (relativePath !== undefined || fileAttachmentMode(source) !== undefined))
-          ) {
-            skipped++;
-            continue;
-          }
           let content;
-          try {
-            content = await reader.read(source, signal, toolCallId);
-          } catch {
-            signal.throwIfAborted();
+          let reason = 'unsupported-type';
+          if (!source) reason = 'unavailable';
+          else if (source.size > READ_FILE_MAX_SOURCE_BYTES) reason = 'file-bytes';
+          else if (
+            isSupportedTextAttachment(source) ||
+            isSvgMediaType(source.mediaType) ||
+            // Only explicitly requested files may try strict UTF-8 for an unfamiliar type.
+            (relativePath === undefined && fileAttachmentMode(source) === undefined)
+          ) {
+            try {
+              content = await reader.read(source, signal, toolCallId);
+            } catch (error) {
+              signal.throwIfAborted();
+              reason = error instanceof FileAttachmentError ? error.issue.code : 'unavailable';
+            }
+          }
+          if (!source || content?.kind !== 'text') {
             skipped++;
+            if (relativePath === undefined) {
+              const detail = { fileEntryId: id, reason };
+              const size = itemBytes(detail);
+              if (skippedBytes + size <= remainingBytes) {
+                skippedFiles.push(detail);
+                skippedBytes += size;
+              }
+            }
             continue;
           }
-          if (content.kind !== 'text') continue;
           const { text } = content;
           let nextHit = -1;
           for (let i = 0, next = 0; i === 0 || next < text.length; i++) {
@@ -587,9 +605,12 @@ export function createSearchFileContentTool(
               ...(start || line.length > 800 ? { lineTruncated: true } : {}),
               ...(context_lines ? matchContext(text, from, next, context_lines) : {}),
             };
-            bytes += encoder.encode(JSON.stringify(match)).length + 1;
-            if (bytes > READ_FILE_MAX_TEXT_BYTES) return true;
+            const size = itemBytes(match);
+            if (size > remainingBytes) return true;
+            remainingBytes -= size;
             matches.push(match);
+            // Skip details use only the space left by matches, regardless of file order.
+            while (skippedBytes > remainingBytes) skippedBytes -= itemBytes(skippedFiles.pop()!);
           }
         }
         return false;

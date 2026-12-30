@@ -8,6 +8,7 @@ import {
   ComposerEditor,
   ComposerEditorAccessories,
   ComposerEditorSecondary,
+  useComposerEditorInput,
 } from '../components/composer-editor';
 import type { useComposerExpansion } from '../components/composer-expansion';
 import { ComposerFocusContext } from '../hooks/use-composer-context';
@@ -65,12 +66,19 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedStyle: (read: () => object) => ({ read }),
     useSharedValue: (initial: unknown) => {
       const cell = React.useRef(initial);
-      return {
-        get: () => cell.current,
-        set: (next: unknown) => {
-          cell.current = typeof next === 'function' ? next(cell.current) : next;
-        },
-      };
+      const handle = React.useRef<{
+        get: () => unknown;
+        set: (next: unknown) => void;
+      } | null>(null);
+      if (!handle.current) {
+        handle.current = {
+          get: () => cell.current,
+          set: (next: unknown) => {
+            cell.current = typeof next === 'function' ? next(cell.current) : next;
+          },
+        };
+      }
+      return handle.current;
     },
     withTiming: (target: number, motion: object, complete?: (finished: boolean) => void) =>
       mockTiming(target, motion, complete),
@@ -118,12 +126,11 @@ describe('Composer.Editor', () => {
       .findAllByType(View)
       .find(
         (candidate) =>
-          Array.isArray(candidate.props.style) &&
-          candidate.props.style[0]?.left !== undefined &&
-          typeof candidate.props.style[1]?.read === 'function',
+          candidate.props.collapsable === false &&
+          typeof candidate.props.style?.read === 'function' &&
+          candidate.props.style.read()?.left !== undefined,
       );
-    if (!view) return undefined;
-    return { ...view.props.style[0], ...view.props.style[1].read() };
+    return view?.props.style.read();
   };
   const measureField = (height: number) => {
     const field = renderer.root
@@ -311,9 +318,13 @@ describe('Composer.Editor', () => {
       expect(editorHeight()).toBe(74);
       expect(toolbarStyle()).toEqual({ transform: [{ translateY: -21 }] });
 
-      // Settled close releases height once to 32 and clears toolbar counter-shift atomically.
+      // Settled close releases height, horizontal bounds, and GPU counter-shifts together on the
+      // UI thread even before React commits finishMorphClose, preventing a 1-frame pop.
+      jest.mocked(scheduleOnRN).mockImplementationOnce(() => {});
       act(() => mockTransitions.at(-1)?.complete?.(true));
       expect(editorHeight()).toBe(32);
+      expect(fieldFrame()).toMatchObject({ left: 40, right: 40 });
+      expect(fieldLift()).toEqual({ transform: [{ translateX: 0 }, { translateY: 0 }] });
       expect(toolbarStyle()).toEqual({ transform: [{ translateY: 0 }] });
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
@@ -653,7 +664,7 @@ describe('Composer.Editor', () => {
     extraHeight.set(0);
     expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 0 });
     expect(accessoriesRowStyle()).toEqual({ minHeight: 0, paddingRight: 0 });
-    expect(fieldFrame()).toEqual({ bottom: undefined, height: 32, left: 0, right: 0 });
+    expect(fieldFrame()).toEqual({ bottom: undefined, height: 32, left: 0, right: 40 });
     expect(toolbarStyle()).toEqual({ transform: [{ translateY: 0 }] });
 
     mockExpansion.state = { isExpanded: false, isPresented: false };
@@ -661,5 +672,76 @@ describe('Composer.Editor', () => {
     expect(expansionSpacers()).toHaveLength(1);
     expect(editorHeight()).toBeLessThan(120);
     expect(expandButtons()).toHaveLength(1);
+  });
+
+  it('keeps expand-button clearance on the UI-thread field frame without adding React paddingRight', () => {
+    mockExpansion = createExpansion();
+    let observedInput: ReturnType<typeof useComposerEditorInput> = null;
+    function InputProbe() {
+      observedInput = useComposerEditorInput(false);
+      return <TextInput />;
+    }
+
+    act(() => {
+      renderer.unmount();
+    });
+    mockReactions.length = 0;
+    visible = true;
+    act(() => {
+      renderer = create(
+        <ComposerFocusContext value={focus}>
+          <ComposerEditor
+            active
+            activeSignal={keyboard}
+            expandLabel="Expand"
+            field={<InputProbe />}
+          >
+            <View testID="toolbar-child" />
+          </ComposerEditor>
+        </ComposerFocusContext>,
+      );
+    });
+
+    // While active in compact mode with expansion available, clearance lives in fieldFrame.right
+    // rather than React input paddingRight so releasing the morph never doubles the right inset.
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
+    expect(observedInput).toEqual({ layout: 'content', style: undefined });
+
+    visible = false;
+    runReactions();
+    jest.mocked(scheduleOnRN).mockImplementationOnce(() => {});
+    act(() => mockTransitions.at(-1)?.complete?.(true));
+    expect(fieldFrame()).toMatchObject({ left: 40, right: 40 });
+    expect(observedInput).toEqual({ layout: 'content', style: undefined });
+  });
+
+  it('holds active horizontal width without snapping to resting when a collapse is reversed mid-flight', () => {
+    mockExpansion = createExpansion();
+    act(() => {
+      renderer.unmount();
+    });
+    mockReactions.length = 0;
+    mockTransitions.length = 0;
+    visible = true;
+    act(() => {
+      renderer = create(renderEditor(true));
+    });
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
+
+    mockTiming.mockImplementation((target, config, complete) => {
+      mockTransitions.push({ target, config, complete });
+      return 0.675;
+    });
+    visible = false;
+    runReactions();
+    const interruptedClose = mockTransitions.findLast((transition) => transition.target === 0);
+    expect(interruptedClose?.complete).toEqual(expect.any(Function));
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
+    expect(fieldLift().transform[0].translateX).toBeCloseTo(20);
+
+    visible = true;
+    runReactions();
+    act(() => interruptedClose!.complete!(false));
+    expect(fieldFrame()).toMatchObject({ left: 0, right: 40 });
   });
 });

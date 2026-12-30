@@ -1,16 +1,4 @@
-import {
-  Input,
-  Button,
-  DateRangePicker,
-  InteractionCard,
-  SelectField,
-  Slider,
-  Stepper,
-  Switch,
-  Tabs,
-  Typography,
-} from '@cherrystudio/ui/components';
-import { ContentStack, Inline, useMessageListDisclosureToggle } from '@cherrystudio/ui/layout';
+import { CardContent } from '@cherrystudio/ui/components';
 import { parseStructuredRules, validate } from '@openuidev/lang-core';
 import { useFormValidation, useIsStreaming, useStateField } from '@openuidev/react-lang';
 import dayjs from 'dayjs';
@@ -66,21 +54,18 @@ const textField: CardRenderer<'TextField'> = function TextField({
   const validation = useValidation(label, field.value, rules);
   if (field.value === undefined) return null;
   return (
-    <ContentStack gap="compact">
-      <Typography.Body>{label}</Typography.Body>
-      <Input
-        multiline={multiline}
-        editable={!streaming}
-        accessibilityLabel={label}
-        value={field.value}
-        invalid={validation.invalid}
-        maxLength={rules?.maxLength ?? 512}
-        onChangeText={(text) => {
-          validation.accept(text);
-          field.setValue(text);
-        }}
-      />
-    </ContentStack>
+    <CardContent.Field
+      label={label}
+      multiline={multiline}
+      editable={!streaming}
+      value={field.value}
+      invalid={validation.invalid}
+      maxLength={rules?.maxLength ?? 512}
+      onValueChange={(text) => {
+        validation.accept(text);
+        field.setValue(text);
+      }}
+    />
   );
 };
 
@@ -98,45 +83,30 @@ function numberControl(name: 'Input' | 'Slider'): CardRenderer<typeof name> {
     if (field.value === undefined) return null;
     const valid = (n: number) => Number.isInteger(n) && n >= min && n <= max;
     const parse = (text: string) => (/^(0|[1-9]\d{0,6})$/.test(text) ? Number(text) : NaN);
-    return (
-      <ContentStack gap="compact">
-        <Inline justify="between" align="baseline" gap="compact">
-          <Typography.Body fit="compress">{label}</Typography.Body>
-          {name === 'Slider' ? (
-            <Typography.Body emphasis="strong" format="numeric">
-              {field.value}
-            </Typography.Body>
-          ) : null}
-        </Inline>
-        {name === 'Slider' ? (
-          <Slider
-            accessibilityLabel={label}
-            min={min}
-            max={max}
-            step={1}
-            value={field.value}
-            minimumValueLabel={String(min)}
-            maximumValueLabel={String(max)}
-            onValueChange={(next) => {
-              if (valid(next)) field.setValue(next);
-            }}
-          />
-        ) : (
-          <Input
-            editable={!streaming}
-            accessibilityLabel={label}
-            keyboardType="number-pad"
-            value={draft ?? String(field.value)}
-            invalid={validation.invalid}
-            onChangeText={(text) => {
-              const next = parse(text);
-              const accepted = validation.accept(Number.isInteger(next) ? next : undefined);
-              setDraft(accepted ? undefined : text);
-              if (accepted) field.setValue(next);
-            }}
-          />
-        )}
-      </ContentStack>
+    return name === 'Slider' ? (
+      <CardContent.Range
+        label={label}
+        min={min}
+        max={max}
+        value={field.value}
+        onValueChange={(next) => {
+          if (valid(next)) field.setValue(next);
+        }}
+      />
+    ) : (
+      <CardContent.Field
+        label={label}
+        numeric
+        editable={!streaming}
+        value={draft ?? String(field.value)}
+        invalid={validation.invalid}
+        onValueChange={(text) => {
+          const next = parse(text);
+          const accepted = validation.accept(Number.isInteger(next) ? next : undefined);
+          setDraft(accepted ? undefined : text);
+          if (accepted) field.setValue(next);
+        }}
+      />
     );
   };
 }
@@ -144,12 +114,7 @@ function numberControl(name: 'Input' | 'Slider'): CardRenderer<typeof name> {
 const toggle: CardRenderer<'Switch'> = function Toggle({ props: { label, value } }) {
   const field = useFormField(label, value);
   if (field.value === undefined) return null;
-  return (
-    <Inline align="center" justify="between" gap="compact">
-      <Typography.Body fit="compress">{label}</Typography.Body>
-      <Switch accessibilityLabel={label} value={field.value} onValueChange={field.setValue} />
-    </Inline>
-  );
+  return <CardContent.Switch label={label} value={field.value} onValueChange={field.setValue} />;
 };
 
 const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value, min, max } }) {
@@ -157,36 +122,27 @@ const stepper: CardRenderer<'Stepper'> = function Count({ props: { label, value,
   const field = useFormField(label, value);
   if (field.value === undefined) return null;
   return (
-    <Inline justify="between" gap="compact" wrap>
-      <Typography.Body fit="compress">{label}</Typography.Body>
-      <Stepper
-        decreaseLabel={t('chat.interactive.decrease', { label })}
-        increaseLabel={t('chat.interactive.increase', { label })}
-        min={min}
-        max={max}
-        value={field.value}
-        onValueChange={field.setValue}
-      />
-    </Inline>
+    <CardContent.Stepper
+      label={label}
+      decreaseLabel={t('chat.interactive.decrease', { label })}
+      increaseLabel={t('chat.interactive.increase', { label })}
+      min={min}
+      max={max}
+      value={field.value}
+      onValueChange={field.setValue}
+    />
   );
 };
 
 const tabs: CardRenderer<'Tabs'> = function Views({ props: { label, value, options } }) {
   const field = useFormField(label, value);
-  const preserveReadingPosition = useMessageListDisclosureToggle();
   if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
   return (
-    <Tabs
-      accessibilityLabel={label}
-      layout={
-        options.length === 2 && options.every((option) => option.length <= 5) ? 'hug' : 'fill'
-      }
-      items={options.map((option, index) => ({ label: option, value: String(index) }))}
-      value={String(field.value)}
-      onValueChange={(next) => {
-        preserveReadingPosition();
-        field.setValue(Number(next));
-      }}
+    <CardContent.Tabs
+      label={label}
+      options={options}
+      value={field.value}
+      onValueChange={field.setValue}
     />
   );
 };
@@ -194,77 +150,36 @@ const tabs: CardRenderer<'Tabs'> = function Views({ props: { label, value, optio
 function choice(name: 'RadioGroup' | 'Select' | 'CheckboxGroup'): CardRenderer<typeof name> {
   return function Choice({ props: { label, value, options } }) {
     const { t, locale } = useI18n();
-    const [filter, setFilter] = useState('');
     const field = useFormField(label, value);
-    const [expanded, setExpanded] = useState(false);
-    const preserveReadingPosition = useMessageListDisclosureToggle();
     if (field.value === undefined || !Array.isArray(options) || !options.length) return null;
-    const show = name !== 'Select' || expanded;
-    const searchable = name !== 'RadioGroup' && options.length > 3;
-    const query = searchable ? filter.trim().toLocaleLowerCase(locale) : '';
-    const matches = options
-      .map((option, index) => ({ option, index }))
-      .filter(({ option }) => option.toLocaleLowerCase(locale).includes(query));
-    const selected = Array.isArray(field.value) ? field.value : [field.value];
-    return (
-      <ContentStack gap="tight">
-        {name === 'Select' ? (
-          <SelectField
-            accessibilityLabel={label}
-            accessibilityState={{ expanded }}
-            onPress={() => {
-              preserveReadingPosition();
-              setExpanded(!expanded);
-            }}
-          >
-            <SelectField.Label>{label}</SelectField.Label>
-            <SelectField.Value>
-              <SelectField.ValueText>{options[selected[0]] ?? ''}</SelectField.ValueText>
-            </SelectField.Value>
-          </SelectField>
-        ) : (
-          <Typography.Body emphasis="medium">{label}</Typography.Body>
-        )}
-        {show && searchable ? (
-          <Input
-            accessibilityLabel={t('navigation.search')}
-            placeholder={t('navigation.search')}
-            value={filter}
-            onChangeText={setFilter}
-          />
-        ) : null}
-        {show && !matches.length ? (
-          <Typography.Description>{t('chat.webSearch.noResults')}</Typography.Description>
-        ) : null}
-        {show
-          ? matches.map(({ option, index }) => {
-              const checked = selected.includes(index);
-              return (
-                <InteractionCard.Option
-                  key={option}
-                  disabled={false}
-                  index={index}
-                  label={option}
-                  multiple={name === 'CheckboxGroup'}
-                  selected={checked}
-                  onPress={() => {
-                    if (name === 'CheckboxGroup') {
-                      field.setValue(
-                        checked ? selected.filter((i) => i !== index) : [...selected, index],
-                      );
-                    } else {
-                      if (name === 'Select') preserveReadingPosition();
-                      field.setValue(index);
-                      setExpanded(false);
-                      setFilter('');
-                    }
-                  }}
-                />
-              );
-            })
-          : null}
-      </ContentStack>
-    );
+    const searchLabel = t('navigation.search');
+    const emptyLabel = t('chat.webSearch.noResults');
+    if (name === 'CheckboxGroup') {
+      return Array.isArray(field.value) ? (
+        <CardContent.Choice
+          label={label}
+          options={options}
+          locale={locale}
+          searchLabel={searchLabel}
+          emptyLabel={emptyLabel}
+          kind="multiple"
+          value={field.value}
+          onValueChange={field.setValue}
+        />
+      ) : null;
+    }
+    return typeof field.value === 'number' ? (
+      <CardContent.Choice
+        label={label}
+        options={options}
+        locale={locale}
+        searchLabel={searchLabel}
+        emptyLabel={emptyLabel}
+        kind={name === 'Select' ? 'select' : 'radio'}
+        value={field.value}
+        onValueChange={field.setValue}
+      />
+    ) : null;
   };
 }
 
@@ -275,24 +190,22 @@ const dateRange: CardRenderer<'DateRange'> = function Dates({ props: { label, va
   if (typeof field.value !== 'string') return null;
   const [start, end] = field.value.split('/');
   return (
-    <ContentStack gap="compact">
-      <Typography.Body>{label}</Typography.Body>
-      <DateRangePicker
-        locale={locale}
-        value={{
-          startDate: start ? dayjs(start).toDate() : undefined,
-          endDate: end ? dayjs(end).toDate() : undefined,
-        }}
-        onValueChange={({ startDate, endDate }) => {
-          if (streaming) return;
-          const first = startDate ? dayjs(startDate).format('YYYY-MM-DD') : '';
-          field.setValue(endDate ? first + '/' + dayjs(endDate).format('YYYY-MM-DD') : first);
-        }}
-      />
-      <Button variant="secondary" disabled={streaming} onPress={() => field.setValue('')}>
-        {t('common.clear')}
-      </Button>
-    </ContentStack>
+    <CardContent.Dates
+      label={label}
+      disabled={streaming}
+      clearLabel={t('common.clear')}
+      onClear={() => field.setValue('')}
+      locale={locale}
+      value={{
+        startDate: start ? dayjs(start).toDate() : undefined,
+        endDate: end ? dayjs(end).toDate() : undefined,
+      }}
+      onValueChange={({ startDate, endDate }) => {
+        if (streaming) return;
+        const first = startDate ? dayjs(startDate).format('YYYY-MM-DD') : '';
+        field.setValue(endDate ? first + '/' + dayjs(endDate).format('YYYY-MM-DD') : first);
+      }}
+    />
   );
 };
 

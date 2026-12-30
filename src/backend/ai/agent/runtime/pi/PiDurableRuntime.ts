@@ -1150,6 +1150,15 @@ export class PiDurableRuntime {
     return latest;
   }
 
+  /** Correlate a visible retained entry with the original submission, including fork origins. */
+  async inputMetadataForEntry(entry: EntryRecord) {
+    const record = await this.harness.commit(async () => {
+      const index = await this.submissionIndex(entry.conversationId, BACKGROUND_CONTEXT);
+      return index.entries.get(entry.id);
+    }, BACKGROUND_CONTEXT);
+    return record?.type === 'input' ? this.submissionMetadata(record) : undefined;
+  }
+
   async placedInputs(
     sessionId: string,
     query: { limit: number; maxEntryId?: EntryId; requestIds?: readonly string[] },

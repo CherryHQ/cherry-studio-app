@@ -496,14 +496,15 @@ projection:
   completion; deleting the latest activity allows recency to rewind. The FTS delete trigger keeps
   the index consistent with no extra work; `ai_usage_record` rows are a separate ledger and
   deliberately survive.
-- The latest settled assistant row with a non-null checkpoint on the selected branch is the replay
-  candidate. Retry preparation excludes the answer being replaced, and retry reservation clears
-  that row's own checkpoint. The Host validates
-  schema version, anchor membership, and the 1 MiB payload ceiling. Invalid, incompatible,
-  oversized, or orphaned candidates are classified in logs and ignored; execution receives full
-  history instead. The store resolves anchor membership and loads rows after the anchor directly;
-  it also returns a lightweight full-transcript file-reference index, so the Host does
-  not materialize the complete transcript merely to discard its checkpoint-covered prefix.
+- Rebuild searches settled assistant checkpoints from newest to oldest on the selected branch.
+  A retry excludes the answer being replaced and clears its checkpoint during reservation.
+  The Host skips invalid versions and payloads over 1 MiB. The Runtime decides mode compatibility
+  and whether a summary can be separated from its retained messages. The store checks the
+  summarized path before any cross-mode reuse.
+- The store loads rows after the anchor turn, or from the first retained user message inclusively
+  for a saved prefix. Both positions must belong to the selected path and replay cannot start
+  after the owner. A missing position or no usable checkpoint leads to full branch replay.
+  The file-reference index still covers the whole transcript, independently of the replay range.
 - Turn reads and live-status transitions leave the store: the Host holds the active turn's live
   state (`running`/`awaiting-approval`/`cancelling`) in memory and synthesizes `AgentTurnView`
   from it plus the assistant message row. Terminal statuses derive from the message row alone,

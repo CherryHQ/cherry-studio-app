@@ -1861,15 +1861,30 @@ module.exports = {
               found = child.name;
               return true;
             }
-            if (
-              depth < 2 &&
-              !(
-                child.parent?.type === 'MemberExpression' &&
-                !child.parent.computed &&
-                child.parent.property === child
-              ) &&
-              !visited.has(child.name)
-            ) {
+            const isMemberProperty =
+              child.parent?.type === 'MemberExpression' &&
+              !child.parent.computed &&
+              child.parent.property === child;
+            if (!isMemberProperty) {
+              const def = binding(sourceCode, child)?.defs[0];
+              const rawInit = def?.parent?.kind === 'const' ? unwrap(def.node.init) : undefined;
+              const defInit =
+                rawInit?.type === 'Identifier' ? localValue(sourceCode, rawInit) : rawInit;
+              if (defInit?.type === 'CallExpression') {
+                const imported = importedBinding(sourceCode, defInit.callee);
+                const calleeName =
+                  imported?.name ??
+                  (defInit.callee.type === 'Identifier' ? defInit.callee.name : undefined);
+                if (
+                  calleeName === 'useReanimatedKeyboardAnimation' &&
+                  (!imported || imported.source === 'react-native-keyboard-controller')
+                ) {
+                  found = `${calleeName}.${child.name}`;
+                  return true;
+                }
+              }
+            }
+            if (depth < 2 && !isMemberProperty && !visited.has(child.name)) {
               visited.add(child.name);
               const init = localValue(sourceCode, child);
               if (init && init !== child) {

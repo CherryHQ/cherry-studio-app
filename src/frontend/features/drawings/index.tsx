@@ -5,6 +5,7 @@ import {
   SideSafeFrame,
   useHeaderInset,
 } from '@cherrystudio/ui/layout';
+import { ProgressiveBlur } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useState } from 'react';
@@ -16,7 +17,7 @@ import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDock,
   ComposerSessionProvider,
-  useComposerPresentationState,
+  useComposerPresentationSignals,
 } from '@/frontend/components/Composer';
 import {
   PaintingInputProvider,
@@ -64,14 +65,16 @@ function DrawingsScreenBody() {
   const { isEditing, selectedIds } = useSelectionState();
   const expansion = useComposerExpansion();
   const isExpanded = Boolean(expansion?.state.isPresented);
-  const { isEditing: isComposerEditing } = useComposerPresentationState();
+  const { keyboardVisible } = useComposerPresentationSignals();
+  const isPresentedSignal = expansion?.meta.isPresentedSignal;
+  const editorMorphing = expansion?.meta.editorMorphing;
   const measureDock = useCallback(
     (height: number) => {
-      if (isExpanded || isComposerEditing) return;
+      if (isPresentedSignal?.get() || editorMorphing?.get() || keyboardVisible.get()) return;
       const next = Math.ceil(height);
       setDockHeight((current) => (current === next ? current : next));
     },
-    [isComposerEditing, isExpanded],
+    [editorMorphing, isPresentedSignal, keyboardVisible],
   );
   useHideFloatingDock(isEditing);
   useFocusedBackPress(exitEditing, isEditing);
@@ -90,20 +93,26 @@ function DrawingsScreenBody() {
         title={t('navigation.paintings')}
       />
       <SideSafeFrame>
-        <PaintingBoardList bottomInset={dockHeight} />
-        <OverlayLayer hidden={isEditing}>
-          <ComposerDock layoutMode="expandable-overlay" onHeightChange={measureDock} surface="page">
-            <PageContainer gutter="none" maxWidth={isExpanded ? 'full' : 'reading'}>
-              <PaintingWorkspaceInput
-                onCancel={noop}
-                onGenerate={handleGenerate}
-                onRatioChange={noop}
-                placeholder={t('painting.home.placeholder')}
-                status="idle"
-              />
-            </PageContainer>
-          </ComposerDock>
-        </OverlayLayer>
+        <ProgressiveBlur.Scope>
+          <PaintingBoardList bottomInset={dockHeight} />
+          <OverlayLayer hidden={isEditing}>
+            <ComposerDock
+              layoutMode="expandable-overlay"
+              onHeightChange={measureDock}
+              surface="page"
+            >
+              <PageContainer gutter="none" maxWidth={isExpanded ? 'full' : 'reading'}>
+                <PaintingWorkspaceInput
+                  onCancel={noop}
+                  onGenerate={handleGenerate}
+                  onRatioChange={noop}
+                  placeholder={t('painting.home.placeholder')}
+                  status="idle"
+                />
+              </PageContainer>
+            </ComposerDock>
+          </OverlayLayer>
+        </ProgressiveBlur.Scope>
       </SideSafeFrame>
     </>
   );

@@ -41,14 +41,49 @@ function scalar(value: unknown): Cell {
 
 function numeric(value: Cell) {
   if (typeof value === 'number') return value;
-  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)))
-    return Number(value);
+  if (typeof value === 'string' && value.trim() !== '') {
+    const n = Number(value);
+    if (Number.isFinite(n)) return n;
+  }
   return fail('Expected finite numeric values in every selected row.');
 }
 
-function get(row: DataRow, key: string): Cell {
+function safeNumber(value: number, key: string) {
+  if (Number.isInteger(value) && !Number.isSafeInteger(value))
+    fail(
+      `Column "${key}" exceeds safe integer precision. Use text for IDs or smaller values for arithmetic.`,
+    );
+  return value;
+}
+
+// Only text still has the original digits. Keep bigint local to comparisons.
+function comparisonKey(value: Cell, key: string, mode: 'sort' | 'filter') {
+  const n = mode === 'sort' ? Number(value) : numeric(value);
+  if (
+    typeof value === 'string' &&
+    Math.abs(n) > Number.MAX_SAFE_INTEGER &&
+    /^[+-]?\d+$/.test(value.trim())
+  ) {
+    if (!Number.isFinite(n)) fail(`Integer in column "${key}" is too large to compare.`);
+    return BigInt(value);
+  }
+  return Number.isFinite(n) ? safeNumber(n, key) : undefined;
+}
+
+function compare(a: Cell, b: Cell, key: string, mode: 'sort' | 'filter') {
+  const x = comparisonKey(a, key, mode);
+  const y = comparisonKey(b, key, mode);
+  if (x === undefined || y === undefined) return String(a).localeCompare(String(b));
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+function rawCell(row: DataRow, key: string): Cell {
   if (!Object.hasOwn(row, key)) return fail(`Unknown column: ${key}`);
   return row[key]!;
+}
+function get(row: DataRow, key: string): Cell {
+  const value = rawCell(row, key);
+  return typeof value === 'number' ? safeNumber(value, key) : value;
 }
 function passes(row: DataRow, filter: NonNullable<Query['where']>) {
   const a = get(row, filter.column);
@@ -61,13 +96,13 @@ function passes(row: DataRow, filter: NonNullable<Query['where']>) {
     case 'contains':
       return String(a).includes(b);
     case 'gt':
-      return numeric(a) > numeric(b);
+      return compare(a, b, filter.column, 'filter') > 0;
     case 'lt':
-      return numeric(a) < numeric(b);
+      return compare(a, b, filter.column, 'filter') < 0;
     case 'gte':
-      return numeric(a) >= numeric(b);
+      return compare(a, b, filter.column, 'filter') >= 0;
     case 'lte':
-      return numeric(a) <= numeric(b);
+      return compare(a, b, filter.column, 'filter') <= 0;
   }
 }
 
@@ -101,12 +136,7 @@ export function tableQuery(options: Query) {
     while (left < right) {
       const mid = (left + right) >>> 1;
       const other = rows[mid]![order_by]!;
-      const a = Number(value),
-        b = Number(other);
-      const less =
-        Number.isFinite(a) && Number.isFinite(b)
-          ? a - b
-          : String(value).localeCompare(String(other));
+      const less = compare(value, other, order_by, 'sort');
       if ((options.descending ? -less : less) < 0) right = mid;
       else left = mid + 1;
     }
@@ -120,7 +150,7 @@ export function tableQuery(options: Query) {
     matched++;
     if (!aggregate) {
       if (!order_by && rows.length >= limit) return;
-      keep(select ? Object.fromEntries(select.map((key) => [key, get(row, key)])) : row);
+      keep(select ? Object.fromEntries(select.map((key) => [key, rawCell(row, key)])) : row);
       return;
     }
     const group = group_by ? get(row, group_by) : null;
@@ -134,14 +164,21 @@ export function tableQuery(options: Query) {
     state.count++;
     if (aggregate === 'count') return;
     const cell = get(row, column!);
-    const n = aggregate === 'rate' ? Number(String(cell) === equals) : numeric(cell);
+    const n =
+      aggregate === 'rate' ? Number(String(cell) === equals) : safeNumber(numeric(cell), column!);
     const corrected = n - state.correction;
     const next = state.sum + corrected;
     state.correction = next - state.sum - corrected;
     if (!Number.isFinite(next)) fail('Numeric overflow.');
-    state.sum = next;
+    state.sum = safeNumber(next, column!);
   }
   function finish() {
+    // Validate display-only cells after ranking, once the returned rows are known.
+    if (!aggregate) {
+      for (const row of rows) {
+        for (const key of Object.keys(row)) get(row, key);
+      }
+    }
     if (aggregate)
       for (const [group, { count, sum }] of groups) {
         const value = aggregate === 'count' ? count : aggregate === 'sum' ? sum : sum / count;

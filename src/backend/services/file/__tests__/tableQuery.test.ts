@@ -52,6 +52,65 @@ test.each(['a,a\n1,2', 'name\n"foo', 'x,y\n1', 'id\n"a"x', 'id\n23"x"'])(
   },
 );
 
+test.each([
+  ['json', '[{"id":9007199254740992},{"id":9007199254740993}]'],
+  ['jsonl', '{"id":9007199254740992}\n{"id":9007199254740993}'],
+] as const)('rejects rounded %s identifiers only when used', async (format, data) => {
+  const grouped = tableQuery({ group_by: 'id', aggregate: 'count' });
+  await expect(readTable(text(data), format, signal, grouped)).rejects.toThrow(/id.*safe integer/);
+  const raw = tableQuery({});
+  await readTable(text(data), format, signal, raw);
+  expect(() => raw.finish()).toThrow(/id.*safe integer/);
+  const count = tableQuery({ aggregate: 'count' });
+  await readTable(text(data), format, signal, count);
+  expect(count.finish().rows).toEqual([{ group: null, count: 2, value: 2 }]);
+});
+
+test('checks projected numeric IDs only on returned rows unless used to rank them', async () => {
+  const data = text('[{"id":9007199254740993,"score":1},{"id":7,"score":10}]');
+  const options = { select: ['id', 'score'], order_by: 'score', limit: 1 };
+  const top = tableQuery({ ...options, descending: true });
+  await readTable(data, 'json', signal, top);
+  expect(top.finish()).toMatchObject({ total: 2, rows: [{ id: 7, score: 10 }] });
+
+  const lowest = tableQuery(options);
+  await readTable(data, 'json', signal, lowest);
+  expect(() => lowest.finish()).toThrow(/id.*safe integer/);
+
+  const byId = tableQuery({ ...options, order_by: 'id' });
+  await expect(readTable(data, 'json', signal, byId)).rejects.toThrow(/id.*safe integer/);
+});
+
+test('compares long text IDs exactly without changing their representation', async () => {
+  const csv = text('id\n9007199254740992\n9007199254740993');
+  const filter = tableQuery({ where: { column: 'id', op: 'gt', value: '9007199254740992' } });
+  await readTable(csv, 'csv', signal, filter);
+  expect(filter.finish().rows).toEqual([{ id: '9007199254740993' }]);
+  const top = tableQuery({
+    group_by: 'id',
+    aggregate: 'count',
+    order_by: 'group',
+    descending: true,
+    limit: 1,
+  });
+  await readTable(csv, 'csv', signal, top);
+  expect(top.finish()).toMatchObject({ total: 2, rows: [{ group: '9007199254740993' }] });
+});
+
+test('rejects unsafe integer terms and totals without rejecting unrelated columns', () => {
+  const query = tableQuery({ aggregate: 'sum', column: 'amount' });
+  query.add({ id: 1e18, amount: Number.MAX_SAFE_INTEGER });
+  expect(() => query.add({ amount: 1 })).toThrow(/amount.*safe integer/);
+  const other = tableQuery({ aggregate: 'sum', column: 'amount' });
+  expect(() => other.add({ amount: '9007199254740993' })).toThrow(/amount.*safe integer/);
+});
+
+test('never falls back to alphabetical order for overflowing integer strings', () => {
+  const query = tableQuery({ order_by: 'id' });
+  query.add({ id: '2' });
+  expect(() => query.add({ id: '1' + '0'.repeat(309) })).toThrow(/id.*too large/);
+});
+
 test('reads the selected sheet and refuses invalid numeric values', () => {
   const book = utils.book_new();
   utils.book_append_sheet(

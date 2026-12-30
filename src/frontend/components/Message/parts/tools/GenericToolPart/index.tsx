@@ -6,6 +6,7 @@ import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { getBuiltInToolDisplay } from '../builtInTool/builtInToolDisplay';
 import { DeferredToolOutputBoundary } from '../DeferredToolOutputBoundary';
+import { isFileOperationRejected } from '../fileToolContentPresentation';
 import {
   getBuiltInToolLookupName,
   getToolDisplayState,
@@ -31,19 +32,18 @@ export function GenericToolPart({ runningStatusText, ...detailProps }: GenericTo
   const title = getToolLabel(part, toolDisplay?.titleKey, t);
   // The app closed this call out when the turn ended; that is not a tool failure.
   const isSettledByApp = readCherryMeta(part)?.settledByApp === true;
+  const isError = part.state === 'output-error' || isFileOperationRejected(part);
   const statusText = isSettledByApp
     ? t('chat.tool.unfinished')
-    : (runningStatusText ??
-      // Live calls mean the tool is executing, not waiting on its input.
-      (part.state === 'input-available' && part.progress
-        ? t('chat.tool.running')
-        : getToolStatusText(part, t)));
+    : isError
+      ? t('chat.tool.callError')
+      : (runningStatusText ?? getToolStatusText(part, t));
 
   return (
     <MessagePart.Tool
       state={getToolDisplayState(part)}
       statusText={statusText}
-      statusTone={isSettledByApp ? 'warning' : getToolStatusTone(part)}
+      statusTone={isSettledByApp ? 'warning' : getToolStatusTone(part, isError)}
       testID="tool-part"
       title={title}
       titleAnimation={
@@ -128,7 +128,7 @@ function getToolStatusText(part: ToolMessagePart, t: Translate) {
   }
 
   if (part.state === 'input-available') {
-    return t('chat.tool.inputReady');
+    return part.progress ? t('chat.tool.running') : t('chat.tool.inputReady');
   }
 
   if (part.state === 'approval-requested') {
@@ -141,10 +141,6 @@ function getToolStatusText(part: ToolMessagePart, t: Translate) {
 
   if (part.state === 'output-available') {
     return undefined;
-  }
-
-  if (part.state === 'output-error') {
-    return t('chat.tool.callError');
   }
 
   return t('chat.tool.runDenied');

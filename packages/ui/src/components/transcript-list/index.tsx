@@ -438,19 +438,20 @@ export function TranscriptList<T extends TranscriptItem>({
         ref={liveTailRef}
       >
         <ContentStack size="fill" testID={testID}>
-          <ScrollInteractionBoundary
-            onMomentumScrollBegin={handleMomentumScrollBegin}
-            onMomentumScrollEnd={handleMomentumScrollEnd}
-            onScrollBeginDrag={handleScrollBeginDrag}
-            onScrollEndDrag={handleScrollEndDrag}
-            onTouchStart={handleTouchStart}
-          >
-            {(scrollHandlers) => (
-              <ContentProvider>
+          <ContentProvider>
+            <ScrollInteractionBoundary
+              // Give each window its own scroll boundary and list: LegendList calls set$('readyToRender')
+              // during render on dataKey changes, triggering React's "Cannot update a component while
+              // rendering a different component" warning, and an unmounting ScrollView may omit scroll-end.
+              key={dataKey ?? 'live'}
+              onMomentumScrollBegin={handleMomentumScrollBegin}
+              onMomentumScrollEnd={handleMomentumScrollEnd}
+              onScrollBeginDrag={handleScrollBeginDrag}
+              onScrollEndDrag={handleScrollEndDrag}
+              onTouchStart={handleTouchStart}
+            >
+              {(scrollHandlers) => (
                 <KeyboardAwareLegendList
-                  // Give each window its own list: LegendList calls set$('readyToRender') during render on dataKey changes,
-                  // triggering React's "Cannot update a component while rendering a different component" warning.
-                  key={dataKey ?? 'live'}
                   ref={attachList}
                   {...scrollHandlers}
                   applyWorkaroundForContentInsetHitTestBug
@@ -504,9 +505,9 @@ export function TranscriptList<T extends TranscriptItem>({
                   // there; an explicit width follows the container again.
                   style={FULL_WIDTH}
                 />
-              </ContentProvider>
-            )}
-          </ScrollInteractionBoundary>
+              )}
+            </ScrollInteractionBoundary>
+          </ContentProvider>
           <MessageListScrollToBottom
             bottomAccessoryHeight={bottomAccessoryHeight}
             contentHeight={contentHeight}

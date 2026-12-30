@@ -25,7 +25,7 @@ function mcpTool(): RuntimeTool {
 }
 
 describe('buildAgentSystemPrompt', () => {
-  test('direct browser turns retain policy and instructions without repeating the card catalog', () => {
+  test('direct browser turns keep OpenUI and discovery in stable instructions instead of browser:guidance', () => {
     const context = { agentInstructions: 'Stay concise.', appLanguage: 'en-US' } as const;
     const browser = tool('browser_open');
     const { instructions, initialInstructions } = prepareAgentPrompt({
@@ -35,17 +35,14 @@ describe('buildAgentSystemPrompt', () => {
     expect(instructions).toContain('Stay concise.');
     expect(instructions).toContain('untrusted');
     expect(instructions).toContain('directly call browser_open');
-    expect(initialInstructions).toContainEqual({
-      key: 'browser:guidance',
-      text: generativeUIPrompt,
-    });
-    expect(instructions).not.toContain(generativeUIPrompt);
+    expect(instructions).toContain(generativeUIPrompt);
+    expect(initialInstructions.find(({ key }) => key === 'browser:guidance')).toBeUndefined();
     expect(
       prepareAgentPrompt({ ...context, tools: [{ ...browser, approval: 'deny' }] }).instructions,
     ).toContain(generativeUIPrompt);
   });
 
-  test('retains progressive workflow and subagent discovery while browser tools are available', () => {
+  test('retains progressive workflow, tools on demand, and subagent discovery outside browser:guidance', () => {
     const { instructions, initialInstructions } = prepareAgentPrompt({
       agentInstructions: '',
       appLanguage: 'en-US',
@@ -58,10 +55,9 @@ describe('buildAgentSystemPrompt', () => {
       ],
       deferredMetaTools: ['subagent'],
     });
-    const catalog = initialInstructions.find(({ key }) => key === 'browser:guidance');
-    expect(catalog?.text).toContain('Available on demand: read_file write_file subagent');
-    expect(catalog?.text).toContain(generativeUITriggerPrompt);
-    expect(instructions).not.toContain('Available on demand:');
+    expect(initialInstructions.find(({ key }) => key === 'browser:guidance')).toBeUndefined();
+    expect(instructions).toContain('Available on demand: read_file write_file subagent');
+    expect(instructions).toContain(generativeUITriggerPrompt);
     expect(instructions).toContain('Never transfer browser state');
     expect(instructions).not.toContain('## Reading Attachments');
     expect(instructions).toContain('Load needed file or Office tools');
@@ -448,7 +444,7 @@ describe('buildAgentSystemPrompt', () => {
       'Available on demand: health_query_data agent_update read_file write_file subagent list_subagents.',
     );
     expect(prompt).toContain(
-      'call `tool_search` once with exact names and `limit` equal to their count',
+      'call `tool_search` once with exact names (even for non-English requests) and `limit` equal to their count',
     );
     expect(prompt).toContain(
       'For substantial independent or parallel tasks, load `subagent` (management tools auto-load on start).',
@@ -462,6 +458,55 @@ describe('buildAgentSystemPrompt', () => {
         tools: [tool('calendar_list_events')],
       }),
     ).not.toContain('## Tools On Demand');
+  });
+
+  test('keeps pre-trigger cues for deferred MiniApp, desktop delegation, and find-skills while gating non-duplicated execution guides on whenOffered', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        tool('ask_user_question'),
+        { ...tool('mini_app_pack'), deferred: true },
+        { ...tool('mini_app_read'), deferred: true },
+        { ...tool('desktop_list_devices'), deferred: true },
+        { ...tool('desktop_dispatch_task'), deferred: true },
+        { ...tool('find_skills'), deferred: true },
+        { ...tool('install_skill'), deferred: true },
+      ],
+    });
+    // Pre-trigger decision cues stay visible on Turn 1.
+    expect(instructions).toContain('## MiniApps');
+    expect(instructions).toContain('`ask_user_question`');
+    expect(instructions).not.toContain('./icon.svg');
+    expect(instructions).toContain('## Desktop Agent Delegation');
+    expect(instructions).toContain('wait for the user to agree before loading `desktop_*`');
+    expect(instructions).not.toContain('desktop_read_session');
+    expect(instructions).toContain('## Built-in Skill: find-skills');
+    expect(instructions).toContain(
+      'If no Skill fits an ordinary task, continue with available tools',
+    );
+    expect(instructions).not.toContain('Saved scripts grant no interpreter');
+
+    // Full operational manuals remain gated via whenOffered without repeating Turn 1 decision rules.
+    const miniApp = initialInstructions.find(({ key }) => key === 'mini-app:guidance');
+    const desktop = initialInstructions.find(({ key }) => key === 'desktop:guidance');
+    const findSkills = initialInstructions.find(({ key }) => key === 'find-skills:guidance');
+    expect(miniApp).toMatchObject({
+      whenOffered: ['mini_app_pack'],
+      text: expect.stringContaining('./icon.svg'),
+    });
+    expect(miniApp?.text).not.toContain('offer two options');
+    expect(miniApp?.text).not.toContain('tool_search');
+    expect(desktop).toMatchObject({
+      whenOffered: ['desktop_list_devices', 'desktop_dispatch_task'],
+      text: expect.stringContaining('desktop_read_session'),
+    });
+    expect(desktop?.text).not.toContain('Handle ordinary mobile tasks directly');
+    expect(findSkills).toMatchObject({
+      whenOffered: ['find_skills', 'install_skill'],
+      text: expect.stringContaining('Saved scripts grant no interpreter'),
+    });
+    expect(findSkills?.text).not.toContain('If no Skill fits an ordinary task');
   });
 
   test('uses compact Managed Files guidance and omits attachment/search prose when core file tools are deferred', () => {
@@ -653,6 +698,9 @@ test('interactive guidance stays within the native catalog and makes follow-ups 
     cardExamples.comparisonTrend,
     cardExamples.budget,
     cardExamples.comparison,
+    cardExamples.shortlist,
+    cardExamples.sales,
+    cardExamples.inventory,
     cardExamples.preferences,
   ]) {
     expect(generativeUIPrompt).toContain(['```openui-lang', source, '```'].join('\n'));
