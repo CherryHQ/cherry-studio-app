@@ -1,10 +1,11 @@
-import { Profiler, useEffect } from 'react';
+import { type ContextType, Profiler, useEffect } from 'react';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
 import { NavigationReadingContext } from '../../../layout/reading-dock';
+import { ReadingProvider } from '../../navigation-dock/reading-provider';
 import { ProgressiveBlur } from '../../progressive-blur';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import { ComposerEditor } from '../components/composer-editor';
@@ -269,14 +270,15 @@ describe('Composer.Dock', () => {
     const contentInset = cell(0);
     mockExpansion = compactExpansion(cell(0), { compactDockHeight, dockLift, contentInset });
     const editingActive = cell(false);
-    const reading = {
-      enabled: true,
-      expandLabel: 'Show menu',
-      progress: cell(0),
-      requested: cell(false),
-    };
+    let reading!: NonNullable<ContextType<typeof NavigationReadingContext>>;
     const renderDock = (hasDraft = false, hidden = false) => (
-      <NavigationReadingContext value={reading}>
+      <ReadingProvider enabled expandLabel="Show menu">
+        <NavigationReadingContext.Consumer>
+          {(value) => {
+            reading = value!;
+            return null;
+          }}
+        </NavigationReadingContext.Consumer>
         <ConversationFrame navigationFocused renderHeader={() => null}>
           <ConversationFrame.Controls composerHidden={hidden}>
             <ComposerDock
@@ -286,17 +288,17 @@ describe('Composer.Dock', () => {
             />
           </ConversationFrame.Controls>
         </ConversationFrame>
-      </NavigationReadingContext>
+      </ReadingProvider>
     );
     const flush = () => {
-      // First drive the editor policy, then project it onto the dock's lift.
+      // Publish availability and drive the provider, then project progress onto the lift.
       mockReactions.forEach((run) => run());
       mockReactions.forEach((run) => run());
     };
     act(() => {
       renderer = create(renderDock());
     });
-    reading.requested.set(true);
+    reading.actions.requestCollapse();
     act(flush);
     expect(reading.progress.get()).toBe(1);
     expect(dockLift.get()).toBe(-58);
@@ -314,18 +316,25 @@ describe('Composer.Dock', () => {
 
     compactDockHeight.set(126);
     act(() => renderer!.update(renderDock(true)));
-    reading.requested.set(true);
+    reading.actions.requestCollapse();
     act(flush);
     expect(reading.progress.get()).toBe(0);
     act(() => renderer!.update(renderDock()));
     act(flush);
-    expect(reading.requested.get()).toBe(false);
     expect(reading.progress.get()).toBe(0);
-    reading.requested.set(true);
+    reading.actions.requestCollapse();
+    act(flush);
+    expect(reading.progress.get()).toBe(1);
+    reading.actions.expand();
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    reading.actions.requestCollapse();
     act(flush);
     act(() => renderer!.update(renderDock(false, true)));
     expect(reading.progress.get()).toBe(0);
-    expect(reading.requested.get()).toBe(false);
+    act(() => renderer!.update(renderDock()));
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
   });
 
   it('keeps the conversation floor transparent when the native glass surface is available', () => {

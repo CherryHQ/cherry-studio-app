@@ -95,17 +95,17 @@ function areScrollAnchorsEqual(a: TranscriptAnchor, b: TranscriptAnchor): boolea
 export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const inputsRef = useRef(inputs);
   const { controller: follow, isFollowingForRender } = useViewportFollowState();
-  const readingRequest = use(ConversationReadingContext)?.requested;
+  const readingActions = use(ConversationReadingContext)?.actions;
   const dockDrag = useRef<ReadingDockDrag | null>(null);
   useLayoutEffect(() => {
-    if (isFollowingForRender) readingRequest?.set(false);
-  }, [isFollowingForRender, readingRequest]);
+    if (isFollowingForRender) readingActions?.expand();
+  }, [isFollowingForRender, readingActions]);
   useLayoutEffect(
     () => () => {
       dockDrag.current = null;
-      readingRequest?.set(false);
+      readingActions?.expand();
     },
-    [inputs.dataKey, readingRequest],
+    [inputs.dataKey, readingActions],
   );
   const isKeyboardTransitioning = useSharedValue(false);
   const reducedMotion = useLiveReducedMotion();
@@ -1081,7 +1081,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const handleScrollBeginDrag = useCallback(
     (event?: NativeSyntheticEvent<NativeScrollEvent>) => {
       enterReadingForUser('user-scrolled-up');
-      if (readingRequest && event) {
+      if (readingActions && event) {
         const { contentInset, contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
         const contentHeight = contentSize.height + contentInset.bottom;
         dockDrag.current = {
@@ -1093,7 +1093,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
       isMomentumScrollingRef.current = false;
       userInteractionGenerationRef.current = restoreGenerationRef.current;
     },
-    [enterReadingForUser, readingRequest],
+    [enterReadingForUser, readingActions],
   );
 
   const handleScrollEndDrag = useCallback(() => {
@@ -1161,7 +1161,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         return;
       }
       if (
-        readingRequest &&
+        readingActions &&
         dockDrag.current &&
         !follow.isFollowing() &&
         userInteractionGenerationRef.current === restoreGenerationRef.current
@@ -1169,18 +1169,19 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         // The event already includes this frame's scroll geometry. Leave the more
         // expensive list snapshot to the existing throttled anchor sampler.
         const { contentInset, contentSize, layoutMeasurement } = event.nativeEvent;
-        const requested = trackReadingDockDrag(
+        const collapse = trackReadingDockDrag(
           dockDrag.current,
           offset,
           contentSize.height + contentInset.bottom,
           layoutMeasurement.height,
           inputsRef.current.hasNewerMessages,
         );
-        if (requested !== undefined) readingRequest.set(requested);
+        if (collapse === true) readingActions.requestCollapse();
+        else if (collapse === false) readingActions.expand();
       }
       saveScrollAnchor(false, offset);
     },
-    [follow, isKeyboardTransitioning, isPersisted, readingRequest, saveScrollAnchor],
+    [follow, isKeyboardTransitioning, isPersisted, readingActions, saveScrollAnchor],
   );
 
   const handleScrollToEnd = useCallback(() => {

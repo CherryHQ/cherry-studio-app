@@ -2,15 +2,18 @@ import { type ReactNode } from 'react';
 import { I18nManager, StyleSheet, type ViewProps } from 'react-native';
 import Animated, {
   type DerivedValue,
-  type SharedValue,
   useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { readingButtonSize, readingLens } from '../../../layout/reading-dock';
-import { composerHorizontalScreenInset } from '../../composer/utils/composer-dock-layout';
+import { dockMetrics } from '../../../layout/dock-metrics';
+import {
+  readingButtonSize,
+  type ReadingDockProgress,
+  readingLens,
+} from '../../../layout/reading-dock';
 import { Surface } from '../../surface';
 import { TactilePressable } from '../../tactile-pressable';
 import { BOTTOM_TAB_BAR_PILL_HEIGHT } from '../bottom-tab-bar.types';
@@ -19,9 +22,9 @@ type ReadingButtonProps = {
   children: ReactNode;
   expandLabel: string;
   minimized: DerivedValue<boolean>;
+  onExpand: () => void;
   pillWidth: number;
-  progress: SharedValue<number>;
-  requested: SharedValue<boolean>;
+  progress: ReadingDockProgress;
   slotCenter: number;
   testID?: string;
 };
@@ -32,16 +35,16 @@ export function ReadingButton({
   children,
   expandLabel,
   minimized,
+  onExpand,
   pillWidth,
   progress,
-  requested,
   slotCenter,
   testID,
 }: ReadingButtonProps) {
   const insets = useSafeAreaInsets();
   const rtl = I18nManager.isRTL;
   const direction = rtl ? -1 : 1;
-  const start = (rtl ? insets.right : insets.left) + composerHorizontalScreenInset;
+  const start = (rtl ? insets.right : insets.left) + dockMetrics.DOCK_HORIZONTAL_INSET;
   const travel = direction * (slotCenter - start - readingButtonSize / 2);
   const buttonProps = useAnimatedProps<ViewProps>(() => ({
     accessibilityElementsHidden: !minimized.get(),
@@ -83,7 +86,7 @@ export function ReadingButton({
         accessibilityState={{ expanded: false }}
         className="rounded-full"
         contentClassName="size-12 items-center justify-center"
-        onPress={() => requested.set(false)}
+        onPress={onExpand}
         scaleTo={1.08}
         testID={testID}
       >

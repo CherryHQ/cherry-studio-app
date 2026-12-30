@@ -37,7 +37,11 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { haptics } from '../../../haptics';
-import { NavigationReadingContext, readingTabExit } from '../../../layout/reading-dock';
+import {
+  NavigationReadingContext,
+  type ReadingDockProgress,
+  readingTabExit,
+} from '../../../layout/reading-dock';
 import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
@@ -134,7 +138,7 @@ type BottomTabBarSlotProps<TValue extends string> = {
   isActive: boolean;
   item: BottomTabBarItem<TValue>;
   onSelect: (value: TValue) => void;
-  readingProgress?: SharedValue<number>;
+  readingProgress?: ReadingDockProgress;
   slotsToSelection?: number;
   slotWidth?: number;
   reducedMotion: boolean;
@@ -1244,9 +1248,11 @@ export function BottomTabBarLoupe<TValue extends string>({
                     renderIconActive={showIndicator ? false : isActive}
                     renderItemWrapper={renderItemWrapper}
                     slotsToSelection={
-                      (committedVisibleIndex - visibleItems.indexOf(item)) * (isRTL ? -1 : 1)
+                      readingProgress
+                        ? (committedVisibleIndex - visibleItems.indexOf(item)) * (isRTL ? -1 : 1)
+                        : undefined
                     }
-                    slotWidth={slotWidth}
+                    slotWidth={readingProgress ? slotWidth : undefined}
                   />
                 </View>
               );
@@ -1313,9 +1319,9 @@ export function BottomTabBarLoupe<TValue extends string>({
         <ReadingButton
           expandLabel={reading.expandLabel}
           minimized={minimized}
+          onExpand={reading.actions.expand}
           pillWidth={pillWidth}
           progress={reading.progress}
-          requested={reading.requested}
           slotCenter={stripInset + (committedVisibleIndex + 0.5) * slotWidth}
           testID={testID ? `${testID}-expand` : undefined}
         >

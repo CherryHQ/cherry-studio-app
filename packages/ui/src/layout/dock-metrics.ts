@@ -1,5 +1,7 @@
 const WIDE_RAIL_WIDTH = 60;
 const VERTICAL_RAIL_WIDTH = 64;
+/** Align the compact field, reading button and floating conversation controls. */
+const DOCK_HORIZONTAL_INSET = 16;
 const DEFAULT_FLOATING_DOCK_ROW_HEIGHT = 46;
 const DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT = 48;
 const FLOATING_DOCK_CLEARANCE_GAP = 16;
@@ -44,6 +46,7 @@ export function resolveFloatingDockClearance(
 
 export const dockMetrics = {
   MASTER_COLUMN_WIDTH: 288,
+  DOCK_HORIZONTAL_INSET,
   WIDE_RAIL_WIDTH,
   VERTICAL_RAIL_WIDTH,
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,

@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { NavigationReadingContext } from '../../../layout/reading-dock';
@@ -314,13 +313,14 @@ describe('BottomTabBar.ios', () => {
   it('hands touches to the editor and expands without remounting or navigating', () => {
     const items = makeItems();
     const onValueChange = jest.fn();
-    const request = jest.fn();
+    const expand = jest.fn();
     let progress = 1;
     const reading = {
       enabled: true,
       expandLabel: 'Show menu',
-      progress: { get: () => progress } as SharedValue<number>,
-      requested: { set: request } as SharedValue<boolean>,
+      progress: { get: () => progress },
+      actions: { expand, requestCollapse: jest.fn() },
+      row: { reportAvailability: jest.fn(), release: jest.fn() },
     };
     const renderBar = (scope = reading) => (
       <NavigationReadingContext value={scope}>
@@ -344,7 +344,7 @@ describe('BottomTabBar.ios', () => {
       accessibilityElementsHidden: false,
     });
     act(() => button.props.onPress());
-    expect(request).toHaveBeenCalledWith(false);
+    expect(expand).toHaveBeenCalledTimes(1);
     expect(onValueChange).not.toHaveBeenCalled();
     progress = 0;
     expect(strip.props.animatedProps()).toMatchObject({

@@ -3,16 +3,25 @@ import type { SharedValue } from 'react-native-reanimated';
 
 import { dockMetrics } from './dock-metrics';
 
+export type ReadingDockProgress = Pick<SharedValue<number>, 'get'>;
+export type ReadingDockAvailability = 'available' | 'blocked' | 'editing';
+
 /** The shell owns one compact row. Only the focused conversation gets to drive it. */
 type ReadingDock = {
-  requested: SharedValue<boolean>;
-  progress: SharedValue<number>;
-  expandLabel: string;
+  progress: ReadingDockProgress;
+  actions: {
+    requestCollapse: () => void;
+    expand: () => void;
+  };
+  row: {
+    reportAvailability: (availability: ReadingDockAvailability) => void;
+    release: () => void;
+  };
 };
 
-export const NavigationReadingContext = createContext<(ReadingDock & { enabled: boolean }) | null>(
-  null,
-);
+export const NavigationReadingContext = createContext<
+  (ReadingDock & { enabled: boolean; expandLabel: string }) | null
+>(null);
 export const ConversationReadingContext = createContext<ReadingDock | null>(null);
 
 export const readingButtonSize = dockMetrics.DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT;

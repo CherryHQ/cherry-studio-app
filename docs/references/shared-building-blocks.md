@@ -148,6 +148,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
 | Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
 | Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
+| Compact conversation dock | CherryUI `NavigationDock.ReadingProvider` coordinates collapse and expansion. The field, reading button and task avatars share `dockMetrics.DOCK_HORIZONTAL_INSET` in [dock metrics](../../packages/ui/src/layout/dock-metrics.ts). |
 | Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) explains size and corner exceptions. [Oxlint](../../scripts/oxlint/cherryUiConfig.mts) defines the scope of each rule. |
 | Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |

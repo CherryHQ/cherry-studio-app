@@ -24,28 +24,27 @@ import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller
 import Animated, {
   Extrapolation,
   interpolate,
-  ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
   useAnimatedStyle,
   useDerivedValue,
-  withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { resolveFloatingDockBottomPadding } from '../../../../layout/dock-metrics';
-import { ConversationReadingContext, readingDrop } from '../../../../layout/reading-dock';
+import { dockMetrics, resolveFloatingDockBottomPadding } from '../../../../layout/dock-metrics';
+import {
+  ConversationReadingContext,
+  type ReadingDockAvailability,
+  readingDrop,
+} from '../../../../layout/reading-dock';
 import { ConversationEdgeContext } from '../../../../materials/conversation-edge';
 import { EdgeScrim } from '../../../../materials/edge-scrim';
 import { useNativeLiquidGlass } from '../../../../materials/use-glass-capabilities';
-import { duration, easing } from '../../../../motion';
-import { useLiveReducedMotion } from '../../../../motion-preferences';
 import { useLiquidBackdropId } from '../../../../utils/liquid-backdrop-context';
 import { ProgressiveBlur } from '../../../progressive-blur';
 import { resolveAndroidGlassSurface } from '../../../surface/surface-frame/android-glass-surface';
 import {
-  composerHorizontalScreenInset,
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '../../utils/composer-dock-layout';
@@ -276,7 +275,7 @@ export function ComposerDock({
   const dockPaddingStyle = useMemo(
     () => ({
       paddingBottom: bottomPadding + restingExtraOffset,
-      paddingHorizontal: isPresented ? 0 : composerHorizontalScreenInset,
+      paddingHorizontal: isPresented ? 0 : dockMetrics.DOCK_HORIZONTAL_INSET,
     }),
     [bottomPadding, isPresented, restingExtraOffset],
   );
@@ -332,13 +331,14 @@ export function ComposerDock({
           style={dockPaddingStyle}
         >
           {readingProgress && reading && readingPolicy ? (
-            <ComposerReadingMotion
+            <ComposerRowAvailability
               {...readingPolicy}
               compactHeight={expansion.meta.compactDockHeight}
               floor={bottomPadding + restingExtraOffset}
+              onAvailabilityChange={reading.row.reportAvailability}
+              onDraftChange={reading.actions.expand}
+              onRelease={reading.row.release}
               presented={expansion.meta.isPresentedSignal}
-              progress={readingProgress}
-              requested={reading.requested}
             />
           ) : null}
           {edge === 'system' ? (
@@ -397,72 +397,39 @@ export function ComposerDock({
   );
 }
 
-// Only the visible chat editor coordinates the strip. Neither drafts nor the animation
-// subscribe the shell or the transcript to frame-by-frame updates.
-function ComposerReadingMotion({
+// Only the focused editor measures whether it can share the navigation row.
+function ComposerRowAvailability({
   compactHeight,
   editingActive,
   floor,
   hasDraft,
+  onAvailabilityChange,
+  onDraftChange,
+  onRelease,
   presented,
-  progress,
-  requested,
 }: NonNullable<ComposerDockProps['readingPolicy']> & {
   compactHeight: SharedValue<number>;
   floor: number;
+  onAvailabilityChange: (availability: ReadingDockAvailability) => void;
+  onDraftChange: () => void;
+  onRelease: () => void;
   presented: SharedValue<boolean>;
-  progress: SharedValue<number>;
-  requested: SharedValue<boolean>;
 }) {
-  const reducedMotion = useLiveReducedMotion();
   const restingHeight = floor + composerActionSize + surfacePaddingTop + surfacePaddingBottom;
-  useLayoutEffect(
-    () => () => {
-      progress.set(0);
-      requested.set(false);
-    },
-    [progress, requested],
-  );
+  useLayoutEffect(() => onRelease, [onRelease]);
   // A scroll made while drafting must not fold the dock later on send or clear.
   useLayoutEffect(() => {
     if (!hasDraft) return;
-    requested.set(false);
-    return () => requested.set(false);
-  }, [hasDraft, requested]);
+    onDraftChange();
+    return onDraftChange;
+  }, [hasDraft, onDraftChange]);
 
-  useAnimatedReaction(
-    () => {
-      const height = compactHeight.get();
-      const editing = editingActive.get() || presented.get();
-      const compact = height > floor && height <= restingHeight + 1;
-      return {
-        minimize: !editing && !hasDraft && compact && requested.get(),
-        editing,
-        reducedMotion,
-      };
-    },
-    (next, previous) => {
-      if (
-        previous &&
-        next.minimize === previous.minimize &&
-        next.reducedMotion === previous.reducedMotion &&
-        next.editing === previous.editing
-      )
-        return;
-      const target = Number(next.minimize);
-      const remaining = Math.abs(target - progress.get());
-      // Play the same curve backwards from the current frame, even on a quick reversal.
-      progress.set(
-        next.reducedMotion || !remaining
-          ? target
-          : withTiming(target, {
-              duration: remaining * (next.editing ? duration.fast : duration.readingDock),
-              easing: next.editing ? easing.sheet : easing.linear,
-              reduceMotion: ReduceMotion.Never,
-            }),
-      );
-    },
-  );
+  useAnimatedReaction((): ReadingDockAvailability => {
+    if (editingActive.get() || presented.get()) return 'editing';
+    const height = compactHeight.get();
+    const compact = height > floor && height <= restingHeight + 1;
+    return !hasDraft && compact ? 'available' : 'blocked';
+  }, onAvailabilityChange);
   return null;
 }
 
