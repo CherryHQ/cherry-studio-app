@@ -220,6 +220,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Image: (props: Record<string, unknown>) => <MockView {...props} />,
     TactilePressable: jest.requireActual('react-native').Pressable,
     MessagePart: {
+      Status: MockView,
       Section: ({
         title,
         action,
@@ -270,6 +271,29 @@ describe('tool message detail sheets', () => {
     mockSetStringAsync.mockClear();
     mockToastShow.mockClear();
   });
+
+  it.each([
+    ['page', 'unchanged'],
+    ['unavailable', 'unavailable'],
+  ])(
+    'shows a settled browser outcome (%s) without exposing page or request data',
+    async (status, outcome) => {
+      const part = makeToolPart({
+        toolName: 'browser_use',
+        input: { command: { action: 'search', text: 'private query' } },
+        output: {
+          status,
+          ...(status === 'page' ? { outcome } : {}),
+          title: 'private title',
+          site: 'https://private.example',
+        },
+      });
+      await render(<MessagePartRenderer isStreaming={false} part={part} />);
+      expect(findText('browser.action.search · browser.result.' + outcome)).toHaveLength(1);
+      expect(findByTestID('browser-receipt').props.onPress).toBeUndefined();
+      expect(JSON.stringify(renderer?.toJSON())).not.toContain('private');
+    },
+  );
 
   it('opens generic tool details from the message status row', async () => {
     await render(

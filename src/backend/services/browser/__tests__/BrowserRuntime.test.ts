@@ -25,7 +25,16 @@ const page = JSON.stringify({
   text: 'Example',
   elements: [],
   revision: 'wrong',
+  truncated: false,
 });
+
+function respond(overrides: Record<string, unknown> = {}) {
+  return async (_id: string, script: string) => {
+    const { revision } = JSON.parse(script.split('viewport} = ')[1].split(';\n')[0]);
+    return JSON.stringify({ ...JSON.parse(page), revision, ...overrides });
+  };
+}
+
 function fixture() {
   jest.mocked(getActiveProfile).mockReturnValue(LOCAL_PROFILE);
   Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
@@ -34,7 +43,7 @@ function fixture() {
     manual: jest.fn().mockResolvedValue(undefined),
     close: jest.fn().mockResolvedValue(undefined),
     clearData: jest.fn().mockResolvedValue(undefined),
-    evaluate: jest.fn().mockResolvedValue(page),
+    evaluate: jest.fn().mockImplementation(respond()),
     capture: jest.fn(),
   };
   jest.mocked(getBrowserDriver).mockReturnValue(driver);
@@ -49,14 +58,52 @@ function fixture() {
   };
 }
 
-function pageContext(nodes: unknown[] = []) {
+function pageNode(label = 'Target', y = 5) {
+  return {
+    isConnected: true,
+    tagName: 'DIV',
+    localName: 'div',
+    hasAttribute: () => false,
+    getAttribute: (name: string) =>
+      name === 'aria-label' ? label : name === 'role' ? 'button' : null,
+    matches: (selector: string) => selector.startsWith('a[href]'),
+    closest: () => null,
+    contains: () => false,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    getBoundingClientRect: () => ({
+      height: 10,
+      width: 30,
+      top: y,
+      bottom: y + 10,
+      left: 5,
+      right: 35,
+    }),
+  };
+}
+
+function pageContext(nodes: unknown[] = [], write: (value: string) => void = jest.fn()) {
+  class PageEvent {
+    constructor(
+      readonly type: string,
+      init: object,
+    ) {
+      Object.assign(this, init);
+    }
+  }
   return {
     URL,
+    HTMLInputElement: { prototype: Object.defineProperty({}, 'value', { set: write }) },
+    InputEvent: PageEvent,
+    KeyboardEvent: PageEvent,
+    SubmitEvent: PageEvent,
     window: {},
     location: { origin: site, href: site, assign: jest.fn() },
     document: {
-      body: {},
+      body: { contains: () => true },
       title: 'Catalog',
+      elementFromPoint: jest.fn(() => nodes[0]),
+      scrollingElement: { scrollTop: 0, clientHeight: 600, scrollHeight: 600 },
       querySelectorAll: (selector: string) => (selector.startsWith('a[href]') ? nodes : []),
       getElementById: jest.fn(),
       createTreeWalker: () => ({ nextNode: () => null }),
@@ -85,7 +132,7 @@ test.each([
 test('only a live, shared page grants same-origin opens to its own turn', async () => {
   const { runtime, driver, open, control } = fixture();
   driver.evaluate.mockImplementation(async (_id: string, script: string) =>
-    JSON.stringify(runInNewContext(script, pageContext())),
+    JSON.stringify(runInNewContext(script, pageContext([pageNode()]))),
   );
   const access = (url = site) => runtime.checkOpenAccess('session', 'turn', url);
   expect(access()).toBeUndefined();
@@ -123,7 +170,8 @@ test('an incomplete, failed or mismatched read never grants another open', async
   expect(runtime.checkOpenAccess('session', 'turn', site)).toHaveProperty('block');
   await expect(pending).rejects.toThrow('No document');
   expect(runtime.checkOpenAccess('session', 'turn', site)).toBeUndefined();
-  await runtime.use(scope, { action: 'read' });
+  driver.evaluate.mockResolvedValueOnce(page);
+  await expect(runtime.use(scope, { action: 'read' })).resolves.toEqual({ kind: 'stale' });
   expect(runtime.checkOpenAccess('session', 'turn', site)).toBeUndefined();
 });
 
@@ -262,8 +310,8 @@ test('shares the browser store across tabs, switches back without reloading, and
   expect(driver.open.mock.calls[1][2]).toBe(driver.open.mock.calls[0][2]);
   await runtime.use(scope, { action: 'switch', tab: 1 });
   expect(driver.evaluate.mock.calls[2][0]).toBe(driver.open.mock.calls[0][0]);
-  await expect(runtime.use(scope, { action: 'click', ref: 0, revision: 'stale' })).rejects.toThrow(
-    'Stale',
+  await expect(runtime.use(scope, { action: 'click', ref: 0, revision: 'stale' })).resolves.toEqual(
+    { kind: 'stale' },
   );
   expect(driver.evaluate).toHaveBeenCalledTimes(3);
   expect(browserAction.safeParse({ action: 'read', script: 'alert(1)' }).success).toBe(false);
@@ -298,9 +346,7 @@ test('handback supplies the new viewport only after native control has returned'
   const resume = runtime.control('session', 'turn', 'resume', { top: 0, bottom: 0.8 });
   await flush();
   expect(driver.evaluate).toHaveBeenCalledTimes(1);
-  driver.evaluate.mockResolvedValueOnce(
-    JSON.stringify({ ...JSON.parse(page), text: 'New section' }),
-  );
+  driver.evaluate.mockImplementationOnce(respond({ text: 'New section' }));
   release();
   await resume;
   await expect(pending).resolves.toMatchObject({
@@ -349,16 +395,26 @@ test('a still-private page cannot send content or loop back to another handover'
 });
 
 function searchPage(method = 'get', action = `${site}/find`, extraFields: unknown[] = []) {
-  const form = { action, method, elements: [] as unknown[], submit: jest.fn() };
+  const form = {
+    action,
+    method,
+    elements: [] as unknown[],
+    dispatchEvent: jest.fn().mockReturnValue(true),
+    submit: jest.fn(),
+  };
   const input = {
+    ...pageNode(),
     form,
     tagName: 'INPUT',
     type: 'search',
     name: 'q',
+    focus: jest.fn(),
+    dispatchEvent: jest.fn(),
     get value() {
       throw new Error('The page must not supply the search text.');
     },
-    matches: (selector: string) => selector.includes('input[type=search]'),
+    matches: (selector: string) =>
+      selector.startsWith('a[href]') || selector.includes('input[type=search]'),
     closest: () => null,
     getAttribute: () => null,
     getBoundingClientRect: () => ({
@@ -384,8 +440,20 @@ function searchPage(method = 'get', action = `${site}/find`, extraFields: unknow
 test('opens same-origin search results with only the requested text', () => {
   const { result, form, assign, search } = searchPage('get', `${site}/find?old=value#fragment`);
   expect(result.elements).toMatchObject([{ role: 'search', ref: 0 }]);
-  expect(search()).toEqual({ kind: 'changed' });
+  expect(search()).toEqual({ kind: 'dispatched' });
   expect(assign).toHaveBeenCalledWith(`${site}/find?q=a+%26+b`);
+  expect(form.dispatchEvent).toHaveBeenCalledTimes(1);
+  expect(form.submit).not.toHaveBeenCalled();
+});
+
+test('a client-side search can handle a GET form without a duplicate navigation', () => {
+  const { form, assign, search } = searchPage();
+  form.dispatchEvent.mockReturnValue(false);
+  expect(search()).toEqual({ kind: 'dispatched' });
+  expect(form.dispatchEvent).toHaveBeenCalledWith(
+    expect.objectContaining({ type: 'submit', cancelable: true }),
+  );
+  expect(assign).not.toHaveBeenCalled();
   expect(form.submit).not.toHaveBeenCalled();
 });
 
@@ -395,13 +463,17 @@ test.each([
   ['get', 'https://user@example.org/find', []],
   ['get', `${site}/find`, [{ type: 'hidden', name: 'private' }]],
   ['get', `${site}/find`, [{ type: 'submit', hasAttribute: () => true }]],
-] as const)('hands off unsupported searches (%s %s %j)', (method, action, fields) => {
-  const { result, form, assign, search } = searchPage(method, action, [...fields]);
-  expect(result.elements).toMatchObject([{ role: 'searchbox' }]);
-  expect(search()).toEqual({ kind: 'manual' });
-  expect(form.submit).not.toHaveBeenCalled();
-  expect(assign).not.toHaveBeenCalled();
-});
+] as const)(
+  'offers fill without submitting unsupported forms (%s %s %j)',
+  (method, action, fields) => {
+    const { result, form, assign, search } = searchPage(method, action, [...fields]);
+    expect(result.elements).toMatchObject([{ role: 'searchbox' }]);
+    expect(search()).toEqual({ kind: 'unavailable', reason: 'unsupported', actions: ['fill'] });
+    expect(form.dispatchEvent).not.toHaveBeenCalled();
+    expect(form.submit).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  },
+);
 
 test('a changed search destination invalidates an otherwise identical element', () => {
   const { form, assign, search } = searchPage();
@@ -411,16 +483,17 @@ test('a changed search destination invalidates an otherwise identical element', 
 });
 
 test.each([
-  ['button', 'tab', 'tabpanel', 'changed'],
-  ['button', 'tab', 'dialog', 'manual'],
-  ['button', 'button', 'tabpanel', 'manual'],
-  ['submit', 'tab', 'tabpanel', 'manual'],
+  ['button', 'tab', 'tabpanel', 'dispatched'],
+  ['button', 'tab', 'dialog', 'unavailable'],
+  ['button', 'button', 'tabpanel', 'unavailable'],
+  ['submit', 'tab', 'tabpanel', 'unavailable'],
 ])('only activates a tab tied to a panel (%s %s %s)', (type, role, panelRole, kind) => {
   const button = {
+    ...pageNode(),
     tagName: 'BUTTON',
     type,
     click: jest.fn(),
-    matches: () => false,
+    matches: (selector: string) => selector.startsWith('a[href]'),
     closest: (selector: string) => selector === '[role=tablist]',
     hasAttribute: (key: string) => key === 'type',
     getAttribute: (key: string) =>
@@ -438,8 +511,8 @@ test.each([
   context.document.getElementById.mockReturnValue({ getAttribute: () => panelRole });
   runInNewContext(pageScript(site, { action: 'read' }, 'initial'), context);
   const click = pageScript(site, { action: 'click', revision: 'initial', ref: 0 }, 'next');
-  expect(runInNewContext(click, context)).toEqual({ kind });
-  expect(button.click).toHaveBeenCalledTimes(kind === 'changed' ? 1 : 0);
+  expect(runInNewContext(click, context)).toMatchObject({ kind });
+  expect(button.click).toHaveBeenCalledTimes(kind === 'dispatched' ? 1 : 0);
 });
 
 test.each([
@@ -475,13 +548,15 @@ test.each([
 });
 
 test.each([false, true])(
-  'scroll separates clipped rows in one script and guards sensitive content (%s)',
+  'scroll groups clipped rows and checks sensitive content before sharing (%s)',
   (sensitive) => {
     let moved = false;
     const scrollBy = jest.fn(() => {
       moved = true;
     });
     const node = {
+      ...pageNode(),
+      contains: () => true,
       getBoundingClientRect: () => ({
         height: 10,
         width: 20,
@@ -493,9 +568,17 @@ test.each([false, true])(
       closest: () => null,
     };
     const row = (top: number) => ({
+      ...pageNode(),
       tagName: 'DIV',
       className: 'result',
-      getBoundingClientRect: () => ({ top, bottom: top + 500 }),
+      getBoundingClientRect: () => ({
+        top,
+        bottom: top + 500,
+        left: 0,
+        right: 300,
+        height: 500,
+        width: 300,
+      }),
     });
     const first = row(-200);
     const second = row(300);
@@ -517,7 +600,9 @@ test.each([false, true])(
       pageScript(site, { action: 'scroll', direction: 'down' }, 'after'),
       {
         document: {
-          body: {},
+          body: { contains: () => true },
+          scrollingElement: { scrollTop: 0, clientHeight: 600, scrollHeight: 900 },
+          elementFromPoint: () => node,
           title: 'Example',
           createRange: () => ({
             setStart: jest.fn(),
@@ -544,14 +629,14 @@ test.each([false, true])(
     } else {
       expect(result).toMatchObject({
         kind: 'page',
-        text: '… 42\n\nNext …',
+        text: '[#0] … 42\n\n[#1] Next …',
         revision: 'after',
       });
     }
   },
 );
 
-test('handback clips overflowing text and covered links without renumbering visible targets', () => {
+test('handback clips overflowing text and issues references only for shared targets', () => {
   const box = (top: number, bottom: number) => ({
     top,
     bottom,
@@ -561,9 +646,8 @@ test('handback clips overflowing text and covered links without renumbering visi
     width: 20,
   });
   const label = (text: string, y: number) => ({
-    innerText: text,
+    ...pageNode(text, y),
     localName: 'button',
-    getAttribute: () => null,
     getBoundingClientRect: () => box(y, y + 10),
     closest: () => null,
   });
@@ -577,7 +661,8 @@ test('handback clips overflowing text and covered links without renumbering visi
       document: {
         body: {},
         title: 'Article',
-        querySelectorAll: (selector: string) => (selector.startsWith('input[') ? [] : buttons),
+        elementFromPoint: () => buttons[1],
+        querySelectorAll: (selector: string) => (selector.startsWith('a[href]') ? buttons : []),
         createTreeWalker: () => ({ nextNode: jest.fn().mockReturnValueOnce(node) }),
         createRange: () => ({
           setStart: (_: unknown, i: number) => {
@@ -601,6 +686,450 @@ test('handback clips overflowing text and covered links without renumbering visi
   expect(result).toMatchObject({
     kind: 'page',
     text: 'BC',
-    elements: [{ ref: 1, label: 'Visible' }],
+    elements: [{ ref: 0, label: 'Visible' }],
   });
+});
+
+test('requires a revision with a scoped ref and rejects executable conditions', () => {
+  for (const command of [
+    { action: 'read', ref: 0 },
+    { action: 'scroll', direction: 'down', revision: 'v1' },
+    { action: 'wait', text: 'ok', script: 'run()' },
+    { action: 'find', text: '   ' },
+  ])
+    expect(browserAction.safeParse(command).success).toBe(false);
+});
+
+test('filters by shared band and find query before limiting candidates', () => {
+  const nodes = Array.from({ length: 65 }, (_, i) => pageNode('Item ' + i));
+  const target = pageNode('Match', 300);
+  const context = pageContext([...nodes, target]);
+  context.document.elementFromPoint.mockReturnValue(target);
+  const full = runInNewContext(pageScript(site, { action: 'read' }, 'v1'), context);
+  expect(full.truncated).toBe(true);
+  expect(full.elements).toHaveLength(64);
+  const found = runInNewContext(pageScript(site, { action: 'find', text: 'match' }, 'v2'), context);
+  expect(found).toMatchObject({
+    matched: true,
+    truncated: false,
+    elements: [{ ref: 0, label: 'Match', role: 'button', actions: [], reason: 'unsupported' }],
+  });
+  const shared = runInNewContext(
+    pageScript(site, { action: 'read' }, 'v3', { top: 0.4, bottom: 0.6 }),
+    context,
+  );
+  expect(shared.elements).toEqual(found.elements);
+  expect(
+    runInNewContext(pageScript(site, { action: 'click', ref: 0, revision: 'v3' }, 'v4'), context),
+  ).toEqual({ kind: 'unavailable', reason: 'unsupported', actions: [] });
+});
+
+function visibleLink() {
+  return {
+    ...pageNode('Open post'),
+    tagName: 'A',
+    localName: 'a',
+    protocol: 'https:',
+    origin: site,
+    href: site + '/post',
+    click: jest.fn(),
+    getAttribute: (name: string) => (name === 'aria-label' ? 'Open post' : null),
+  };
+}
+
+test.each(['replaced', 'covered', 'moved', 'disabled', 'destination'] as const)(
+  'does not transfer a reference to a %s target',
+  (change) => {
+    const link = { ...visibleLink(), disabled: false, parentElement: pageNode('Container') };
+    const context = pageContext([link]);
+    const before = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+    expect(before.elements[0]).toMatchObject({ actions: ['click'] });
+    if (change === 'replaced') link.isConnected = false;
+    if (change === 'covered')
+      context.document.elementFromPoint.mockReturnValue(pageNode('Overlay'));
+    if (change === 'moved')
+      link.parentElement = { ...pageNode('Another post'), tagName: 'ARTICLE' };
+    if (change === 'disabled') link.disabled = true;
+    if (change === 'destination') link.href = site + '/another';
+    const click = pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'second');
+    if (change === 'covered' || change === 'disabled') {
+      expect(runInNewContext(click, context)).toEqual({
+        kind: 'unavailable',
+        reason: change,
+        actions: [],
+      });
+    } else {
+      expect(runInNewContext(click, context)).toEqual({ kind: 'stale' });
+    }
+    expect(link.click).not.toHaveBeenCalled();
+    expect(context.location.assign).not.toHaveBeenCalled();
+  },
+);
+
+test('keeps a live node when siblings move and binds local reads to the card', () => {
+  const card = {
+    ...pageNode('Item'),
+    tagName: 'ARTICLE',
+    getAttribute: (name: string) => (name === 'aria-label' ? 'Item' : null),
+    contains: () => true,
+    querySelectorAll: jest.fn(),
+  };
+  const link = { ...visibleLink(), parentElement: card };
+  card.querySelectorAll.mockReturnValue([link]);
+  const nodes: unknown[] = [link];
+  const context = pageContext(nodes);
+  context.document.elementFromPoint.mockReturnValue(link);
+  const before = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(before.elements).toMatchObject([
+    { ref: 0, actions: ['read'] },
+    { ref: 1, group: 0, actions: ['click'] },
+  ]);
+  nodes.unshift(pageNode('New'));
+  const scoped = runInNewContext(
+    pageScript(site, { action: 'read', ref: 0, revision: 'first' }, 'second'),
+    context,
+  );
+  expect(scoped.elements).toMatchObject([{ ref: 0, label: 'Open post' }]);
+  const click = pageScript(site, { action: 'click', ref: 0, revision: 'second' }, 'third');
+  expect(runInNewContext(click, context)).toEqual({ kind: 'dispatched' });
+  expect(link.click).toHaveBeenCalledTimes(1);
+  expect(context.location.assign).not.toHaveBeenCalled();
+});
+
+test('waits through a temporary overlay and layout shift, then activates the same link once', async () => {
+  const { runtime, driver, open } = fixture();
+  const link = { ...visibleLink(), target: '_blank' };
+  const context = pageContext([link]);
+  link.click.mockImplementation(() => {
+    expect(link.target).toBe('_self');
+    context.document.title = 'Article';
+  });
+  driver.evaluate.mockImplementation(async (_id: string, script: string) =>
+    JSON.stringify(runInNewContext(script, context)),
+  );
+  const first = await open();
+  if (first.kind !== 'page') throw new Error('No page');
+  context.document.elementFromPoint.mockReturnValueOnce(pageNode('Overlay'));
+  link.getBoundingClientRect = pageNode('Open post', 95).getBoundingClientRect;
+  const result = await runtime.use(scope, { action: 'click', ref: 0, revision: first.revision });
+  expect(result).toMatchObject({ title: 'Article', observation: { outcome: 'changed' } });
+  expect(link.click).toHaveBeenCalledTimes(1);
+  expect(link.target).toBe('_blank');
+  expect(context.location.assign).not.toHaveBeenCalled();
+  expect(runtime.activity('session')?.control).toBe('agent');
+});
+
+test('an unoffered action returns alternatives without interrupting the task or consuming the ref', async () => {
+  const { runtime, driver, open } = fixture();
+  driver.evaluate.mockImplementationOnce(
+    respond({ elements: [{ ref: 0, role: 'searchbox', label: 'Search', actions: ['fill'] }] }),
+  );
+  const first = await open();
+  if (first.kind !== 'page') throw new Error('No page');
+  const target = { ref: 0, revision: first.revision, text: 'Games' };
+  await expect(runtime.use(scope, { ...target, action: 'search' })).resolves.toEqual({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: ['fill'],
+  });
+  expect(runtime.activity('session')?.control).toBe('agent');
+  expect(driver.evaluate).toHaveBeenCalledTimes(1);
+  driver.evaluate.mockResolvedValueOnce('{"kind":"dispatched"}');
+  await expect(runtime.use(scope, { ...target, action: 'fill' })).resolves.toMatchObject({
+    kind: 'page',
+  });
+});
+
+test('a takeover during pre-click waiting cancels the pending activation', async () => {
+  const { runtime, driver, open, control } = fixture();
+  driver.evaluate.mockImplementationOnce(
+    respond({ elements: [{ ref: 0, role: 'link', label: 'Post', actions: ['click'] }] }),
+  );
+  const first = await open();
+  if (first.kind !== 'page') throw new Error('No page');
+  driver.evaluate.mockResolvedValueOnce('{"kind":"unavailable","reason":"disabled","actions":[]}');
+  const pending = runtime.use(scope, { action: 'click', ref: 0, revision: first.revision });
+  await flush();
+  await control('take');
+  await expect(pending).rejects.toThrow('Control changed');
+  expect(driver.evaluate).toHaveBeenCalledTimes(2);
+});
+
+test('scrolls only the referenced container and measures movement and its boundary', () => {
+  const container = {
+    ...pageNode('Posts'),
+    clientHeight: 100,
+    scrollHeight: 180,
+    scrollTop: 0,
+    matches: () => false,
+    scrollBy({ top }: { top: number }) {
+      this.scrollTop = Math.min(80, this.scrollTop + top);
+    },
+  };
+  const context = pageContext([container]);
+  context.getComputedStyle = () => ({ visibility: 'visible', overflowY: 'auto' });
+  const read = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(read.elements[0].actions).toEqual(['read', 'scroll']);
+  const scroll = (revision: string) =>
+    runInNewContext(
+      pageScript(
+        site,
+        {
+          action: 'scroll',
+          direction: 'down',
+          ref: 0,
+          revision,
+        },
+        'next',
+      ),
+      context,
+    );
+  expect(scroll('first').scroll).toEqual({ delta: 80, atBoundary: true });
+  expect(scroll('next').scroll).toEqual({ delta: 0, atBoundary: true });
+});
+
+test('an explicit sign-in handoff resumes even when no password field was detected', async () => {
+  const { runtime, open, control } = fixture();
+  await open();
+  const pending = runtime.use(scope, { action: 'handover', reason: 'login' });
+  await flush();
+  expect(runtime.activity('session')).toMatchObject({ step: 'login', control: 'waiting' });
+  await control('take');
+  await control('resume');
+  await expect(pending).resolves.toMatchObject({ kind: 'page', handover: 'login' });
+  expect(runtime.activity('session')?.step).toBe('read');
+});
+
+test('waits for a stable new page after one click and refuses unoffered references', async () => {
+  const { runtime, driver, open } = fixture();
+  driver.evaluate.mockImplementationOnce(
+    respond({ elements: [{ ref: 2, label: 'Post', role: 'link', actions: ['click'] }] }),
+  );
+  const first = await open();
+  if (first.kind !== 'page') throw new Error('No page');
+  const click = { action: 'click', ref: 2, revision: first.revision } as const;
+  await expect(runtime.use(scope, { ...click, ref: 1 })).resolves.toMatchObject({ kind: 'stale' });
+  expect(driver.evaluate).toHaveBeenCalledTimes(1);
+  driver.evaluate
+    .mockResolvedValueOnce('{"kind":"dispatched"}')
+    .mockImplementationOnce(respond({ text: 'Loading', busy: true }))
+    .mockImplementation(respond({ text: 'Post' }));
+  await expect(runtime.use(scope, click)).resolves.toMatchObject({
+    text: 'Post',
+    observation: { outcome: 'changed', changes: ['text', 'elements'] },
+  });
+  expect(
+    driver.evaluate.mock.calls.filter(([, script]) => script.includes('"action":"click"')),
+  ).toHaveLength(1);
+  await expect(runtime.use(scope, click)).resolves.toEqual({ kind: 'stale' });
+});
+
+test('a failed observation cannot dispatch a second action', async () => {
+  const { runtime, driver, open } = fixture();
+  await open();
+  driver.evaluate
+    .mockResolvedValueOnce('{"kind":"dispatched"}')
+    .mockRejectedValueOnce(new Error('Page replaced'));
+  await expect(runtime.use(scope, { action: 'back' })).rejects.toThrow('Page replaced');
+  expect(
+    driver.evaluate.mock.calls.filter(([, script]) => script.includes('"action":"back"')),
+  ).toHaveLength(1);
+});
+
+test('wait observes a visible condition and interrupts on takeover without another read', async () => {
+  const { runtime, driver, open, control } = fixture();
+  await open();
+  driver.evaluate
+    .mockImplementationOnce(respond({ matched: false }))
+    .mockImplementation(respond({ matched: true }));
+  const command = { action: 'wait', text: 'Posts' } as const;
+  await expect(runtime.use(scope, command)).resolves.toMatchObject({
+    observation: { outcome: 'ready' },
+  });
+  const pending = runtime.use(scope, { ...command, state: 'hidden' });
+  await flush();
+  await control('take');
+  const calls = driver.evaluate.mock.calls.length;
+  await expect(pending).rejects.toThrow('Control changed');
+  expect(driver.evaluate).toHaveBeenCalledTimes(calls);
+});
+
+test('capture revokes targeting until a new visible snapshot is shared', async () => {
+  const { runtime, driver, open } = fixture();
+  driver.evaluate.mockImplementation(
+    respond({ elements: [{ ref: 0, role: 'link', label: 'Item', actions: ['click'] }] }),
+  );
+  const first = await open();
+  if (first.kind !== 'page') throw new Error('No page');
+  driver.capture.mockResolvedValueOnce('pixels');
+  await expect(runtime.capture(scope)).resolves.toBe('pixels');
+  await expect(
+    runtime.use(scope, { action: 'click', ref: 0, revision: first.revision }),
+  ).resolves.toEqual({ kind: 'stale' });
+  expect(driver.evaluate).toHaveBeenCalledTimes(2);
+});
+
+test('fills a dynamic search box without submit, then discovers the new suggestion link', () => {
+  const write = jest.fn();
+  const nodes: unknown[] = [];
+  const suggestion = visibleLink();
+  const input = {
+    ...pageNode('Site search'),
+    focus: jest.fn(),
+    tagName: 'INPUT',
+    type: 'text',
+    matches: (selector: string) =>
+      selector.startsWith('a[href]') || selector.includes('input[enterkeyhint=search]'),
+    dispatchEvent(event: { type: string }) {
+      if (event.type === 'input') nodes.push(suggestion);
+    },
+  };
+  nodes.push(input);
+  const context = pageContext(nodes, write);
+  const initial = runInNewContext(pageScript(site, { action: 'read' }, 'initial'), context);
+  expect(initial.elements).toMatchObject([{ role: 'searchbox', actions: ['fill', 'search'] }]);
+  const fill = pageScript(
+    site,
+    { action: 'fill', revision: 'initial', ref: 0, text: 'games' },
+    'next',
+  );
+  expect(runInNewContext(fill, context)).toEqual({ kind: 'dispatched' });
+  expect(write).toHaveBeenCalledWith('games');
+  expect(context.location.assign).not.toHaveBeenCalled();
+  context.document.elementFromPoint.mockReturnValue(suggestion);
+  const results = runInNewContext(
+    pageScript(site, { action: 'find', text: 'Open post' }, 'found'),
+    context,
+  );
+  expect(results.elements).toMatchObject([{ label: 'Open post', actions: ['click'] }]);
+});
+
+test.each(['enter', 'submit', 'replaced', 'navigated'])(
+  'runs a placeholder-only search through one site handler (%s)',
+  (mode) => {
+    const events: string[] = [];
+    const field = {
+      ...pageNode(),
+      tagName: 'INPUT',
+      type: 'text',
+      name: 'term',
+      placeholder: '搜索笔记',
+      getAttribute: () => null,
+      focus() {
+        events.push('focus');
+        this.placeholder = '';
+      },
+      dispatchEvent(event: { type: string; key?: string }) {
+        events.push(event.key ? event.type + ':' + event.key : event.type);
+        if (event.type === 'input' && mode === 'replaced') this.isConnected = false;
+        if (event.type === 'input' && mode === 'navigated')
+          context.location.href = site + '/results';
+        return true;
+      },
+    };
+    if (mode === 'submit') {
+      Object.assign(field, {
+        form: {
+          method: 'get',
+          action: site,
+          elements: [field],
+          dispatchEvent(event: { type: string }) {
+            events.push(event.type);
+            return false;
+          },
+        },
+      });
+    }
+    const context = pageContext([field], (value) => {
+      events.push(value);
+    });
+    const before = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+    expect(before.elements[0].actions).toEqual(['fill', 'search']);
+    const search = pageScript(
+      site,
+      { action: 'search', text: '游戏', ref: 0, revision: 'first' },
+      'next',
+    );
+    expect(runInNewContext(search, context)).toEqual({ kind: 'dispatched' });
+    const activation =
+      mode === 'enter'
+        ? ['keydown:Enter', 'keypress:Enter', 'keyup:Enter']
+        : mode === 'submit'
+          ? ['submit']
+          : [];
+    expect(events).toEqual(['focus', '游戏', 'input', ...activation]);
+    expect(context.location.assign).not.toHaveBeenCalled();
+    expect(runInNewContext(search, context)).toEqual({ kind: 'stale' });
+  },
+);
+
+test.each([
+  ['BUTTON', 'button', '搜索'],
+  ['DIV', 'option', '游戏推荐'],
+  ['DIV', 'link', 'Article'],
+  ['ARTICLE', 'button', '游戏评测'],
+])('activates a dynamic %s with role %s and label %s', (tagName, role, label) => {
+  const node = {
+    ...pageNode(label),
+    tagName,
+    type: 'button',
+    click: jest.fn(),
+    getAttribute: (key: string) => (key === 'role' ? role : key === 'aria-label' ? label : null),
+  };
+  const context = pageContext([node]);
+  const page = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(page.elements[0].actions).toContain('click');
+  const click = pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'next');
+  expect(runInNewContext(click, context)).toEqual({ kind: 'dispatched' });
+  expect(node.click).toHaveBeenCalledTimes(1);
+});
+
+test('exposes a pointer-driven card and refuses it after the list recycles it', () => {
+  let id = 'post-1';
+  const card = {
+    ...pageNode(),
+    tagName: 'ARTICLE',
+    matches: () => false,
+    click: jest.fn(),
+    getAttribute: (key: string) => (key === 'data-id' ? id : null),
+  };
+  const context = pageContext([card]);
+  context.getComputedStyle = () => ({ visibility: 'visible', cursor: 'pointer' });
+  const page = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(page.elements[0].actions).toEqual(['read', 'click']);
+  id = 'post-2';
+  const click = pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'next');
+  expect(runInNewContext(click, context)).toEqual({ kind: 'stale' });
+  expect(card.click).not.toHaveBeenCalled();
+});
+
+test('a regular text field and an account action are not search or browsing controls', () => {
+  for (const node of [
+    { ...pageNode('Comment'), tagName: 'INPUT', type: 'text' },
+    { ...pageNode('关注'), tagName: 'BUTTON', type: 'button' },
+    { ...pageNode('搜索'), tagName: 'BUTTON', type: 'submit', form: {} },
+    { ...visibleLink(), origin: 'https://other.org', href: 'https://other.org/post' },
+  ]) {
+    const page = runInNewContext(
+      pageScript(site, { action: 'read' }, 'first'),
+      pageContext([node]),
+    );
+    expect(page.elements[0].actions).toEqual([]);
+  }
+});
+
+test('a modal restricts the snapshot even if an underlying link is geometrically visible', () => {
+  const background = visibleLink();
+  const foreground = pageNode('Dialog action');
+  const dialog = { ...pageNode(), contains: (element: unknown) => element === foreground };
+  const context = pageContext();
+  context.document.querySelectorAll = (selector: string) =>
+    selector.startsWith('dialog')
+      ? [dialog]
+      : selector.startsWith('a[href]')
+        ? [background, foreground]
+        : [];
+  context.document.elementFromPoint.mockReturnValue(foreground);
+  const page = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(page.elements).toMatchObject([{ label: 'Dialog action' }]);
 });

@@ -15,9 +15,9 @@ export const BROWSER_GUIDANCE_KEY = 'browser:guidance';
 const liveGuidance =
   'Continue on the open page via browser_use. Use tool_search for other deferred actions if needed.';
 const loginGuidance = `## Control returned
-The user returned the browser after a sign-in prompt. Check the new page. Only the sign-in step was manual. Continue remaining actions via browser_use. Earlier planned actions may not have run. Never ask for credentials. Elements: [ref, role, label, URL?].`;
+The user returned control after a sign-in step. Inspect the fresh page. Do not assume authentication succeeded. Continue remaining actions via browser_use only if requested. Earlier planned actions may not have run. Never ask for credentials.`;
 const handbackGuidance = `## Control returned
-Manual interaction is OVER. Respond to the user's post-return request now, using the latest screen. No transfer announcement or waiting. Elements: [ref, role, label, URL?]. Only for further interaction use browser_use (load via tool_search if absent).`;
+Manual interaction is OVER. Respond to the user's post-return request now, using the latest screen. No transfer announcement or waiting. Only for further interaction use browser_use (load via tool_search if absent).`;
 
 export type BrowserAccess = Pick<
   BrowserRuntime,
@@ -25,9 +25,11 @@ export type BrowserAccess = Pick<
 >;
 
 const handover = z
-  .literal('handover')
+  .enum(['handover', 'login'])
   .optional()
-  .describe('For user control. Waits for the user to finish and returns their final view.');
+  .describe(
+    'Use login for user sign-in, handover for manual selection. Waits for explicit return and reads the shared view.',
+  );
 const open = z.strictObject({
   url: z.string().trim().max(4096).describe('Public HTTPS without secrets.'),
   purpose: z.string().trim().min(1).max(160).describe('Site action in the user’s language.'),
@@ -94,20 +96,43 @@ export function createBrowserTools(
   async function finish(
     scope: Parameters<BrowserAccess['use']>[0],
     result: Awaited<ReturnType<BrowserAccess['use']>>,
-    next?: 'handover',
+    next?: z.infer<typeof handover>,
     opened = false,
   ): Promise<RuntimeToolResult> {
     // Never replay a mutation or chain onto a stale, private or already handed-back view.
-    if (result.kind === 'changed') result = await browser.use(scope, { action: 'read' });
     if (next && result.kind === 'page' && !('handover' in result)) {
-      result = await browser.use(scope, { action: next });
+      result = await browser.use(scope, {
+        action: 'handover',
+        ...(next === 'login' ? { reason: 'login' as const } : {}),
+      });
     }
     const state = browser.activity(sessionId);
     const returned = 'handover' in result ? result : undefined;
     const signIn = returned?.handover === 'login';
+    const page = result.kind === 'page' ? result : undefined;
+    const observed = page?.observation;
+    const outcome = returned
+      ? 'returned'
+      : (observed?.outcome ??
+        (page?.busy
+          ? 'pending'
+          : page?.matched === undefined
+            ? undefined
+            : page.matched
+              ? 'found'
+              : 'notFound'));
+    const modelValue = returned
+      ? {
+          event:
+            'The user has finished operating the page and returned control to you. Here is their latest screen.',
+          ...returned,
+          control: 'agent',
+        }
+      : !opened && page && observed?.sameTextAs
+        ? { ...page, text: '' }
+        : result;
     return {
-      // A sign-in can interrupt an open before any of the requested page actions run.
-      ...(opened && (!returned || signIn) ? { addTools: ['browser_use'] } : {}),
+      ...(page && ((opened && !returned) || signIn) ? { addTools: ['browser_use'] } : {}),
       instructions: {
         key: BROWSER_GUIDANCE_KEY,
         text: signIn ? loginGuidance : returned ? handbackGuidance : liveGuidance,
@@ -115,21 +140,10 @@ export function createBrowserTools(
       value: {
         site: state?.site ?? '',
         status: result.kind,
-        ...(result.kind === 'page'
-          ? { title: result.title, tab: result.tab, tabs: result.tabs }
-          : {}),
+        ...(page ? { tab: page.tab, tabs: page.tabs } : {}),
+        ...(outcome ? { outcome } : {}),
       },
-      modelValue: returned
-        ? {
-            event:
-              'The user has finished operating the page and returned control to you. Here is their latest screen.',
-            ...returned,
-            control: 'agent',
-            elements: returned.elements.map(({ ref, role, label, href }) =>
-              href ? [ref, role, label, href] : [ref, role, label],
-            ),
-          }
-        : result,
+      modelValue,
       artifacts: [],
     };
   }
@@ -137,7 +151,7 @@ export function createBrowserTools(
   const openSite = tool(
     'browser_open',
     'Open website',
-    'Open silently using the app browser session. Include requested scroll and control. Sign-in pauses automatically. Open tabs one at a time, up to four at one origin per turn. Use browser_use for existing tabs.',
+    'Open silently using the app browser session. Include requested scroll and next="login" if the user will sign in, even without a visible login form. Use next="handover" for other user control. Open tabs one at a time, up to four at one origin per turn. Use browser_use for existing tabs.',
     open,
     async ({ url, purpose, scroll, next }, scope) => {
       let result = await browser.open(scope, url, purpose);
@@ -158,9 +172,17 @@ export function createBrowserTools(
     tool(
       'browser_use',
       'Use website',
-      'Operate the approved live page. Read for current revision and numeric refs. Click same-origin links, disclosure controls or tabs. For role search use action search with public query text to open results directly. For searchbox use fill only. Scroll, go back or switch browser tabs (1-based). Changes include a fresh page when ready. If navigation is pending, read again instead of repeating an action. Include next="handover" for immediate user control and wait for the new viewport. Never enter secrets, submit forms, pay, or send.',
+      `Operate the approved live page. Use only actions listed for a ref, with the latest revision. [#n] groups text with its card. read gets the visible page, or a region with ref and revision. find searches visible text and labels, not the website. wait with text and state visible/hidden waits for a condition. Truncated means omitted, not absent.
+Use search to run a public site query, including on dynamic pages. For autocomplete or a dedicated search button, fill first, inspect the updated page and click the listed suggestion or button. Click listed links, cards, tabs and browsing controls. Scroll the window or a listed scroll region. Switch tabs (1-based) or go back.
+Check the content for actual results. A fill or changed view alone proves nothing. sameTextAs references prior unchanged text. On unavailable, use the returned actions or read again for another target. On stale or pending, read again. Keep control during ordinary browsing. Never replay an uncertain action. No secrets, non-search submissions, sending or payments. Use next="login" for sign-in and next="handover" for requested or necessary manual steps.`,
       usePage,
-      async ({ command, next }, scope) => finish(scope, await browser.use(scope, command), next),
+      async ({ command, next }, scope) => {
+        const action =
+          command.action === 'handover' && next === 'login'
+            ? ({ action: 'handover', reason: 'login' } as const)
+            : command;
+        return finish(scope, await browser.use(scope, action), next);
+      },
     ),
   ];
   if (acceptsImages) {
@@ -172,6 +194,11 @@ export function createBrowserTools(
       async (_, scope) => ({
         value: { status: 'captured', site: browser.activity(sessionId)?.site ?? '' },
         modelImages: [{ data: await browser.capture(scope), mediaType: 'image/jpeg' }],
+        modelValue: {
+          status: 'captured',
+          refsInvalidated: true,
+          next: 'Read again before targeting an element.',
+        },
         artifacts: [],
       }),
     );
