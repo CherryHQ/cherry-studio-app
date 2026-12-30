@@ -1,0 +1,31 @@
+name: Peach
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+jobs:
+  live:
+    name: Live simulator
+    if: >-
+      github.event_name == 'push' || (!github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.id == github.event.repository.id)
+    runs-on: ubuntu-latest
+    # a change to native code compiles it, anything else loads the saved result
+    timeout-minutes: 180
+    concurrency:
+      group: peach-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: sootbean/soot-preview-action@v1
+        with:
+          mode: build
+          platform: ios
+          start: pnpm dev
