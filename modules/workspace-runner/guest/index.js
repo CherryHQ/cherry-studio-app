@@ -268,8 +268,13 @@ export async function withWorkspace(sdk, options, task, session) {
     // requests a second guest sync and can time out waiting for a new block flush.
     options.report?.('checkpoint');
     const syncOptions = { user: 'root', signal: options.signal };
+    // The snapshot already has a durable copy of clean file pages on disk.
+    // Reclaim those pages before copying RAM, leaving live interpreter heaps intact.
+    const syncScript = options.saving
+      ? '/bin/busybox sync; echo 1 2>/dev/null > /proc/sys/vm/drop_caches || :'
+      : syncResident;
     const sync = reusable
-      ? await vm.exec('/bin/sh', ['-ec', syncResident], syncOptions)
+      ? await vm.exec('/bin/sh', ['-ec', syncScript], syncOptions)
       : await vm.exec('sync', [], syncOptions);
     if (sync.exitCode !== 0) throw new Error('Workspace sync failed');
     await disk.flush();

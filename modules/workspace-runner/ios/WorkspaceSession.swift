@@ -399,9 +399,11 @@ final class WorkspaceSession {
       guard let self, let snapshot = self.snapshot, let bytes = self.snapshotBuffer(value) else { return false }
       return (try? snapshot.save(metadata, bytes, open: self.file)) == true
     }
+    let headroom: @convention(block) () -> Double = { Double(os_proc_available_memory()) }
+    js.setObject(headroom, forKeyedSubscript: "workspaceSnapshotHeadroom" as NSString)
     js.setObject(info, forKeyedSubscript: "workspaceSnapshotInfo" as NSString)
     js.setObject(load, forKeyedSubscript: "workspaceLoadSnapshot" as NSString)
-    js.setObject(save, forKeyedSubscript: "workspaceSaveSnapshotMemory" as NSString)
+    js.setObject(save, forKeyedSubscript: "workspaceSaveSnapshot" as NSString)
     js.setObject(sourceSize, forKeyedSubscript: "workspaceSourceSize" as NSString)
     js.setObject(resize, forKeyedSubscript: "workspaceResize" as NSString)
     js.setObject(stage, forKeyedSubscript: "workspaceStage" as NSString)

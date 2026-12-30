@@ -68,20 +68,24 @@ test('corrupt bytes abort restore before creating a guest or dispatching any wor
   expect(create).not.toHaveBeenCalled();
 });
 
-test('a native memory stream fits the used pages even after a cold tier change', async () => {
-  const { machine, options, cache, disk, sdk } = fixture();
-  cache.direct = true;
+test('a prewarm that consumed the available memory never starts an expensive copy', async () => {
+  const { machine, options, cache, sdk } = fixture();
+  cache.headroom = () => 120 * 1024 * 1024;
   await saveWorkspace(sdk, machine, options);
-  const [meta, memory] = cache.save.mock.calls[0];
-  expect(memory.byteLength).toBe(65536);
-  expect(sdk.encodeSnapshot.mock.calls[0][0].memory.byteLength).toBe(0);
-  cache.info = () => meta;
-  const create = jest.fn(async (restore) => {
-    expect(restore.memory.buffer).toBe(cache.load.mock.calls[0][0]);
-    throw new Error('test reached attach');
-  });
-  await expect(restoreWorkspace(sdk, options, disk, { memoryMiB: 0 }, create)).rejects.toThrow(
-    'test reached attach',
+  expect(machine.vm.snapshot).not.toHaveBeenCalled();
+  expect(cache.save).not.toHaveBeenCalled();
+  expect(machine.lifecycle.saveFailed).toBe(true);
+});
+
+test('iOS can recover live pages when its new cold boot would choose a smaller tier', async () => {
+  const { machine, options, cache, disk, sdk } = fixture();
+  cache.headroom = () => 660 * 1024 * 1024;
+  await saveWorkspace(sdk, machine, options);
+  cache.info = () =>
+    JSON.stringify({ ...JSON.parse(cache.save.mock.calls[0][0]), memory: 384 * 1024 * 1024 });
+  cache.load.mockReturnValue(false);
+  await expect(restoreWorkspace(sdk, options, disk, { memoryMiB: 256 })).rejects.toThrow(
+    'Incomplete workspace snapshot',
   );
-  expect(create).toHaveBeenCalledTimes(1);
+  expect(cache.load).toHaveBeenCalledTimes(1);
 });

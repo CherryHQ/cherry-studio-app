@@ -151,21 +151,20 @@ export function createRuntimePlugins(
   function scheduleSnapshot(tools: readonly { id: string }[] = []) {
     if (!engine.snapshots || lifetime.signal.aborted) return;
     clearTimeout(idle);
-    const managers = tools.flatMap(({ id }) =>
-      id === 'node' ? ['npm' as const] : id === 'python' ? ['pip' as const] : [],
-    );
+    const [next, ...rest] = tools.filter(({ id }) => id === 'node' || id === 'python');
+    const manager = next ? (next.id === 'node' ? 'npm' : 'pip') : undefined;
     idle = setTimeout(() => {
       idle = undefined;
       if (lifetime.signal.aborted) return;
       if (pending.size) return scheduleSnapshot(tools);
       const controller = new AbortController();
-      if (managers.length) preloading = controller;
+      if (manager) preloading = controller;
       void run(controller.signal, async (signal) => {
         const release = await writer.acquire(signal);
         try {
           const binding = await bindings.resolve(null, true);
           const { project, selection, pinned } = binding;
-          if (!pinned && !managers.length) return;
+          if (!pinned && !manager) return;
           if (pinned) await recoverWorkspacePublication(root + '/projects/' + project);
           const installation = await open(selection, signal, pinned ? 'execute' : 'unbound');
           if (!pinned) {
@@ -182,15 +181,15 @@ export function createRuntimePlugins(
               signal,
             );
           }
-          for (const manager of managers.length ? managers : [undefined]) {
-            signal.throwIfAborted();
-            const result = await engine.execute(
-              installation,
-              { kind: 'snapshot', project, manager },
-              signal,
-            );
-            if (result.exitCode !== 0) break;
-          }
+          signal.throwIfAborted();
+          const result = await engine.execute(
+            installation,
+            { kind: 'snapshot', project, manager },
+            signal,
+          );
+          // Give native a chance to reclaim the previous snapshot buffers before
+          // sampling the next installer's budget. A foreground job cancels this timer.
+          if (result.exitCode === 0 && rest.length && !signal.aborted) scheduleSnapshot(rest);
         } finally {
           release();
         }

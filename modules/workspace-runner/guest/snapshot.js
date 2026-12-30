@@ -13,10 +13,9 @@ export async function restoreWorkspace(sdk, options, disk, settings, create, pro
     const raw = cache.info();
     if (!raw) return;
     const saved = JSON.parse(raw);
-    const available = options.memory.availableMiB * MiB;
-    // A warning can move an iPhone down one cold-boot tier even after the
-    // resident kernel is gone. Budget the nonzero pages and the restored VM.
-    const direct = cache.direct === true;
+    // On iOS a pressure warning may change the next cold-boot tier. Check
+    // current capacity and the encoded live pages before allocating instead.
+    const available = cache.headroom?.() ?? options.memory.availableMiB * MiB;
     if (
       saved.key !== cache.key ||
       saved.length !== options.project.length ||
@@ -25,15 +24,13 @@ export async function restoreWorkspace(sdk, options, disk, settings, create, pro
       saved.bytes <= 0 ||
       !Number.isSafeInteger(saved.memory) ||
       saved.memory <= 0 ||
-      saved.memory > (direct ? available : settings.memoryMiB * MiB) ||
-      saved.bytes * 3 > available ||
-      (direct && (!Array.isArray(saved.header) || saved.bytes > saved.memory))
+      saved.memory > (cache.headroom ? available : settings.memoryMiB * MiB) ||
+      saved.bytes * 3 > available
     )
       return;
-    const data = new Uint8Array(direct ? saved.memory : saved.bytes);
-    if (!cache.load(data.buffer)) throw new Error('Incomplete workspace snapshot');
-    const restore = sdk.decodeSnapshot(direct ? Uint8Array.from(saved.header) : data);
-    if (direct) restore.memory = data;
+    const encoded = new Uint8Array(saved.bytes);
+    if (!cache.load(encoded.buffer)) throw new Error('Incomplete workspace snapshot');
+    const restore = sdk.decodeSnapshot(encoded);
     if (restore.memory.byteLength !== saved.memory) throw new Error('Different guest memory');
     vm = await create(restore);
     // This SDK copies memory into Wasm but keeps its restore options for the VM lifetime.
@@ -61,6 +58,10 @@ export async function saveWorkspace(sdk, machine, options) {
   if (!installers?.size || !options.cache?.save) return;
   const started = Date.now();
   try {
+    // The prewarm may have used most of the headroom sampled at dispatch.
+    // Reserve space for the SDK copy, sparse encoding and native compression.
+    const headroom = options.cache.headroom;
+    if (headroom && headroom() < 256 * MiB) throw new Error('Low memory');
     await vm.snapshot({
       commit(snapshot) {
         const workers = [...installers.values()].map((worker) => worker.state);
@@ -71,29 +72,22 @@ export async function saveWorkspace(sdk, machine, options) {
         )
           throw new Error('Missing detachable session');
         const used = snapshot.memory.byteLength - snapshot.freeBytes;
-        if (used * 2 > options.memory.availableMiB * MiB) throw new Error('Low memory');
-        // iOS can compress directly from the SDK's sparse copy. Encode only
-        // the machine state there, avoiding another full set of used pages.
-        const direct = options.cache.direct;
-        const data = direct ? snapshot.memory : sdk.encodeSnapshot(snapshot);
-        const header = direct
-          ? Array.from(sdk.encodeSnapshot({ ...snapshot, memory: new Uint8Array() }))
-          : undefined;
-        const bytes = direct ? used : data.byteLength;
+        if (headroom ? headroom() < used + 128 * MiB : used * 2 > options.memory.availableMiB * MiB)
+          throw new Error('Low memory');
+        const data = sdk.encodeSnapshot(snapshot);
         const length = store.finish();
         const meta = JSON.stringify({
           key: options.cache.key,
           length,
           gen: machine.disk.snapshotState().gen,
           memory: snapshot.memory.byteLength,
-          bytes,
-          header,
+          bytes: data.byteLength,
           workers,
           baseline: machine.baseline,
         });
         if (!options.cache.save(meta, data.buffer)) throw new Error('Snapshot storage unavailable');
         machine.savedLength = length;
-        lifecycle.snapshotBytes = bytes;
+        lifecycle.snapshotBytes = data.byteLength;
       },
       hold: () => 'continue',
     });
