@@ -151,8 +151,32 @@ type StoredPart = PartIdentity & {
   offloadedOutputPayload: string | null;
 };
 
+export type AgentSessionPartInvariantReason =
+  | 'invalid_stored_payload'
+  | 'inline_oversized_output'
+  | 'deferred_output_nested'
+  | 'invalid_part_identity'
+  | 'invalid_deferred_ownership'
+  | 'invalid_json_payload'
+  | 'invalid_part_sequence'
+  | 'message_session_mismatch'
+  | 'invalid_storage_ids'
+  | 'part_id_collision'
+  | 'missing_deferred_output'
+  | 'incremental_seq_overlap';
+
 export class AgentSessionPartInvariantError extends Error {
   override name = 'AgentSessionPartInvariantError';
+  readonly reason?: AgentSessionPartInvariantReason;
+
+  constructor(message?: string, reasonOrOptions?: AgentSessionPartInvariantReason | ErrorOptions) {
+    if (typeof reasonOrOptions === 'string') {
+      super(message);
+      this.reason = reasonOrOptions;
+    } else {
+      super(message, reasonOrOptions);
+    }
+  }
 }
 
 /** The two payloads describe one part. A deferred projection can reference output already in SQLite. */
@@ -187,11 +211,15 @@ export class MessagePartBody {
   static fromStoredRow(row: StoredPart): MessagePartBody {
     const parsed = AgentMessagePartSchema.safeParse(parsePayload(row.storedPayload, row.id));
     if (!parsed.success || parsed.data.type !== row.type) {
-      throw new AgentSessionPartInvariantError(`Invalid stored payload for part ${row.id}.`);
+      throw new AgentSessionPartInvariantError(
+        `Invalid stored payload for part ${row.id}.`,
+        'invalid_stored_payload',
+      );
     }
     if (oversizedToolOutput(parsed.data)) {
       throw new AgentSessionPartInvariantError(
         `Oversized output is stored inline for part ${row.id}.`,
+        'inline_oversized_output',
       );
     }
     if (
@@ -200,6 +228,7 @@ export class MessagePartBody {
     ) {
       throw new AgentSessionPartInvariantError(
         `Offloaded output is itself deferred for part ${row.id}.`,
+        'deferred_output_nested',
       );
     }
     return MessagePartBody.create(row, parsed.data);
@@ -208,7 +237,10 @@ export class MessagePartBody {
   private static create(row: StoredPart, part: AgentMessagePart): MessagePartBody {
     const { id, seq, type, storedPayload, offloadedOutputPayload } = row;
     if (!id || !part.id || !Number.isInteger(seq) || seq < 0) {
-      throw new AgentSessionPartInvariantError(`Invalid ID or sequence for part ${id}.`);
+      throw new AgentSessionPartInvariantError(
+        `Invalid ID or sequence for part ${id}.`,
+        'invalid_part_identity',
+      );
     }
     const toolCallId = part.type === 'dynamic-tool' ? part.toolCallId : null;
     const output = part.type === 'dynamic-tool' ? part.output : undefined;
@@ -221,7 +253,10 @@ export class MessagePartBody {
           ref.toolCallId !== toolCallId
         : offloadedOutputPayload !== null || '$deferredToolResult' in record(output)
     ) {
-      throw new AgentSessionPartInvariantError(`Invalid deferred output ownership for part ${id}.`);
+      throw new AgentSessionPartInvariantError(
+        `Invalid deferred output ownership for part ${id}.`,
+        'invalid_deferred_ownership',
+      );
     }
     return new MessagePartBody(id, seq, type, storedPayload, offloadedOutputPayload, toolCallId);
   }
@@ -231,6 +266,9 @@ function parsePayload(payload: string, id: string): unknown {
   try {
     return JSON.parse(payload);
   } catch {
-    throw new AgentSessionPartInvariantError(`Invalid JSON payload for part ${id}.`);
+    throw new AgentSessionPartInvariantError(
+      `Invalid JSON payload for part ${id}.`,
+      'invalid_json_payload',
+    );
   }
 }

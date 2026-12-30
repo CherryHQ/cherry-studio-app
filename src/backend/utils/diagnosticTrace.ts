@@ -109,6 +109,7 @@ const ERROR_KINDS = new Set([
 
 /** Closed set of domain error classes whose `reason` property is a bounded enum code. */
 const REASON_CODE_ERROR_NAMES = new Set([
+  'AgentSessionPartInvariantError',
   'CloudAccessError',
   'DesktopAuthorizationError',
   'DesktopUnreachableError',

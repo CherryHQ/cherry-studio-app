@@ -1973,10 +1973,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       if (!value.owner?.sessionId || value.report?.requestId !== delivery.id)
         throw new Error('The durable usage receipt has an invalid identity.');
       try {
-        await this.requirePorts().recordUsage(
+        const acknowledged = await this.requirePorts().recordUsage(
           { ...value.owner, slot: value.owner.slot ?? 0 } as RuntimeUsageOwner,
           value.report,
         );
+        if (!acknowledged) continue;
       } catch (error) {
         // Keep a receipt with an unreadable owner pending and continue delivering the others.
         const outOfMemory =

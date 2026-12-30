@@ -87,12 +87,19 @@ test('rejects invalid identities, dual ownership, oversized inline output, and a
   const body = MessagePartBody.fromPart(identity, part);
   for (const invalid of [{ id: '' }, { seq: -1 }, { seq: 0.5 }]) {
     expect(() => MessagePartBody.fromPart({ ...identity, ...invalid }, part)).toThrow(
-      AgentSessionPartInvariantError,
+      expect.objectContaining({
+        name: 'AgentSessionPartInvariantError',
+        reason: 'invalid_part_identity',
+      }),
     );
   }
   const row = { ...identity, type: part.type, storedPayload: JSON.stringify(part) };
   expect(() => MessagePartBody.fromStoredRow({ ...row, offloadedOutputPayload: null })).toThrow(
-    /Oversized output is stored inline/,
+    expect.objectContaining({
+      name: 'AgentSessionPartInvariantError',
+      reason: 'inline_oversized_output',
+      message: expect.stringMatching(/Oversized output is stored inline/),
+    }),
   );
   expect(() =>
     MessagePartBody.fromStoredRow({
@@ -100,10 +107,27 @@ test('rejects invalid identities, dual ownership, oversized inline output, and a
       storedPayload: JSON.stringify(receipt('receipt', 'inline')),
       offloadedOutputPayload: body.offloadedOutputPayload,
     }),
-  ).toThrow(AgentSessionPartInvariantError);
+  ).toThrow(
+    expect.objectContaining({
+      name: 'AgentSessionPartInvariantError',
+      reason: 'invalid_deferred_ownership',
+    }),
+  );
   expect(() =>
     MessagePartBody.fromStoredRow({ ...identity, ...body, sessionId: 'foreign' }),
-  ).toThrow(AgentSessionPartInvariantError);
+  ).toThrow(
+    expect.objectContaining({
+      name: 'AgentSessionPartInvariantError',
+      reason: 'invalid_deferred_ownership',
+    }),
+  );
+  const cause = new Error('root');
+  const empty = new AgentSessionPartInvariantError();
+  expect(empty.name).toBe('AgentSessionPartInvariantError');
+  expect(empty.reason).toBeUndefined();
+  const chained = new AgentSessionPartInvariantError('failed', { cause });
+  expect(chained.cause).toBe(cause);
+  expect(chained.reason).toBeUndefined();
 });
 
 describe('transactional part and timeline writes', () => {
@@ -144,7 +168,10 @@ describe('transactional part and timeline writes', () => {
             seqs,
           }),
         ),
-      ).rejects.toBeInstanceOf(AgentSessionPartInvariantError),
+      ).rejects.toMatchObject({
+        name: 'AgentSessionPartInvariantError',
+        reason: 'invalid_part_sequence',
+      }),
   );
 
   test('rejects overwriting an untouched sparse slot and keeps the original row', async () => {
@@ -159,7 +186,11 @@ describe('transactional part and timeline writes', () => {
         }),
       );
     await writeAtTwo(text('first', 'First'));
-    await expect(writeAtTwo(text('other', 'Other'))).rejects.toThrow(/overlaps an untouched part/);
+    await expect(writeAtTwo(text('other', 'Other'))).rejects.toMatchObject({
+      name: 'AgentSessionPartInvariantError',
+      reason: 'incremental_seq_overlap',
+      message: expect.stringMatching(/overlaps an untouched part/),
+    });
     expect(raw.prepare('SELECT id, seq FROM agent_session_message_part').all()).toEqual([
       { id: 'first', seq: 2 },
     ]);

@@ -202,7 +202,7 @@ function fixture() {
       validateUserAnswers(question, parsed);
     },
     admitArtifacts: jest.fn(async () => undefined),
-    recordUsage: jest.fn(async () => undefined),
+    recordUsage: jest.fn(async () => true),
   };
   const dependencies: PiRuntimeDependencies = {
     preflightModel: async () => ({
@@ -321,7 +321,7 @@ function durableHostFixture(
       discard: () => {},
       notifyTranscript: () => {},
     },
-    recordDurableUsage: async () => {},
+    recordDurableUsage: async () => true,
   };
   const background = {
     prepareSession: jest.fn((_id: string) => () => {}),
@@ -6615,6 +6615,7 @@ describe('Persistent Agent facade', () => {
     }
   });
   test.each([
+    ['deferred usage transaction', 'retry'],
     [
       'invalid owner',
       new ZodError([{ code: 'custom', path: ['owner'], message: 'Invalid historical owner' }]),
@@ -6630,8 +6631,12 @@ describe('Persistent Agent facade', () => {
       const delivered: (string | null)[] = [];
       let unreadable = true;
       state.ports.recordUsage = async (owner) => {
-        if (owner.requestId === 'unreadable' && unreadable) throw failure;
+        if (owner.requestId === 'unreadable' && unreadable) {
+          if (failure === 'retry') return false;
+          throw failure;
+        }
         delivered.push(owner.requestId);
+        return true;
       };
       let runtime = state.create();
       await runtime.initialize(state.database, state.ports);
@@ -6683,6 +6688,7 @@ describe('Persistent Agent facade', () => {
     state.ports.recordUsage = async (owner) => {
       if (failUsage) throw new Error('SQLITE_NOMEM');
       delivered.push(owner.requestId);
+      return true;
     };
     const runtime = state.create();
     await runtime.initialize(state.database, state.ports);

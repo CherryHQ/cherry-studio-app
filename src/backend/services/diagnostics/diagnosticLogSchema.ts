@@ -35,6 +35,7 @@ export const ACTIVE_LOG_MESSAGES = new Set([
   'Agent listener failed',
   'Agent status listener failed',
   'Agent projection failed',
+  'Could not save completed Agent message parts',
   'Agent result remains in Pi until Cherry settlement can be retried',
   'Agent reservation recovered as interrupted',
   'Agent context checkpoint skipped',
@@ -107,6 +108,7 @@ export const ACTIVE_LOG_MESSAGES = new Set([
   'Data API internal error',
   'Diagnostic bundle upload failed',
   'Failed to clean expired feedback screenshots',
+  'Web search input failed',
 ]);
 
 /** Retired templates retained strictly for re-projecting persisted historical logs on disk. */
@@ -124,6 +126,7 @@ export const LOG_STRING_FIELDS = new Set([
   'reasonCode',
   'blockedReasons',
   'operation',
+  'capability',
   'capabilityId',
   'modelId',
   'providerId',

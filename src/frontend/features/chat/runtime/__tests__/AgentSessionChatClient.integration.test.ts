@@ -128,7 +128,7 @@ test('routes real host tool preview deltas only to the matching preview subscrib
       discard: nothing,
       notifyTranscript: nothing,
     },
-    recordDurableUsage: asyncNothing,
+    recordDurableUsage: async () => true,
   };
   const host = new DurableAgentHost(
     harness.store,

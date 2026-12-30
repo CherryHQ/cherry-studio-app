@@ -82,6 +82,10 @@ import {
 } from '@/frontend/appShell/backgroundActivity';
 import { cacheService as frontendCache } from '@/frontend/data/CacheService';
 import i18n, { initI18n } from '@/frontend/i18n/runtime';
+import {
+  hasEnabledReplyNotifications,
+  REPLY_NOTIFICATION_PREFERENCES,
+} from '@/shared/backgroundActivity/attention';
 import type { Backend } from '@/shared/contracts';
 import { AccountError } from '@/shared/contracts/account';
 import { BackupError } from '@/shared/contracts/backup';
@@ -134,25 +138,40 @@ export function createAppBootstrapRuntime(
     Platform.OS === 'android'
       ? host.container.get<AndroidBackgroundActivityRuntime>('AndroidBackgroundActivityRuntime')
       : undefined;
-  const isReplyCompletionNotificationEnabled = () =>
-    preference.readCached('chat.completion_notifications.enabled');
+  const getNotificationMode: BackgroundActivityEnvironment['getNotificationMode'] = (phase) => {
+    if (!preference.readCached(REPLY_NOTIFICATION_PREFERENCES.enabled)) return 'off';
+    if (phase === 'completed' && !preference.readCached(REPLY_NOTIFICATION_PREFERENCES.completion))
+      return 'off';
+    if (phase === 'failed' && !preference.readCached(REPLY_NOTIFICATION_PREFERENCES.failure))
+      return 'off';
+    if (
+      (phase === 'awaiting-answer' || phase === 'awaiting-approval') &&
+      !preference.readCached(REPLY_NOTIFICATION_PREFERENCES.decisions)
+    )
+      return 'off';
+    return preference.readCached('chat.notification_sound.enabled') ? 'sound' : 'silent';
+  };
   // iOS delivers completion and decision notices from logical reply events;
   // Android raises them inside its own attention runtime.
   const replyCompletionNotifications =
     Platform.OS === 'ios'
       ? createReplyCompletionNotifier({
+          hasEnabledReplyNotifications: () =>
+            hasEnabledReplyNotifications(
+              preference.getMultipleCached(REPLY_NOTIFICATION_PREFERENCES),
+            ),
           hasProgressActivity: () =>
             host.container
               .get<BackgroundActivityManager>('BackgroundActivityManager')
               .hasProgressActivity(),
-          isReplyCompletionNotificationEnabled,
+          getNotificationMode,
           onForegroundAttention: publishForegroundActivityAttention,
         })
       : undefined;
   backgroundActivityEnvironment.configure({
     subscribeActions: subscribeBackgroundActivityActions,
     assistantPresenter:
-      androidActivities?.createPresenter() ??
+      androidActivities?.createPresenter('reply') ??
       createLiveActivityPresenter(
         Platform.OS === 'ios'
           ? () => {
@@ -164,17 +183,37 @@ export function createAppBootstrapRuntime(
           : undefined,
       ),
     getColorScheme: getProductColorScheme,
-    // This preference controls iOS cards only; conversation execution is unconditional.
+    // Android task cards are notifications. iOS Live Activities have their own switch.
     isPresentationEnabled: () =>
-      Platform.OS !== 'ios' || preference.readCached('chat.background_reply.enabled'),
-    isReplyCompletionNotificationEnabled,
+      Platform.OS === 'android'
+        ? preference.readCached(REPLY_NOTIFICATION_PREFERENCES.enabled)
+        : Platform.OS !== 'ios' || preference.readCached('chat.background_reply.enabled'),
+    getNotificationMode,
     ...(replyCompletionNotifications ? { replyNotifications: replyCompletionNotifications } : {}),
-    ...(androidActivities ? { connectionNotices: androidActivities } : {}),
+    ...(androidActivities
+      ? {
+          connectionNotices: androidActivities,
+          isAndroidBackgroundServiceEnabled: () =>
+            preference.readCached('app.android_background_service.enabled'),
+          subscribeAndroidSettings: (listener: () => void) => {
+            const unsubscribe = [
+              preference.subscribeChange('app.android_background_service.enabled')(listener),
+              preference.subscribeChange(REPLY_NOTIFICATION_PREFERENCES.enabled)(listener),
+              preference.subscribeChange(REPLY_NOTIFICATION_PREFERENCES.decisions)(listener),
+            ];
+            return () => unsubscribe.forEach((remove) => remove());
+          },
+        }
+      : {}),
     subscribePresentationEnabled: (listener) =>
-      preference.subscribeChange('chat.background_reply.enabled')(listener),
+      preference.subscribeChange(
+        Platform.OS === 'android'
+          ? REPLY_NOTIFICATION_PREFERENCES.enabled
+          : 'chat.background_reply.enabled',
+      )(listener),
     onForegroundAttention: publishForegroundActivityAttention,
     paintingPresenter:
-      androidActivities?.createPresenter() ??
+      androidActivities?.createPresenter('painting') ??
       createLiveActivityPresenter(
         Platform.OS === 'ios'
           ? () => {
@@ -188,6 +227,14 @@ export function createAppBootstrapRuntime(
     subscribeVisibleTask: subscribeVisibleBackgroundTask,
     translate: (key) => i18n.t(key),
   });
+  const notificationSubscriptions = replyCompletionNotifications
+    ? [REPLY_NOTIFICATION_PREFERENCES.enabled, REPLY_NOTIFICATION_PREFERENCES.decisions].map(
+        (key) =>
+          preference.subscribeChange(key)(() => {
+            void replyCompletionNotifications.dismissDisabledNotifications();
+          }),
+      )
+    : [];
   // Opening a destination retires its delivered completion notice, mirroring
   // the manager's settled-surface dismissal on the same visible-task source.
   const unsubscribeVisibleTask = subscribeVisibleBackgroundTask((deepLinkUrl) => {
@@ -618,6 +665,7 @@ export function createAppBootstrapRuntime(
       disposePromise ??= (async () => {
         unsubscribeStorageGate();
         unsubscribeVisibleTask();
+        for (const unsubscribe of notificationSubscriptions) unsubscribe();
         unsubscribeAccount();
         configuredTeamAgent?.dispose();
         await Promise.all([disposeModules(), configuredEnterpriseSync?.stop()]);

@@ -17,6 +17,7 @@ import {
   Phase,
   type ServiceConstructor,
 } from '@/backend/core/lifecycle/types';
+import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
 
 // Registry metadata does not depend on native authorization; DevicePermissions tests own it.
 jest.mock('@/backend/services/permissions', () => ({
@@ -212,6 +213,8 @@ describe('service registry', () => {
     expect(layerOf('McpRuntimeService')).toBeGreaterThanOrEqual(0);
     expect(layerOf('McpRuntimeService')).toBeLessThan(layerOf('MobileAgentHost'));
     expect(layerOf('AgentRuntime')).toBeLessThan(layerOf('AgentHostDependencies'));
+    expect(layerOf('AnalyticsService')).toBeGreaterThanOrEqual(0);
+    expect(getDependencies(services.AgentHostDependencies)).not.toContain('AnalyticsService');
     expect(getPhase(services.WebSearchService)).toBe(Phase.Gate);
     expect(getPhase(services.MobileAgentHost)).toBe(Phase.PostReady);
   });
@@ -243,6 +246,45 @@ describe('service registry', () => {
     });
     execution.release();
     expect(lease.release).toHaveBeenCalledTimes(1);
+  });
+
+  test('the production Host retains a usage receipt if the local write rolls back', async () => {
+    const hostPorts = services.AgentHostDependencies;
+    const container = new ServiceContainer({
+      ...Object.fromEntries(getDependencies(hostPorts).map((name) => [name, {}])),
+    });
+    container.register(hostPorts);
+    const ports = container.get(hostPorts);
+    const withWriteTx = jest.fn(async () => {
+      throw new Error('Commit failed');
+    });
+    await installTestHost({ DbService: { withWriteTx } });
+    const deliver = () =>
+      ports.recordDurableUsage(
+        { sessionId: 'session', slot: 0, requestId: 'turn', turnId: 'turn' },
+        {
+          requestId: 'invocation',
+          completedAt: 30,
+          usage: { inputTokens: 1 },
+          context: {
+            providerId: 'provider',
+            providerName: null,
+            modelId: 'model',
+            modelName: null,
+            pricingSnapshot: null,
+            trustProviderReportedCost: false,
+            reportedCostCurrency: null,
+            credentialReceipt: { attribution: 'unknown' },
+          },
+        },
+        { agentId: 'agent', agentName: null, assistantMessageId: 'reply' },
+      );
+    try {
+      expect(await deliver()).toBe(false);
+      expect(withWriteTx).toHaveBeenCalledTimes(1);
+    } finally {
+      await uninstallTestHost();
+    }
   });
 
   test('injects the Gate desktop Agent runtime after existing Host dependencies', () => {

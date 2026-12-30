@@ -21,6 +21,8 @@ import {
   type FeatureGuidePersistedState,
 } from '@/shared/featureGuide';
 
+import type { AnalyticsDeliveryState } from './analyticsDelivery';
+
 // ============================================================================
 // Template Key Type Utilities
 // ============================================================================
@@ -183,12 +185,14 @@ export type BackendPersistCacheSchema = {
   // Local date (`YYYY-MM-DD`) of the last analytics activity ping, so cold starts
   // and foreground entries report at most once a day. Empty means never reported.
   'analytics.last_activity_date': string;
+  'analytics.delivery': AnalyticsDeliveryState | 'closed' | null;
   'internal.persist_probe': number;
 };
 
 export const DefaultBackendPersistCache: BackendPersistCacheSchema = {
   'notifications.feeds': {},
   'analytics.last_activity_date': '',
+  'analytics.delivery': null,
   'internal.persist_probe': 0,
 };
 

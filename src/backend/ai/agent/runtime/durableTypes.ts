@@ -251,7 +251,8 @@ export type RuntimeExecutionPorts = {
     artifacts: readonly RuntimeArtifact[],
     signal: AbortSignal,
   ): Promise<void>;
-  recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<void>;
+  /** Retire the receipt only after an explicit acknowledgement or confirmed owner deletion. */
+  recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<boolean>;
 };
 
 export type RuntimeMcpNamespace = {

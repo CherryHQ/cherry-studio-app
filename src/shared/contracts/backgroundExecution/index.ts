@@ -1,4 +1,10 @@
-export type BackgroundExecutionStatus = 'idle' | 'starting' | 'active' | 'limited' | 'interrupted';
+export type BackgroundExecutionStatus =
+  | 'disabled'
+  | 'idle'
+  | 'starting'
+  | 'active'
+  | 'limited'
+  | 'interrupted';
 
 export type BackgroundRunSettings = {
   batteryOptimizationExempt: boolean | null;

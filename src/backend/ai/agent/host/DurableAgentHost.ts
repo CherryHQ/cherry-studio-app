@@ -832,7 +832,7 @@ export class DurableAgentHost implements AgentProtocol {
           const session = await this.store.getSession(identity.sessionId);
           const agentId = prepared?.plan.agent.id ?? session?.agentId;
           // Deleted owners are never reconstructed from the disposable execution log.
-          if (!agentId) return;
+          if (!agentId) return true;
           let assistantMessageId: string | undefined;
           if (identity.requestId) {
             try {
@@ -860,7 +860,7 @@ export class DurableAgentHost implements AgentProtocol {
             }
           }
           if (!initialized) this.controller.signal.throwIfAborted();
-          await this.ports.recordDurableUsage!(identity, report, {
+          return await this.ports.recordDurableUsage!(identity, report, {
             agentId,
             agentName: prepared?.plan.agent.name ?? null,
             assistantMessageId: assistantMessageId ?? null,

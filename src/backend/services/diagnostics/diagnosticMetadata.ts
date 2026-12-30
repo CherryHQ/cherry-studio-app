@@ -6,6 +6,7 @@ import {
 } from '@/backend/utils/diagnosticTrace';
 import type { DiagnosticEventContext } from '@/shared/data/types/diagnostics';
 import { TraceSpanRecordSchema } from '@/shared/data/types/trace';
+import { WEB_SEARCH_CAPABILITIES } from '@/shared/data/types/webSearch';
 import {
   diagnosticErrorCode,
   diagnosticIdentifier,
@@ -21,14 +22,24 @@ import {
   LOG_STRING_FIELDS,
 } from './diagnosticLogSchema';
 
+const ALLOWED_WEB_SEARCH_CAPABILITIES: ReadonlySet<string> = new Set(WEB_SEARCH_CAPABILITIES);
+
 function projectLogFactValue(
   key: string,
   value: unknown,
   allowLegacyFields: boolean,
+  allowWebSearchCapability: boolean,
 ): string | number | boolean | undefined {
   if (LOG_STRING_FIELDS.has(key)) {
     if (key === 'modelId') return diagnosticModelIdentifier(value);
     if (key === 'code') return diagnosticErrorCode(value);
+    if (key === 'capability') {
+      return allowWebSearchCapability &&
+        typeof value === 'string' &&
+        ALLOWED_WEB_SEARCH_CAPABILITIES.has(value)
+        ? value
+        : undefined;
+    }
     return diagnosticIdentifier(value);
   }
   if (LOG_NUMBER_FIELDS.has(key) || (allowLegacyFields && LEGACY_LOG_NUMBER_FIELDS.has(key))) {
@@ -92,6 +103,8 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
   if (typeof record.timestamp !== 'string' || !Number.isFinite(Date.parse(record.timestamp)))
     return undefined;
   const isPersistedMetadata = record.capture === 'metadata';
+  const allowWebSearchCapability =
+    record.module === 'WebSearchService' && record.message === 'Web search input failed';
   const facts: Record<string, string | number | boolean> = {};
   const context = record.context && typeof record.context === 'object' ? record.context : {};
   for (const [key, value] of Object.entries(
@@ -104,7 +117,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
       record,
     ),
   )) {
-    const safe = projectLogFactValue(key, value, isPersistedMetadata);
+    const safe = projectLogFactValue(key, value, isPersistedMetadata, allowWebSearchCapability);
     if (safe !== undefined) facts[key] = safe;
   }
   // Re-project persisted facts too, so export never copies arbitrary JSON through this boundary.
@@ -113,7 +126,7 @@ export function projectDiagnosticLog(record: Record<string, unknown>) {
     : traceErrorAttributes(record.error ?? record);
   if (errorFacts && typeof errorFacts === 'object') {
     for (const [key, value] of Object.entries(errorFacts)) {
-      const safe = projectLogFactValue(key, value, isPersistedMetadata);
+      const safe = projectLogFactValue(key, value, isPersistedMetadata, allowWebSearchCapability);
       if (safe !== undefined) facts[key] = safe;
     }
   }
