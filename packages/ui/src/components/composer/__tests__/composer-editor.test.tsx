@@ -549,6 +549,23 @@ describe('Composer.Editor', () => {
     },
   );
 
+  it('adds the settled expansion space to a capped multiline draft and releases it on collapse', () => {
+    mockExpansion = createExpansion();
+    const { isPresentedSignal, extraHeight } = mockExpansion.meta;
+    visible = true;
+    act(() => renderer.update(renderEditor(true)));
+    measureField(300);
+    expect(fieldFrame().height).toBe(132);
+
+    isPresentedSignal.set(true);
+    extraHeight.set(420);
+    expect(fieldFrame().height).toBe(552);
+    extraHeight.set(720);
+    expect(fieldFrame().height).toBe(852);
+    isPresentedSignal.set(false);
+    expect(fieldFrame().height).toBe(132);
+  });
+
   it('holds static expanded layout, gates accessoryLift on presentation, and applies GPU offsets throughout', () => {
     mockExpansion = createExpansion();
     const {
@@ -624,7 +641,7 @@ describe('Composer.Editor', () => {
     expect(expandButtons()).toHaveLength(0);
     expect(expansionSpacers()).toHaveLength(1);
     expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 420 });
-    expect(fieldFrame()).toEqual({ bottom: 42, height: undefined, left: 0, right: 0 });
+    expect(fieldFrame()).toEqual({ height: 452, left: 0, right: 0 });
     expect(editorHeight()).toBeLessThan(120);
     expect(accessoriesRowStyle()).toEqual({
       minHeight: 40,
@@ -664,7 +681,7 @@ describe('Composer.Editor', () => {
     extraHeight.set(0);
     expect(expansionSpacers()[0].props.style.read()).toEqual({ height: 0 });
     expect(accessoriesRowStyle()).toEqual({ minHeight: 0, paddingRight: 0 });
-    expect(fieldFrame()).toEqual({ bottom: undefined, height: 32, left: 0, right: 40 });
+    expect(fieldFrame()).toEqual({ height: 32, left: 0, right: 40 });
     expect(toolbarStyle()).toEqual({ transform: [{ translateY: 0 }] });
 
     mockExpansion.state = { isExpanded: false, isPresented: false };
