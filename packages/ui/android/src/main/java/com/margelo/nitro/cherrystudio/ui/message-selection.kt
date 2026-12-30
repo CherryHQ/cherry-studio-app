@@ -42,39 +42,73 @@ internal class CherryMessageSelection(context: ReactApplicationContext) :
                 // The list can unmount the requested row before the UI thread runs.
                 null
             }
-            val hit = PassageHit(passage)
             if (row == null || !row.isAttachedToWindow || start < 0 || length <= 0 ||
-                start + length > passage.length || !hit.visit(row)) {
+                start + length > passage.length) {
                 promise.resolve(null)
                 return@runOnUiQueueThread
             }
-            promise.resolve(hit.rects(row, start.toInt(), length.toInt()))
+            val hit = PassageHit(passage, start.toInt(), length.toInt())
+            promise.resolve(if (hit.visit(row)) hit.rects(row) else null)
         }
     }
 
-    private class PassageHit(val passage: String) {
+    private class PassageHit(
+        private val passage: String,
+        private val start: Int,
+        private val length: Int,
+    ) {
+        private val keyword = passage.substring(start, start + length)
+        private var needsContext = false
         private var found: TextView? = null
         private var offset = 0
 
-        // A second match, including in another Markdown block, is ambiguous.
         fun visit(view: View): Boolean {
             if (view.visibility != View.VISIBLE || view.alpha == 0f) return true
             if (view is ViewGroup) {
                 for (index in 0 until view.childCount) if (!visit(view.getChildAt(index))) return false
             } else if (view is TextView && !view.onCheckIsTextEditor()) {
-                val index = TextUtils.indexOf(view.text, passage)
-                if (index < 0) return true
-                if (found != null || TextUtils.indexOf(view.text, passage, index + 1) >= 0) return false
-                found = view
-                offset = index
+                return visitText(view)
             }
             return true
         }
 
-        fun rects(row: View, start: Int, length: Int): WritableArray? {
+        // Snippets flatten Markdown breaks. Only require the sentence when the keyword repeats.
+        private fun visitText(view: TextView): Boolean {
+            val text = view.text
+            var from = 0
+            if (!needsContext) {
+                var index = TextUtils.indexOf(text, keyword)
+                if (index < 0) return true
+                val first = found
+                if (first == null) {
+                    found = view
+                    offset = index
+                    index = TextUtils.indexOf(text, keyword, index + 1)
+                    if (index < 0) return true
+                }
+                if (keyword.length == passage.length) return false
+                // Check only the first hit's immediate context, then continue from the second hit.
+                needsContext = true
+                val firstText = first?.text ?: text
+                val base = offset - start
+                if (base < 0 || base + passage.length > firstText.length ||
+                    !TextUtils.regionMatches(firstText, base, passage, 0, passage.length)) {
+                    found = null
+                }
+                from = maxOf(0, index - start)
+            }
+            val index = TextUtils.indexOf(text, passage, from)
+            if (index < 0) return true
+            if (found != null || TextUtils.indexOf(text, passage, index + 1) >= 0) return false
+            found = view
+            offset = index + start
+            return true
+        }
+
+        fun rects(row: View): WritableArray? {
             val text = found ?: return null
             val layout = text.layout ?: return null
-            val from = offset + start
+            val from = offset
             val end = from + length
             if (end > layout.text.length) return null
             val origin = IntArray(2)

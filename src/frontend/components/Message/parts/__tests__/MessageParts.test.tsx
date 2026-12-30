@@ -408,7 +408,18 @@ describe('MessageParts', () => {
       type: 'data-search-suggestions' as const,
       data: { html: '<div>Suggestions</div>' },
     };
-    const parts = [{ text: 'Hello', type: 'text' as const }, makeSourcePart(), suggestions];
+    const answer = { text: 'Hello', type: 'text' as const };
+    const withoutSources = render(
+      <MessageParts
+        message={{ ...makeMessage('success'), data: { parts: [answer, suggestions] } }}
+      />,
+    );
+    expect(withoutSources.root.findByType('GoogleSearchSuggestions').props.html).toBe(
+      suggestions.data.html,
+    );
+    expect(withoutSources.root.findAllByProps({ className: 'gap-1' })).toHaveLength(0);
+
+    const parts = [answer, makeSourcePart(), suggestions];
     const settled = render(
       <MessageParts message={{ ...makeMessage('success'), data: { parts } }} />,
     );

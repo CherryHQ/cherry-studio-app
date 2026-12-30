@@ -168,10 +168,14 @@ export function MessageParts({ message, activity, renderMode = 'markdown' }: Mes
           })}
           {sourceGroup || searchSuggestionViews.length > 0 ? (
             <ContextMenuExclusion>
-              <ContentStack gap="tight">
-                {sourceGroup}
-                {searchSuggestionViews}
-              </ContentStack>
+              {sourceGroup && searchSuggestionViews.length > 0 ? (
+                <ContentStack gap="tight">
+                  {sourceGroup}
+                  {searchSuggestionViews}
+                </ContentStack>
+              ) : (
+                (sourceGroup ?? searchSuggestionViews)
+              )}
             </ContextMenuExclusion>
           ) : null}
           {/* Downloadable files and completed desktop task dispatches collect in the message footer.

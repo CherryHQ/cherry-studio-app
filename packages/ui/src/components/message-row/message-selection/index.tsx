@@ -35,7 +35,7 @@ export async function locateMessageText(row: ViewInstance | null, match: Message
   const native = TurboModuleRegistry.get<NativeMessageSelection>('CherryMessageSelection');
   if (!native?.locate) return;
   const tag = findNodeHandle(row);
-  if (tag === null) return;
+  if (typeof tag !== 'number') return;
   return native.locate(tag, match.text, match.start, match.length);
 }
 

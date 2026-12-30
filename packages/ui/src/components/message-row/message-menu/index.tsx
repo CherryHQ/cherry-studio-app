@@ -148,8 +148,8 @@ function Root({
       enabled && !active && !touch.isTouchExcluded && (Platform.OS !== 'android' || !!config),
     maxDistance: config?.maxDistance,
     minDuration: config?.minDuration,
-    onTouchesDown: ({ handlerTag }) => {
-      if (scroll?.isActive()) GestureStateManager.fail(handlerTag);
+    onTouchesDown: ({ handlerTag, numberOfTouches }) => {
+      if (scroll?.shouldBlockTouchDown(numberOfTouches)) GestureStateManager.fail(handlerTag);
     },
     onActivate: ({ absoluteX, absoluteY }) => {
       if (!scroll?.isRecognitionBlocked() && !touch.interaction.isRecognitionBlocked()) {

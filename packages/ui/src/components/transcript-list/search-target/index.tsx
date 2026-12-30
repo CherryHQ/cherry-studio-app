@@ -1,5 +1,5 @@
 import { type PropsWithChildren, type Ref, useImperativeHandle, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { fadeExit } from '../../../motion';
@@ -20,7 +20,7 @@ export function SearchTarget({
   children,
   ref,
 }: PropsWithChildren<{ ref: Ref<SearchTargetHandle> }>) {
-  const row = useRef<View>(null);
+  const row = useRef<ViewInstance>(null);
   const [rects, setRects] = useState<TextRect[]>();
   useImperativeHandle(
     ref,

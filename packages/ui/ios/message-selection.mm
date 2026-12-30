@@ -1,27 +1,68 @@
 #import <React/RCTBridgeModule.h>
 #import <UIKit/UIKit.h>
 
+namespace {
+struct PassageHit {
+  NSString *passage;
+  NSString *keyword;
+  NSUInteger start;
+  UITextView *found = nil;
+  NSUInteger offset = 0;
+  bool needsContext = false;
+
+  PassageHit(NSString *text, NSRange range)
+      : passage(text), keyword([text substringWithRange:range]), start(range.location) {}
+};
+
+NSUInteger IndexOf(NSString *text, NSString *query, NSUInteger from) {
+  return [text rangeOfString:query options:NSLiteralSearch range:NSMakeRange(from, text.length - from)].location;
+}
+
+// Snippets flatten Markdown breaks. Only require the sentence when the keyword repeats.
+bool VisitText(UITextView *view, PassageHit &hit) {
+  NSString *text = view.textStorage.string;
+  NSUInteger from = 0;
+  if (!hit.needsContext) {
+    NSUInteger index = IndexOf(text, hit.keyword, 0);
+    if (index == NSNotFound) return true;
+    if (!hit.found) {
+      hit.found = view;
+      hit.offset = index;
+      index = IndexOf(text, hit.keyword, index + 1);
+      if (index == NSNotFound) return true;
+    }
+    if (hit.keyword.length == hit.passage.length) return false;
+    // Check only the first hit's immediate context, then continue from the second hit.
+    hit.needsContext = true;
+    NSString *first = hit.found.textStorage.string;
+    if (hit.offset < hit.start || hit.offset - hit.start + hit.passage.length > first.length ||
+        [first compare:hit.passage options:NSLiteralSearch
+                 range:NSMakeRange(hit.offset - hit.start, hit.passage.length)] != NSOrderedSame) {
+      hit.found = nil;
+    }
+    from = index > hit.start ? index - hit.start : 0;
+  }
+  NSUInteger index = IndexOf(text, hit.passage, from);
+  if (index == NSNotFound) return true;
+  if (hit.found || IndexOf(text, hit.passage, index + 1) != NSNotFound) return false;
+  hit.found = view;
+  hit.offset = index + hit.start;
+  return true;
+}
+
 // Search only the mounted row, without starting selection or changing the attributed string.
-static BOOL FindPassage(UIView *view, NSString *passage, UITextView **found, NSUInteger *offset) {
-  if (view.hidden || view.alpha == 0) return YES;
+bool FindPassage(UIView *view, PassageHit &hit) {
+  if (view.hidden || view.alpha == 0) return true;
   if ([view isKindOfClass:UITextView.class]) {
     UITextView *text = (UITextView *)view;
-    if (text.editable) return YES;
-    NSString *string = text.textStorage.string;
-    NSRange hit = [string rangeOfString:passage options:NSLiteralSearch];
-    if (hit.location == NSNotFound) return YES;
-    if (*found || [string rangeOfString:passage options:NSLiteralSearch
-                                 range:NSMakeRange(hit.location + 1, string.length - hit.location - 1)].location != NSNotFound)
-      return NO;
-    *found = text;
-    *offset = hit.location;
-    return YES;
+    return text.editable || VisitText(text, hit);
   }
   for (UIView *child in view.subviews) {
-    if (!FindPassage(child, passage, found, offset)) return NO;
+    if (!FindPassage(child, hit)) return false;
   }
-  return YES;
+  return true;
 }
+} // namespace
 
 // Only search the message's registered prose blocks. A long reply can contain
 // several independent native text views, even within a single Markdown part.
@@ -66,14 +107,17 @@ RCT_EXPORT_METHOD(locate:(double)tag
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject) {
   UIView *row = [self.viewRegistry_DEPRECATED viewForReactTag:@(tag)];
-  UITextView *text = nil;
-  NSUInteger offset = 0;
-  if (!row.window || start < 0 || length <= 0 || start + length > passage.length ||
-      !FindPassage(row, passage, &text, &offset) || !text) {
+  if (!row.window || start < 0 || length <= 0 || start + length > passage.length) {
     resolve(nil);
     return;
   }
-  UITextPosition *from = [text positionFromPosition:text.beginningOfDocument offset:offset + (NSUInteger)start];
+  PassageHit hit(passage, NSMakeRange((NSUInteger)start, (NSUInteger)length));
+  if (!FindPassage(row, hit) || !hit.found) {
+    resolve(nil);
+    return;
+  }
+  UITextView *text = hit.found;
+  UITextPosition *from = [text positionFromPosition:text.beginningOfDocument offset:hit.offset];
   UITextPosition *to = from ? [text positionFromPosition:from offset:(NSInteger)length] : nil;
   UITextRange *range = to ? [text textRangeFromPosition:from toPosition:to] : nil;
   NSMutableArray *rects = [NSMutableArray array];
