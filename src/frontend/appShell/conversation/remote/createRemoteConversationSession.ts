@@ -10,8 +10,10 @@ import type {
   RemoteAttachment,
   RemoteAgentSource,
   RemoteCommand,
+  RemoteFollowupSummary,
   RemoteMessageView,
   RemoteModelSelection,
+  RemoteSessionControls,
   RemoteSessionSnapshot,
   RemoteSessionView,
   RemoteWorkspaceSelection,
@@ -458,6 +460,8 @@ export function createRemoteConversationSession(
     expectedQueueRevision?: string;
   }>();
   let cachedFollowupActions: RemoteFollowupActions | undefined;
+  let cachedControls: RemoteSessionControls | undefined;
+  let cachedFollowups: RemoteFollowupSummary | undefined;
   const canCancelExecution = (execution: RemoteSessionSnapshot['executions'][number]) =>
     execution.state === 'running' ||
     execution.state === 'awaiting-approval' ||
@@ -735,14 +739,18 @@ export function createRemoteConversationSession(
           }
         : undefined;
     if (!deepEqual(cachedFollowupActions, nextFollowups)) cachedFollowupActions = nextFollowups;
+    // projectSession() parses controls/followups into fresh objects on every streaming projection.
+    // Keep their references stable until values actually change so memoized composer trees stay idle.
+    if (!deepEqual(cachedControls, session.controls)) cachedControls = session.controls;
+    if (!deepEqual(cachedFollowups, session.followups)) cachedFollowups = session.followups;
     return {
       title: session.title,
       agentId: session.agentId,
       workspaceId: session.workspaceId,
       workspaceKind: session.workspaceKind,
       agentControls: supportsControls,
-      ...(session.controls ? { controls: session.controls } : {}),
-      ...(session.followups ? { followups: session.followups } : {}),
+      ...(cachedControls ? { controls: cachedControls } : {}),
+      ...(cachedFollowups ? { followups: cachedFollowups } : {}),
       freshness: projectedFreshness,
       historyVersion: refs.issue<HistoryVersion>(
         'history',

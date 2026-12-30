@@ -65,6 +65,7 @@ export function useRemoteAgentDetail(
       try {
         const updated = await source.catalog.updateAgentControls(agent.ref, patch);
         queryClient.setQueryData(queryKey, updated);
+        source.catalog.notifyCatalogChanged?.(['agents']);
         return updated;
       } finally {
         setIsUpdating(false);

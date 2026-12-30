@@ -9,7 +9,15 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { ContentStack, Inline, avatarMetrics } from '@cherrystudio/ui/layout';
-import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
+import {
+  type ComponentProps,
+  memo,
+  useCallback,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 
 import {
   type AgentSummary,
@@ -30,6 +38,7 @@ import {
   useRemoteDraftPromotion,
 } from '@/frontend/appShell/conversation/remote';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { AgentAvatar } from '@/frontend/components/Avatar';
 import {
   ComposerAttachments,
   ComposerModelPillButton,
@@ -303,20 +312,37 @@ export const RemoteComposer = memo(function RemoteComposer({
     if (result?.state === 'rejected' || result?.state === 'interrupted')
       toast.show({ label: t('chat.input.stopFailed'), variant: 'danger' });
   };
+  const hasComposerDraft = useCallback(() => {
+    const current = getState();
+    return current.draft.length > 0 || current.attachments.length > 0;
+  }, [getState]);
+  const handleTakeBackFollowup = useCallback(
+    (text: string) => {
+      setDraft(text);
+      setAttachments([]);
+    },
+    [setAttachments, setDraft],
+  );
+  const effortOptions = useMemo(
+    () =>
+      (effortState?.options ?? EMPTY_EFFORT_OPTIONS).map((option) => ({
+        label: getRemoteEffortLabel(option, t),
+        value: option.value,
+      })),
+    [effortState?.options, t],
+  );
+  const isNativeDefaultPill =
+    !modelName && !modelIdentity && agent?.modelDefaultKind === 'native-default';
+  const modelPillLabel =
+    modelName ?? (isNativeDefaultPill ? t('remoteAgent.detail.cliDefaultModel') : undefined);
   return (
     <>
       <Composer.ExpansionMeasure>
         <RemoteInputQueue
           actions={followupActions}
           activeExecutionId={activeExecutionId}
-          hasComposerDraft={() => {
-            const current = getState();
-            return current.draft.length > 0 || current.attachments.length > 0;
-          }}
-          onTakeBack={(text) => {
-            setDraft(text);
-            setAttachments([]);
-          }}
+          hasComposerDraft={hasComposerDraft}
+          onTakeBack={handleTakeBackFollowup}
           sessionId={sessionId}
           summary={followupsSummary}
         />
@@ -342,10 +368,7 @@ export const RemoteComposer = memo(function RemoteComposer({
         BackHandler={EffortBackHandler}
         enabled={Boolean(effortState?.enabled && effortState.options.length > 1)}
         onChange={(value) => void handleEffortChange(value)}
-        options={(effortState?.options ?? EMPTY_EFFORT_OPTIONS).map((option) => ({
-          label: getRemoteEffortLabel(option, t),
-          value: option.value,
-        }))}
+        options={effortOptions}
         selectionScope={effortState?.selectionScope ?? draftKey}
         testID="remote-composer-effort"
         title={t('chat.reasoning.title')}
@@ -484,9 +507,17 @@ export const RemoteComposer = memo(function RemoteComposer({
                             )}
                             size={avatarMetrics.control}
                           />
+                        ) : isNativeDefaultPill && agent ? (
+                          <AgentAvatar
+                            avatar={agent.avatar}
+                            emoji={agent.emoji}
+                            name={agent.name}
+                            size={avatarMetrics.control}
+                            uri={agentAvatarUri ?? agent.avatarUri}
+                          />
                         ) : undefined
                       }
-                      label={modelName ?? undefined}
+                      label={modelPillLabel}
                       onPress={() => setChoosingModel(true)}
                       testID="remote-composer-model-button"
                     />

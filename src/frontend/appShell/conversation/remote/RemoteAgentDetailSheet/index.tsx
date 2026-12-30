@@ -31,7 +31,6 @@ export type RemoteAgentDetailSheetProps = {
   onClose: () => void;
   onClosed?: () => void;
   onPrepareControls?: () => Promise<void>;
-  onSwitchAgent?: () => void;
   isPreparingControls?: boolean;
 };
 
@@ -48,7 +47,6 @@ export function RemoteAgentDetailSheet({
   onClose,
   onClosed,
   onPrepareControls,
-  onSwitchAgent,
   isPreparingControls = false,
 }: RemoteAgentDetailSheetProps) {
   const { t } = useI18n();
@@ -63,7 +61,11 @@ export function RemoteAgentDetailSheet({
   const { detail } = controller;
   if (!detail) return null;
 
-  const runtimeSubtitle = detail.localRuntime?.presetName?.trim() || undefined;
+  const rawRuntimeSubtitle = detail.localRuntime?.presetName?.trim() || undefined;
+  const runtimeSubtitle =
+    rawRuntimeSubtitle && rawRuntimeSubtitle !== detail.name.trim()
+      ? rawRuntimeSubtitle
+      : undefined;
   const description = detail.description?.trim() || undefined;
   const instructions = detail.instructions?.trim() || undefined;
   const modelIcon = controller.currentModel ? (
@@ -250,17 +252,6 @@ export function RemoteAgentDetailSheet({
             ) : null}
           </Section>
 
-          {onSwitchAgent ? (
-            <Section>
-              <Section.Item
-                label={t('agent.actions.switch')}
-                onPress={onSwitchAgent}
-                showChevron
-                testID="remote-agent-detail-switch"
-              />
-            </Section>
-          ) : null}
-
           {instructions ? (
             <Section padded title={t('agent.form.instructions')}>
               <Typography.Description selectable>{instructions}</Typography.Description>
@@ -330,7 +321,7 @@ export function RemoteAgentDetailSheet({
           open={open && controller.activeSubSheet === 'effort'}
           options={controller.reasoningEffortChoices}
           selectedValue={controller.effectiveReasoningEffort}
-          size="medium"
+          size="large"
           testID="remote-agent-effort-picker"
           title={t('chat.reasoning.title')}
         />

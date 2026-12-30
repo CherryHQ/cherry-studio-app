@@ -99,8 +99,7 @@ afterEach(() => {
   act(() => renderer.unmount());
 });
 
-test('renders read-only fallback with desktop upgrade note and switch-agent row when desktop lacks controls', () => {
-  const onSwitchAgent = jest.fn();
+test('renders read-only fallback with desktop upgrade note when desktop lacks controls', () => {
   jest.mocked(useRemoteAgentDetail).mockReturnValue({
     detail: {
       id: 'agent-1',
@@ -124,14 +123,7 @@ test('renders read-only fallback with desktop upgrade note and switch-agent row 
   });
 
   act(() => {
-    renderer = create(
-      <RemoteAgentDetailSheet
-        agent={baseAgent}
-        onClose={jest.fn()}
-        onSwitchAgent={onSwitchAgent}
-        open
-      />,
-    );
+    renderer = create(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open />);
   });
 
   expect(
@@ -147,11 +139,7 @@ test('renders read-only fallback with desktop upgrade note and switch-agent row 
     'remoteAgent.detail.upgradeNote',
   );
   expect(renderer.root.findAllByType('RemoteModelPickerMock' as never)).toHaveLength(0);
-
-  act(() => {
-    renderer.root.findByProps({ testID: 'remote-agent-detail-switch' }).props.onPress();
-  });
-  expect(onSwitchAgent).toHaveBeenCalledTimes(1);
+  expect(renderer.root.findAllByProps({ testID: 'remote-agent-detail-switch' })).toHaveLength(0);
 });
 
 test('updates permission mode directly for safe modes and requires confirmation for bypassPermissions', async () => {
@@ -428,4 +416,44 @@ test('hides agent-level reasoning effort and service tier rows for local agents'
   expect(renderer.root.findAllByProps({ testID: 'remote-agent-detail-service-tier' })).toHaveLength(
     0,
   );
+});
+
+test('suppresses duplicate runtime preset subtitle and uses large height for effort picker', () => {
+  jest.mocked(useRemoteAgentDetail).mockReturnValue({
+    detail: {
+      id: 'agent-codex',
+      agentType: 'claude-code',
+      name: 'Codex',
+      localRuntime: {
+        enabled: true,
+        protocol: 'acp',
+        presetId: 'codex',
+        presetName: 'Codex',
+        supportsGatewayModels: true,
+      },
+      model: { providerId: 'openai', modelId: 'gpt-5.4', name: 'GPT-5.4' },
+      modelDefaultKind: 'explicit',
+      permission: {
+        status: 'available',
+        currentMode: 'default',
+        options: [{ value: 'default', mode: 'default', name: 'Ask' }],
+      },
+    },
+    supported: true,
+    canEdit: true,
+    isLoading: false,
+    isError: false,
+    isUpdating: false,
+    refetch: jest.fn(),
+    updateControls: jest.fn(),
+  });
+
+  act(() => {
+    renderer = create(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open />);
+  });
+
+  const subtitle = renderer.root.findByType('Subtitle' as never);
+  expect(subtitle.props.group).toBeUndefined();
+  const effortPicker = renderer.root.findByProps({ testID: 'remote-agent-effort-picker' });
+  expect(effortPicker.props.size).toBe('large');
 });

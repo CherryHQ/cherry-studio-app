@@ -192,9 +192,7 @@ function RemoteHeader(props: {
           agentAvatarUri={remoteAvatarUri ?? agent.avatarUri ?? undefined}
           isPreparingControls={headerController.isPreparingControls}
           onClose={headerController.closeDetail}
-          onClosed={headerController.handleDetailClosed}
           onPrepareControls={prepareControls ? headerController.handlePrepareControls : undefined}
-          onSwitchAgent={navigation ? headerController.handleSwitchFromDetail : undefined}
           open={headerController.detailOpen}
           sessionId={sessionId}
         />

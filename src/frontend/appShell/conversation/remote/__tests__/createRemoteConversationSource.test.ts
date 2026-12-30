@@ -1747,3 +1747,58 @@ test('allows attachment staging and start for agents returning model: null, whil
   draft.dispose();
   test.source.dispose();
 });
+
+it('keeps controls and followups references stable across streaming updates with equal values', async () => {
+  const test = fixture();
+  const handle = await test.source.openSession(
+    { source: { kind: 'desktop', connectionId: 'pc' }, sessionId: 's' },
+    signal(),
+  );
+  const stop = handle.activate();
+
+  const makeControls = (modelId: string) => ({
+    model: { providerId: 'openai', modelId, name: modelId },
+    modelOverride: false,
+    localState: 'connected' as const,
+  });
+  const makeFollowups = (count: number) => ({
+    revision: `rev-${count}`,
+    count,
+    paused: false,
+    persistence: 'durable' as const,
+    canPause: true,
+    canSteer: true,
+  });
+
+  test.publish({
+    ...test.snapshot,
+    session: { ...session, controls: makeControls('gpt-5'), followups: makeFollowups(1) },
+  });
+  const first = handle.state.getSnapshot();
+
+  // Streaming delta emits fresh object wrappers with equal controls & followups payloads.
+  test.publish({
+    ...test.snapshot,
+    session: { ...session, controls: makeControls('gpt-5'), followups: makeFollowups(1) },
+    messages: [message('m1')],
+  });
+  const second = handle.state.getSnapshot();
+  expect(second.controls).toBe(first.controls);
+  expect(second.followups).toBe(first.followups);
+
+  // Genuine value change produces new references.
+  test.publish({
+    ...test.snapshot,
+    session: { ...session, controls: makeControls('gpt-5.4'), followups: makeFollowups(2) },
+    messages: [message('m1')],
+  });
+  const third = handle.state.getSnapshot();
+  expect(third.controls).not.toBe(first.controls);
+  expect(third.controls?.model?.modelId).toBe('gpt-5.4');
+  expect(third.followups).not.toBe(first.followups);
+  expect(third.followups?.count).toBe(2);
+
+  stop();
+  handle.dispose();
+  test.source.dispose();
+});

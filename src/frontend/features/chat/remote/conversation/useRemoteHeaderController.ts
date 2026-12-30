@@ -1,5 +1,5 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Keyboard } from 'react-native';
 
 import type { AgentSummary } from '@/frontend/appShell/conversation';
@@ -26,7 +26,6 @@ export function useRemoteHeaderController({
   const [detailOpen, setDetailOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isPreparingControls, setIsPreparingControls] = useState(false);
-  const openPickerAfterDetailRef = useRef(false);
   const agentId = agent?.id;
 
   const handleNewChat = useCallback(() => {
@@ -41,17 +40,6 @@ export function useRemoteHeaderController({
 
   const handleAgentSwitch = useCallback(() => {
     Keyboard.dismiss();
-    setPickerOpen(true);
-  }, []);
-
-  const handleSwitchFromDetail = useCallback(() => {
-    openPickerAfterDetailRef.current = true;
-    setDetailOpen(false);
-  }, []);
-
-  const handleDetailClosed = useCallback(() => {
-    if (!openPickerAfterDetailRef.current) return;
-    openPickerAfterDetailRef.current = false;
     setPickerOpen(true);
   }, []);
 
@@ -77,10 +65,8 @@ export function useRemoteHeaderController({
     detailOpen,
     handleAgentPress,
     handleAgentSwitch,
-    handleDetailClosed,
     handleNewChat,
     handlePrepareControls,
-    handleSwitchFromDetail,
     isPreparingControls,
     pickerOpen,
   };
