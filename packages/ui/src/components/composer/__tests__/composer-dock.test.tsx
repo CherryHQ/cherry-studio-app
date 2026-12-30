@@ -4,6 +4,7 @@ import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
+import { NavigationReadingContext } from '../../../layout/reading-dock';
 import { ProgressiveBlur } from '../../progressive-blur';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import { ComposerEditor } from '../components/composer-editor';
@@ -259,6 +260,72 @@ describe('Composer.Dock', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('shares the row only with a resting chat editor and leaves the transcript inset intact', () => {
+    mockKeyboardProgress = 0;
+    const compactDockHeight = cell(126);
+    const dockLift = cell(0);
+    const contentInset = cell(0);
+    mockExpansion = compactExpansion(cell(0), { compactDockHeight, dockLift, contentInset });
+    const editingActive = cell(false);
+    const reading = {
+      enabled: true,
+      expandLabel: 'Show menu',
+      progress: cell(0),
+      requested: cell(false),
+    };
+    const renderDock = (hasDraft = false, hidden = false) => (
+      <NavigationReadingContext value={reading}>
+        <ConversationFrame navigationFocused renderHeader={() => null}>
+          <ConversationFrame.Controls composerHidden={hidden}>
+            <ComposerDock
+              extraBottomOffset={38}
+              layoutMode="expandable-overlay"
+              readingPolicy={{ editingActive, hasDraft }}
+            />
+          </ConversationFrame.Controls>
+        </ConversationFrame>
+      </NavigationReadingContext>
+    );
+    const flush = () => {
+      // First drive the editor policy, then project it onto the dock's lift.
+      mockReactions.forEach((run) => run());
+      mockReactions.forEach((run) => run());
+    };
+    act(() => {
+      renderer = create(renderDock());
+    });
+    reading.requested.set(true);
+    act(flush);
+    expect(reading.progress.get()).toBe(1);
+    expect(dockLift.get()).toBe(-58);
+    expect(contentInset.get()).toBe(126);
+    editingActive.set(true);
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    expect(dockLift.get()).toBe(0);
+    editingActive.set(false);
+    act(flush);
+    expect(reading.progress.get()).toBe(1);
+    compactDockHeight.set(166);
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+
+    compactDockHeight.set(126);
+    act(() => renderer!.update(renderDock(true)));
+    reading.requested.set(true);
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    act(() => renderer!.update(renderDock()));
+    act(flush);
+    expect(reading.requested.get()).toBe(false);
+    expect(reading.progress.get()).toBe(0);
+    reading.requested.set(true);
+    act(flush);
+    act(() => renderer!.update(renderDock(false, true)));
+    expect(reading.progress.get()).toBe(0);
+    expect(reading.requested.get()).toBe(false);
   });
 
   it('keeps the conversation floor transparent when the native glass surface is available', () => {

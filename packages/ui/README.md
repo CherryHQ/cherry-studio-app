@@ -1568,6 +1568,12 @@ page or drawer placement; which remedies are available belongs to the caller.
 
 ### NavigationDock
 
+Wrap the compact navigation and its screens in `NavigationDock.ReadingProvider`. Enable it for
+the visible chat root and supply a localized `expandLabel`. Only the focused `ConversationFrame`
+with `navigationFocused` forwards user drags to the dock. `Composer.Dock` takes `readingPolicy`
+from the live editor and shares its row only when empty, compact and idle. The visual lift is
+signed. The measured transcript inset stays fixed while the glass moves.
+
 `NavigationDock.DragHandle` keeps pinned tabs and shortcut tiles attached to their native targets
 through release or cancellation. Keep the keyed source mounted during a pending removal.
 

@@ -5,9 +5,11 @@ import { DockDragHandle } from './drag-handle';
 import { DockImageIcon } from './image-icon';
 import { DockMenu } from './menu';
 import { DockRail } from './rail';
+import { ReadingProvider } from './reading-provider';
 import { RailAction, WideDock } from './wide';
 
 export const NavigationDock = {
+  ReadingProvider,
   Bottom: BottomDock,
   Rail: DockRail,
   Wide: WideDock,

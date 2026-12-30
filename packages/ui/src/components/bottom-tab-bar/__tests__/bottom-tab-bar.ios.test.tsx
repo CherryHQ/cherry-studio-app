@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { NavigationReadingContext } from '../../../layout/reading-dock';
 import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
@@ -23,6 +25,12 @@ const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 let mockCommittedImage: unknown;
 let mockReducedMotion = false;
 let mockReducedTransparency = false;
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
+}));
+jest.mock('../../surface', () => ({ Surface: 'Surface' }));
+jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 
 jest.mock('../../../haptics', () => ({
   haptics: {
@@ -148,6 +156,7 @@ jest.mock('react-native-reanimated', () => {
     },
     Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never', System: 'system' },
+    useAnimatedProps: (factory: () => Record<string, unknown>) => factory,
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};
       mockAnimatedStyles.set(style, factory);
@@ -300,6 +309,60 @@ describe('BottomTabBar.ios', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('hands touches to the editor and expands without remounting or navigating', () => {
+    const items = makeItems();
+    const onValueChange = jest.fn();
+    const request = jest.fn();
+    let progress = 1;
+    const reading = {
+      enabled: true,
+      expandLabel: 'Show menu',
+      progress: { get: () => progress } as SharedValue<number>,
+      requested: { set: request } as SharedValue<boolean>,
+    };
+    const renderBar = (scope = reading) => (
+      <NavigationReadingContext value={scope}>
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />
+      </NavigationReadingContext>
+    );
+    act(() => {
+      renderer = create(renderBar());
+    });
+    measureStrip();
+    const strip = renderer!.root.findByProps({ testID: 'dock-strip' });
+    expect(strip.props.animatedProps()).toMatchObject({
+      pointerEvents: 'none',
+      accessibilityElementsHidden: true,
+    });
+    expect(renderer!.root.findByProps({ testID: 'dock-row' }).props.pointerEvents).toBe('box-none');
+    const button = renderer!.root.findByType('TactilePressable' as never);
+    expect(button.props.accessibilityLabel).toBe('Show menu');
+    expect(button.parent!.props.animatedProps()).toMatchObject({
+      pointerEvents: 'box-none',
+      accessibilityElementsHidden: false,
+    });
+    act(() => button.props.onPress());
+    expect(request).toHaveBeenCalledWith(false);
+    expect(onValueChange).not.toHaveBeenCalled();
+    progress = 0;
+    expect(strip.props.animatedProps()).toMatchObject({
+      pointerEvents: 'auto',
+      accessibilityElementsHidden: false,
+    });
+    expect(button.parent!.props.animatedProps()).toMatchObject({
+      pointerEvents: 'none',
+      accessibilityElementsHidden: true,
+    });
+    expect(renderer!.root.findByType('TactilePressable' as never)).toBe(button);
+
+    // A different destination owns the row before the previous animation resets.
+    progress = 1;
+    act(() => renderer!.update(renderBar({ ...reading, enabled: false })));
+    expect(strip.props.animatedProps().pointerEvents).toBe('auto');
+    expect(button.parent!.props.animatedProps().pointerEvents).toBe('none');
+    expect(renderer!.root.findByType('TactilePressable' as never)).toBe(button);
   });
 
   it('restores the icon scale when Reduce Motion turns on during a press', () => {

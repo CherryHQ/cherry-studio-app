@@ -82,7 +82,9 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
     canNavigate,
     diagnosisOpen,
   });
-  const owned = useRef<FeedbackScreenshot>(undefined);
+  // Track a published handoff even when it only contains diagnostic context.
+  // Ordinary tab changes must not queue resets for an idle provider.
+  const owned = useRef<{ screenshot: FeedbackScreenshot | undefined }>(undefined);
   useLayoutEffect(() => {
     latest.current = {
       ...latest.current,
@@ -93,7 +95,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
     };
   });
   const clearScreenshot = useCallback(() => {
-    if (owned.current) removeFeedbackScreenshot(owned.current);
+    if (owned.current?.screenshot) removeFeedbackScreenshot(owned.current.screenshot);
     owned.current = undefined;
     setScreenshot(undefined);
     setCaptureFailed(false);
@@ -103,6 +105,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
     setDiagnosis(undefined);
   }, []);
   const clearFeedback = useCallback(() => {
+    if (!owned.current) return;
     setDiagnosisOpen(false);
     clearScreenshot();
     clearContext();
@@ -149,6 +152,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
         )
           return;
         clearScreenshot();
+        owned.current = { screenshot: undefined };
         setContext(captured);
         setDiagnosis(options?.diagnosis);
         if (openDiagnosis) setDiagnosisOpen(true);
@@ -169,7 +173,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
 
   useEffect(
     () => () => {
-      if (owned.current) removeFeedbackScreenshot(owned.current);
+      if (owned.current?.screenshot) removeFeedbackScreenshot(owned.current.screenshot);
       owned.current = undefined;
       handoff.current?.controller?.abort();
     },
@@ -192,7 +196,7 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
         return;
       }
       clearScreenshot();
-      owned.current = image;
+      owned.current = { screenshot: image };
       setScreenshot(image);
       setCaptureFailed(captureScreenshot && !image);
       setContext(pending.context);

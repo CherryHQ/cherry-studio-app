@@ -12,6 +12,7 @@ import {
   type ConversationPhotoSource,
 } from '../../materials/conversation-photo';
 import { useFullScreenLayerProgress, useIsFullScreenLayerPresented } from '../full-screen-layer';
+import { ConversationReadingContext, NavigationReadingContext } from '../reading-dock';
 
 /** By this point of a layer's growth, an in-app header has faded out under it. */
 const HEADER_FADE_END = 0.5;
@@ -72,17 +73,29 @@ function Content({
   );
 }
 
+/** A pin menu or drag suspends folding without refreshing the conversation header. */
+function ReadingScope({ active, children }: PropsWithChildren<{ active: boolean }>) {
+  const navigation = active ? use(NavigationReadingContext) : null;
+  return (
+    <ConversationReadingContext value={navigation?.enabled ? navigation : null}>
+      {children}
+    </ConversationReadingContext>
+  );
+}
+
 /** Places the header inside the conversation or above it, respecting a full-screen reader. */
 function Frame({
   children,
   headerPlacement = 'overlay',
   surface = 'default',
   headerHidden,
+  navigationFocused = false,
   renderHeader,
 }: PropsWithChildren<{
   headerPlacement?: 'overlay' | 'inline';
   surface?: 'sheet' | 'default';
   headerHidden?: boolean;
+  navigationFocused?: boolean;
   renderHeader: (hidden?: boolean) => ReactNode;
 }>) {
   const isLayerPresented = useIsFullScreenLayerPresented();
@@ -101,7 +114,9 @@ function Frame({
       <>
         {renderHeader()}
         <View className={`flex-1 ${bodySurfaceClassName}`}>
-          <ConversationColumn>{children}</ConversationColumn>
+          <ReadingScope active={false}>
+            <ConversationColumn>{children}</ConversationColumn>
+          </ReadingScope>
         </View>
       </>
     );
@@ -109,7 +124,11 @@ function Frame({
   return (
     <ProgressiveBlur.Scope>
       <View className={`flex-1 ${bodySurfaceClassName}`}>
-        <ConversationSurface value={surface}>{children}</ConversationSurface>
+        <ConversationSurface value={surface}>
+          <ReadingScope active={navigationFocused && surface === 'default' && !isLayerPresented}>
+            {children}
+          </ReadingScope>
+        </ConversationSurface>
       </View>
       {Platform.OS === 'android' ? (
         // Android draws its header in the app, so it fades with the layer's motion on the UI
@@ -132,11 +151,14 @@ function Frame({
 /** Keep floating controls inside horizontal safe areas without narrowing the native sampling target. */
 function Controls({ children, composerHidden }: PropsWithChildren<{ composerHidden?: boolean }>) {
   const surface = use(ConversationSurface);
+  const reading = use(ConversationReadingContext);
   const edge = useConversationEdge();
   if (surface === 'inline') return children;
   return (
     <ConversationEdgeContext value={surface === 'default' && !composerHidden ? edge : undefined}>
-      <ConversationColumn overlay>{children}</ConversationColumn>
+      <ConversationReadingContext value={composerHidden ? null : reading}>
+        <ConversationColumn overlay>{children}</ConversationColumn>
+      </ConversationReadingContext>
     </ConversationEdgeContext>
   );
 }

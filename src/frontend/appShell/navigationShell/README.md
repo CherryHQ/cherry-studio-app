@@ -35,5 +35,9 @@ owns the chrome, gestures and clearance geometry.
   cold non-root tab edge-back.
 - Compact iOS windows render CherryUI's borderless `BottomTabBar` inside `FloatingNavDock` (flat
   `76×44pt` capsule pill with `24pt` icons at rest and a GPU SkSL Liquid Glass loupe with
-  Snell refraction and chromatic dispersion during switching and scrubbing). Android and Web render
-  the shared horizontal strip. Wide and foldable postures hide the bottom dock and use their respective rails.
+  Snell refraction and chromatic dispersion during switching and scrubbing). Android uses the same
+  loupe. Web renders a horizontal strip. Wide and foldable postures use their respective rails.
+- At the focused compact chat root on iOS and Android, reading older messages folds the strip
+  into the chat button alongside an empty composer. Tapping the button restores the strip in
+  place. Scrolling toward the latest messages or resuming follow also restores it. The shell
+  keeps the current selection, pinned order and measured clearance throughout the transition.

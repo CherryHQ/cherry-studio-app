@@ -1,6 +1,7 @@
 import {
   memo,
   type ReactNode,
+  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -16,12 +17,14 @@ import {
   StyleSheet,
   View,
   type ViewInstance,
+  type ViewProps,
   type ViewStyle,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
   type SharedValue,
+  useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -34,6 +37,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { haptics } from '../../../haptics';
+import { NavigationReadingContext, readingTabExit } from '../../../layout/reading-dock';
 import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
@@ -55,6 +59,7 @@ import {
   type BottomTabBarItem,
   type BottomTabBarProps,
 } from '../bottom-tab-bar.types';
+import { ReadingButton } from '../reading-button';
 
 const LOUPE_BLOOM_TIMING = {
   duration: duration.loupeBloom,
@@ -129,6 +134,9 @@ type BottomTabBarSlotProps<TValue extends string> = {
   isActive: boolean;
   item: BottomTabBarItem<TValue>;
   onSelect: (value: TValue) => void;
+  readingProgress?: SharedValue<number>;
+  slotsToSelection?: number;
+  slotWidth?: number;
   reducedMotion: boolean;
   renderIconActive: boolean;
   renderItemWrapper?: (item: BottomTabBarItem<TValue>, children: ReactNode) => ReactNode;
@@ -204,11 +212,12 @@ const BottomTabBarLoupeOverlay = memo(function BottomTabBarLoupeOverlay({
       contentHeight={rowHeight}
       contentWidth={rowWidth}
       cornerRadius={9999}
-      dispersion={0}
+      dispersion={0.55}
       enabled={enabled}
       halfHeight={halfHeight}
       halfWidth={halfWidth}
       lensProgress={effectiveLensProgress}
+      magnify={0.2}
       refract={4.5}
       snapshot={snapshot}
       testID={testID}
@@ -232,11 +241,25 @@ const BottomTabBarActiveIcons = memo(function BottomTabBarActiveIcons({
   ));
 });
 
+// A transition can settle on a different render from the selected route. Keep
+// its effect outside the render scope that owns the previous strip and icons.
+function useTabTransition(setPending: (pending: boolean) => void, navigationPending: boolean) {
+  const [pending, startTransition] = useTransition();
+  const isPending = navigationPending || pending;
+  useLayoutEffect(() => {
+    setPending(isPending);
+  }, [isPending, setPending]);
+  return startTransition;
+}
+
 const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
   interactive,
   isActive,
   item,
   onSelect,
+  readingProgress,
+  slotsToSelection = 0,
+  slotWidth = 0,
   reducedMotion,
   renderIconActive,
   renderItemWrapper,
@@ -263,9 +286,19 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
     onSelect(item.value);
   }, [item.value, onSelect]);
 
-  const iconAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pressScale.get() }],
-  }));
+  const iconAnimatedStyle = useAnimatedStyle(() => {
+    const progress = readingProgress?.get() ?? 0;
+    if (!progress) return { opacity: 1, transform: [{ scale: pressScale.get() }] };
+    const exit = slotsToSelection === 0 ? 1 : readingTabExit(progress, slotsToSelection);
+    return {
+      opacity: 1 - exit,
+      transform: [
+        { translateX: slotsToSelection * slotWidth * 0.12 * exit },
+        { translateY: 2 * exit },
+        { scale: pressScale.get() * (1 - 0.22 * exit) },
+      ],
+    };
+  });
 
   const button = (
     <Pressable
@@ -300,7 +333,7 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
  *   navigating; releasing inside the strip commits that tab directly via `onTouchesUp` (deduped
  *   against the trailing `Pressable.onPress`), while cancel or off-strip release snaps the loupe
  *   back to the active tab. Adds an out-of-phase liquid edge ripple and rolling specular rim glow
- *   under direct touch while keeping single-tap Skia sampling.
+ *   under direct touch. Chromatic separation is confined to the active lens edge.
  * - Trigger: passive `onTouchesDown` / `onTouchesMove` / `onTouchesUp` / `onTouchesCancelled` on
  *   the strip drive `pillX`, asymmetric wave springs (`gelWaveX` omega=16/zeta=0.30 vs `gelWaveY`
  *   omega=11/zeta=0.26), and `uTouch`; crossing the 3px horizontal pan threshold hands off
@@ -309,6 +342,8 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
  * - Owner: `BottomTabBarLoupe` UI-thread shared values (`pillX`, `settledPillX`, `gelWaveX`,
  *   `gelWaveY`, `gelRelease`) and `navCoordinator` for commit-source deduplication.
  * - Interruption: new touches, scrub start, or tab taps immediately retarget live springs.
+ * - Reading: the focused conversation takes over the selected pill and releases the rest
+ *   of the row to the editor. Expanding keeps the committed route and reading anchor.
  * - Reduced motion / transparency: resets wave/touch/pull state and omits the Skia lens canvas.
  */
 export function BottomTabBarLoupe<TValue extends string>({
@@ -327,9 +362,10 @@ export function BottomTabBarLoupe<TValue extends string>({
 }: BottomTabBarProps<TValue>) {
   const reducedMotion = useLiveReducedMotion();
   const reducedTransparency = useLiveReducedTransparency();
+  const reading = use(NavigationReadingContext);
   const { theme } = useUniwind();
   const isRTL = I18nManager.isRTL;
-  const [rowWidth, setRowWidth] = useState(0);
+  const [{ width: rowWidth, x: stripInset }, setStripLayout] = useState({ width: 0, x: 0 });
   const [scrubHoveredValue, setScrubHoveredValue] = useState<TValue | null>(null);
   const [prevReducedMotion, setPrevReducedMotion] = useState(reducedMotion);
   if (reducedMotion !== prevReducedMotion) {
@@ -340,8 +376,6 @@ export function BottomTabBarLoupe<TValue extends string>({
   }
   const captureRef = useRef<ViewInstance>(null);
   const [navCoordinator] = useState(() => createTabBarNavigationCoordinator(value));
-  const [isNavigationPending, startNavigationTransition] = useTransition();
-  const isTransitionPending = navigationPending || isNavigationPending;
 
   const visibleItems = useMemo(() => items.filter((item) => !item.detached), [items]);
   const slotDisabled = useMemo(
@@ -369,6 +403,16 @@ export function BottomTabBarLoupe<TValue extends string>({
   const showIndicator = !suppressIndicator && rowWidth > 0 && activeVisibleIndex >= 0;
   const showLoupeCanvas = showIndicator && !reducedMotion && !reducedTransparency;
   const shouldCaptureSnapshot = showLoupeCanvas && interactive;
+  const canShowReadingButton = !suppressIndicator && rowWidth > 0 && committedVisibleIndex >= 0;
+  const readingProgress = canShowReadingButton && reading?.enabled ? reading.progress : undefined;
+  // Only the threshold changes touch and accessibility ownership. Keep the icon atlas
+  // and loupe mounted across reversals, without scheduling a React commit.
+  const minimized = useDerivedValue(() => (readingProgress?.get() ?? 0) > 0);
+  const stripProps = useAnimatedProps<ViewProps>(() => ({
+    accessibilityElementsHidden: minimized.get(),
+    importantForAccessibility: minimized.get() ? 'no-hide-descendants' : 'auto',
+    pointerEvents: minimized.get() ? 'none' : 'auto',
+  }));
 
   const pillX = useSharedValue(0);
   const settledPillX = useSharedValue(0);
@@ -395,6 +439,7 @@ export function BottomTabBarLoupe<TValue extends string>({
         .join('|'),
     [visibleItems],
   );
+  // Folding changes visibility, not the atlas of tab icons. Reuse it on return.
   const snapshotKey = showLoupeCanvas ? `${rowWidth}:${isRTL}:${theme}:${visibleSignature}` : null;
   const matchingSnapshot = useGlassLensSnapshot(captureRef, {
     active: shouldCaptureSnapshot,
@@ -444,9 +489,10 @@ export function BottomTabBarLoupe<TValue extends string>({
     navCoordinator.syncCommittedValue(value);
   }, [navCoordinator, value]);
 
-  useLayoutEffect(() => {
-    navCoordinator.setTransitionPending(isTransitionPending);
-  }, [isTransitionPending, navCoordinator]);
+  const startNavigationTransition = useTabTransition(
+    navCoordinator.setTransitionPending,
+    navigationPending,
+  );
 
   useEffect(() => {
     return () => {
@@ -466,7 +512,7 @@ export function BottomTabBarLoupe<TValue extends string>({
         options,
       );
     },
-    [navCoordinator, onValueChange],
+    [navCoordinator, onValueChange, startNavigationTransition],
   );
 
   const triggerTapLoupe = useCallback(
@@ -1063,7 +1109,7 @@ export function BottomTabBarLoupe<TValue extends string>({
 
   const restingWrapperStyle = useAnimatedStyle(() => {
     const x = pillX.get();
-    if (!showIndicator) {
+    if (!showIndicator || minimized.get()) {
       return {
         opacity: 0,
         transform: [{ translateX: x }],
@@ -1093,23 +1139,30 @@ export function BottomTabBarLoupe<TValue extends string>({
   }));
 
   const handleStripLayout = useCallback((event: LayoutChangeEvent) => {
-    const nextWidth = event.nativeEvent.layout.width;
-    setRowWidth((current) => (Math.abs(current - nextWidth) < 0.5 ? current : nextWidth));
+    const { width, x = 0 } = event.nativeEvent.layout;
+    setStripLayout((current) =>
+      Math.abs(current.width - width) < 0.5 && Math.abs(current.x - x) < 0.5
+        ? current
+        : { width, x },
+    );
   }, []);
 
   return (
     <View
       ref={containerRef}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole="tablist"
+      accessibilityLabel={reading ? undefined : accessibilityLabel}
+      accessibilityRole={reading ? undefined : 'tablist'}
       className="h-12 w-full flex-row items-center px-6"
       onLayout={onLayout}
-      pointerEvents={interactive ? 'auto' : 'none'}
+      pointerEvents={interactive ? (reading ? 'box-none' : 'auto') : 'none'}
       style={style}
       testID={testID ? `${testID}-row` : undefined}
     >
       <GestureDetector gesture={scrubGesture}>
-        <View
+        <Animated.View
+          accessibilityLabel={reading ? accessibilityLabel : undefined}
+          accessibilityRole={reading ? 'tablist' : undefined}
+          animatedProps={stripProps}
           className="relative h-12 flex-1 flex-row items-center"
           collapsable={false}
           onLayout={handleStripLayout}
@@ -1186,9 +1239,14 @@ export function BottomTabBarLoupe<TValue extends string>({
                     isActive={isActive}
                     item={item}
                     onSelect={handleSelectItem}
+                    readingProgress={readingProgress}
                     reducedMotion={reducedMotion}
                     renderIconActive={showIndicator ? false : isActive}
                     renderItemWrapper={renderItemWrapper}
+                    slotsToSelection={
+                      (committedVisibleIndex - visibleItems.indexOf(item)) * (isRTL ? -1 : 1)
+                    }
+                    slotWidth={slotWidth}
                   />
                 </View>
               );
@@ -1249,8 +1307,21 @@ export function BottomTabBarLoupe<TValue extends string>({
             velocityStretch={velocityStretch}
             velocityX={velocityX}
           />
-        </View>
+        </Animated.View>
       </GestureDetector>
+      {reading && canShowReadingButton ? (
+        <ReadingButton
+          expandLabel={reading.expandLabel}
+          minimized={minimized}
+          pillWidth={pillWidth}
+          progress={reading.progress}
+          requested={reading.requested}
+          slotCenter={stripInset + (committedVisibleIndex + 0.5) * slotWidth}
+          testID={testID ? `${testID}-expand` : undefined}
+        >
+          {visibleItems[committedVisibleIndex]!.renderIcon({ isActive: true })}
+        </ReadingButton>
+      ) : null}
     </View>
   );
 }
