@@ -18,7 +18,7 @@ import {
   type RecordAiInvocationInput,
 } from '@/backend/data/services/aiUsageRecord';
 import { analyticsHistory } from '@/backend/data/services/analyticsHistory';
-import type { PreferenceKeyType, PreferenceSchema } from '@/shared/data/preference';
+import type { PreferenceSchema } from '@/shared/data/preference';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
 import { AnalyticsService } from '..';
@@ -43,7 +43,7 @@ jest.mock('@cherrystudio/analytics-client', () => ({
 }));
 
 const analyticsClientMock = AnalyticsClient as unknown as jest.Mock;
-const startedServices: AnalyticsService[] = [];
+const startedServices: (AnalyticsService | PreferenceService)[] = [];
 let db: TestDb;
 let cache: CacheService;
 let storage: ReturnType<typeof createInMemoryBackendCacheStorage>;
@@ -149,23 +149,14 @@ function createPreference(initial: Partial<PreferenceSchema> = {}) {
     'app.user.id': LOCAL_CLIENT_ID,
     ...initial,
   };
-  const listeners = new Map<PreferenceKeyType, Set<() => void>>();
-  return {
-    getCachedValue: (key: PreferenceKeyType) => values[key],
-    getMultipleCached: (mapping: Record<string, PreferenceKeyType>) =>
-      Object.fromEntries(Object.entries(mapping).map(([name, key]) => [name, values[key]])),
-    set: jest.fn(async (key: PreferenceKeyType, value: never) => {
-      values[key] = value;
-      listeners.get(key)?.forEach((listener) => listener());
-    }),
-    subscribeChange: (key: PreferenceKeyType) => (listener: () => void) => {
-      const bucket = listeners.get(key) ?? new Set();
-      bucket.add(listener);
-      listeners.set(key, bucket);
-      return () => bucket.delete(listener);
-    },
-    values,
-  };
+  const insert = db.sqlite.prepare(
+    `INSERT OR IGNORE INTO preference (scope, key, value, created_at, updated_at)
+       VALUES ('default', ?, ?, 1, 1)`,
+  );
+  for (const [key, value] of Object.entries(values)) insert.run(key, JSON.stringify(value));
+  const preference = new PreferenceService(db.dbService);
+  jest.spyOn(preference, 'set');
+  return preference;
 }
 
 async function startService(
@@ -180,6 +171,8 @@ async function startService(
   if (options.lastActivityDate)
     cache.setPersist('analytics.last_activity_date', options.lastActivityDate);
   const preference = options.preference ?? createPreference();
+  startedServices.push(preference);
+  await preference._doInit();
   const client = options.client ?? createClient();
   analyticsClientMock.mockImplementation(() => client);
   let changeAppState: (status: string) => void = () => undefined;
@@ -200,7 +193,7 @@ async function startService(
 }
 
 afterEach(async () => {
-  for (const service of startedServices.splice(0)) await service._doStop();
+  for (const service of startedServices.splice(0).toReversed()) await service._doStop();
   await settle();
   db.sqlite.close();
   analyticsClientMock.mockReset();
@@ -245,14 +238,14 @@ it('collects nothing while the accepted policy is out of date', async () => {
 it('discards queued events when consent is revoked, and keeps the launch report once', async () => {
   const { client, preference } = await startService();
 
-  await preference.set('app.privacy.data_collection.enabled', false as never);
+  await preference.set('app.privacy.data_collection.enabled', false);
   await settle();
   expect(client.destroy).toHaveBeenCalledWith(expect.objectContaining({ flush: false }));
 
   await record('disabled');
   expect(client.sendImmediate).not.toHaveBeenCalled();
 
-  await preference.set('app.privacy.data_collection.enabled', true as never);
+  await preference.set('app.privacy.data_collection.enabled', true);
   await settle();
   // A relaunch report per process, not per activation.
   expect(client.trackAppLaunch).toHaveBeenCalledTimes(1);
@@ -270,7 +263,7 @@ it('ignores an outstanding history read after consent is withdrawn', async () =>
   const history = Promise.withResolvers<number | undefined>();
   jest.spyOn(analyticsHistory, 'replyTime').mockReturnValueOnce(history.promise);
   const { preference, client } = await startService();
-  await preference.set('app.privacy.data_collection.enabled', false as never);
+  await preference.set('app.privacy.data_collection.enabled', false);
   await settle();
   history.resolve(undefined);
   await reply();
@@ -280,13 +273,70 @@ it('ignores an outstanding history read after consent is withdrawn', async () =>
 
 it('discards the old queue even if consent is restored before teardown runs', async () => {
   const { preference, client } = await startService();
+  client.sendImmediate.mockRejectedValueOnce(new Error('Offline'));
+  await record('pending');
   await Promise.all([
-    preference.set('app.privacy.data_collection.enabled', false as never),
-    preference.set('app.privacy.data_collection.enabled', true as never),
+    preference.set('app.privacy.data_collection.enabled', false),
+    preference.set('app.privacy.data_collection.enabled', true),
   ]);
   await settle();
   expect(client.destroy).toHaveBeenCalledWith(expect.objectContaining({ flush: false }));
   expect(analyticsClientMock).toHaveBeenCalledTimes(2);
+  expect(usageCount()).toBe(0);
+  expect(client.sendImmediate).toHaveBeenCalledTimes(1);
+});
+
+it('recovers the original queue when an optimistic opt-out rolls back while running', async () => {
+  const { preference, client, changeAppState } = await startService();
+  client.sendImmediate.mockRejectedValue(new Error('Offline'));
+  await record('pending');
+  await reply();
+  const pending = [...client.sendImmediate.mock.calls];
+  expect(pending).toHaveLength(2);
+  client.sendImmediate.mockClear().mockResolvedValue({ success: true, count: 1 });
+
+  db.failWriteTxCommit(new Error('Rollback'));
+  await expect(preference.set('app.privacy.data_collection.enabled', false)).rejects.toThrow(
+    'Rollback',
+  );
+  await settle();
+  expect(preference.getCachedValue('app.privacy.data_collection.enabled')).toBe(true);
+  expect(client.sendImmediate.mock.calls).toEqual(expect.arrayContaining(pending));
+  changeAppState('active');
+  await settle();
+  expect(client.sendImmediate).toHaveBeenCalledTimes(2);
+  expect(usageCount()).toBe(0);
+});
+
+it('does not send launch or activity on a failed optimistic opt-in', async () => {
+  const preference = createPreference({ 'app.privacy.data_collection.enabled': false });
+  const { client } = await startService({ preference });
+  db.failWriteTxCommit(new Error('Rollback'));
+  await expect(preference.set('app.privacy.data_collection.enabled', true)).rejects.toThrow(
+    'Rollback',
+  );
+  await settle();
+  expect(client.trackAppLaunch).not.toHaveBeenCalled();
+  expect(client.trackAppUpdate).not.toHaveBeenCalled();
+});
+
+it('keeps receipts received while a failed opt-out shuts down the client', async () => {
+  const { preference, client } = await startService();
+  const sending = Promise.withResolvers<{ success: boolean; count: number }>();
+  client.sendImmediate.mockReturnValueOnce(sending.promise);
+  await record('sending');
+  client.destroy.mockImplementationOnce(async () => {
+    sending.resolve({ success: true, count: 1 });
+    return createClient().destroy();
+  });
+  db.failWriteTxCommit(new Error('Rollback'));
+  await expect(preference.set('app.privacy.data_collection.enabled', false)).rejects.toThrow(
+    'Rollback',
+  );
+  await settle();
+  expect(analyticsClientMock).toHaveBeenCalledTimes(2);
+  expect(usageCount()).toBe(0);
+  expect(client.sendImmediate).toHaveBeenCalledTimes(1);
 });
 
 it('does not count an existing user again after upgrading or restarting', async () => {
@@ -304,7 +354,7 @@ it('does not count an existing user again after upgrading or restarting', async 
 
 it('keeps the original observation window if the first identity write fails across restart', async () => {
   const preference = createPreference({ 'app.user.id': '' });
-  preference.set.mockRejectedValue(new Error('Storage unavailable'));
+  jest.mocked(preference.set).mockRejectedValue(new Error('Storage unavailable'));
   const { service, client } = await startService({ preference });
   const at = Date.now();
   await reply(at);
@@ -313,7 +363,7 @@ it('keeps the original observation window if the first identity write fails acro
   await service._doStop();
 
   const restarted = await startService({ preference: createPreference({ 'app.user.id': '' }) });
-  const id = preference.set.mock.calls[0]![1];
+  const id = jest.mocked(preference.set).mock.calls[0]![1];
   expect(restarted.preference.set).toHaveBeenCalledWith('app.user.id', id);
   expect(restarted.client.sendImmediate.mock.calls).toEqual(
     expect.arrayContaining([
@@ -326,11 +376,13 @@ it('keeps the original observation window if the first identity write fails acro
 
 it('retries failed identity setup on a committed reply without waiting for a restart', async () => {
   const preference = createPreference({ 'app.user.id': 'invalid' });
-  preference.set.mockRejectedValueOnce(new Error('Try again'));
+  jest.mocked(preference.set).mockRejectedValueOnce(new Error('Try again'));
   const { client } = await startService({ preference });
   expect(analyticsClientMock).not.toHaveBeenCalled();
   await reply();
-  expect(preference.values['app.user.id']).toBe(analyticsClientMock.mock.calls[0][0].clientId);
+  expect(preference.getCachedValue('app.user.id')).toBe(
+    analyticsClientMock.mock.calls[0][0].clientId,
+  );
   expect(client.sendImmediate.mock.calls).toEqual([['activated', {}, expect.any(Date)]]);
 });
 
@@ -422,11 +474,11 @@ it('drops a pending reply on withdrawal and does not backfill replies made witho
   const sending = Promise.withResolvers<{ success: boolean; count: number }>();
   client.sendImmediate.mockReturnValueOnce(sending.promise);
   await reply();
-  await preference.set('app.privacy.data_collection.enabled', false as never);
+  await preference.set('app.privacy.data_collection.enabled', false);
   await settle();
   expect(cache.getPersist('analytics.delivery')).toBe('closed');
   await reply();
-  await preference.set('app.privacy.data_collection.enabled', true as never);
+  await preference.set('app.privacy.data_collection.enabled', true);
   await settle();
   sending.resolve({ success: true, count: 1 });
   await settle();
@@ -469,7 +521,7 @@ it('drains events under the old identity before adopting the desktop one', async
     client.setClientId.mock.invocationCallOrder[0],
   );
   expect(client.setClientId).toHaveBeenCalledWith(DESKTOP_CLIENT_ID);
-  expect(preference.values['app.user.id']).toBe(DESKTOP_CLIENT_ID);
+  expect(preference.getCachedValue('app.user.id')).toBe(DESKTOP_CLIENT_ID);
 });
 
 it('ignores an unusable or unchanged desktop identity', async () => {
@@ -486,7 +538,7 @@ it('activates and tears down while the activity ping is still unanswered', async
 
   expect(client.trackAppUpdate).toHaveBeenCalledTimes(1);
 
-  await preference.set('app.privacy.data_collection.enabled', false as never);
+  await preference.set('app.privacy.data_collection.enabled', false);
   await settle();
 
   expect(client.destroy).toHaveBeenCalledWith(expect.objectContaining({ flush: false }));
@@ -573,8 +625,10 @@ it('leaves an unreadable checkpoint intact and resumes the original queue when s
     if (key === 'analytics.delivery') throw new Error('Read failed');
     return read(key);
   });
-  const restarted = await startService();
+  const restarted = await startService({ lastActivityDate: '2000-01-01' });
   expect(read('analytics.delivery')).toBe(saved);
+  expect(restarted.client.trackAppLaunch).toHaveBeenCalledTimes(1);
+  expect(restarted.client.trackAppUpdate).toHaveBeenCalledTimes(1);
   expect(restarted.client.sendImmediate).not.toHaveBeenCalled();
   unavailable.mockRestore();
   restarted.changeAppState('active');
@@ -583,6 +637,26 @@ it('leaves an unreadable checkpoint intact and resumes the original queue when s
     expect.arrayContaining(client.sendImmediate.mock.calls),
   );
   expect(restarted.client.sendImmediate).toHaveBeenCalledTimes(2);
+  expect(restarted.client.trackAppLaunch).toHaveBeenCalledTimes(1);
+  expect(restarted.client.trackAppUpdate).toHaveBeenCalledTimes(1);
+});
+
+it('reports activity with the saved identity while the initial checkpoint is unwritable', async () => {
+  const write = storage.set;
+  const disk = jest.spyOn(storage, 'set').mockImplementation((key, value) => {
+    if (key === 'analytics.delivery') throw new Error('Disk full');
+    write(key, value);
+  });
+  const { client, changeAppState } = await startService();
+  await record('pending');
+  expect(client.trackAppLaunch).toHaveBeenCalledTimes(1);
+  expect(client.trackAppUpdate).toHaveBeenCalledTimes(1);
+  expect(client.sendImmediate).not.toHaveBeenCalled();
+  disk.mockRestore();
+  changeAppState('active');
+  await settle();
+  expect(client.sendImmediate.mock.calls).toEqual([['token_usage', usage, expect.any(Date)]]);
+  expect(analyticsClientMock).toHaveBeenCalledTimes(1);
 });
 
 it('persists an acknowledged activation on the next wake after a failed disk write', async () => {
@@ -694,27 +768,21 @@ it('consumes one overlapping wake even after failure and drains concurrent commi
 });
 
 it('invalidates pending reports if consent changed while the sender was stopped', async () => {
-  const { service, client } = await startService();
+  const { service, client, preference } = await startService();
   client.sendImmediate.mockRejectedValue(new Error('Offline'));
   await record('pending');
   await reply();
   await service._doStop();
-  const preference = new PreferenceService(db.dbService);
-  await preference._doInit();
-  try {
-    db.failWriteTxCommit(new Error('Rollback'));
-    await expect(preference.set('app.privacy.data_collection.enabled', false)).rejects.toThrow(
-      'Rollback',
-    );
-    expect(usageCount()).toBe(1);
-    await preference.set('app.privacy.data_collection.enabled', false);
-    await preference.set('app.privacy.data_collection.enabled', true);
-    const restarted = await startService();
-    expect(restarted.client.sendImmediate).not.toHaveBeenCalled();
-    expect(usageCount()).toBe(0);
-  } finally {
-    await preference._doStop();
-  }
+  db.failWriteTxCommit(new Error('Rollback'));
+  await expect(preference.set('app.privacy.data_collection.enabled', false)).rejects.toThrow(
+    'Rollback',
+  );
+  expect(usageCount()).toBe(1);
+  await preference.set('app.privacy.data_collection.enabled', false);
+  await preference.set('app.privacy.data_collection.enabled', true);
+  const restarted = await startService();
+  expect(restarted.client.sendImmediate).not.toHaveBeenCalled();
+  expect(usageCount()).toBe(0);
 });
 
 it('keeps delayed receipts local across revocation and fences the old response from a new opt-in', async () => {
@@ -725,11 +793,11 @@ it('keeps delayed receipts local across revocation and fences the old response f
   client.sendImmediate.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
   await record('first');
   await record('second');
-  await preference.set('app.privacy.data_collection.enabled', false as never);
+  await preference.set('app.privacy.data_collection.enabled', false);
   await settle();
   expect(usageCount()).toBe(0);
   const disabled = invocation('disabled');
-  await preference.set('app.privacy.data_collection.enabled', true as never);
+  await preference.set('app.privacy.data_collection.enabled', true);
   await settle();
   expect(await aiUsageRecordService.recordInvocations([disabled])).toBe(true);
   expect(await aiUsageRecordService.recordInvocations([delayed])).toBe(true);
@@ -804,6 +872,46 @@ it('restores only the device queue, skips imported usage and preserves its activ
     ['token_usage', { ...usage, input_tokens: 33 }, expect.any(Date)],
   ]);
 });
+
+it.each(['foreground', 'restart', 'renewed consent'])(
+  'recovers local calls after a delayed restore read on %s',
+  async (retry) => {
+    const { service, client } = await startService();
+    client.sendImmediate.mockRejectedValueOnce(new Error('Offline'));
+    await record('pending');
+    await service._doStop();
+    mockStorageId = mockRandomUUID();
+    cache.resetForRestore();
+    db.sqlite.exec('DELETE FROM ai_usage_record');
+    // The sending device's clock is ahead. Time alone cannot identify the imported row.
+    await aiUsageRecordService.recordInvocations([invocation('imported', Date.now() + 60_000, 22)]);
+    const baseline = jest.spyOn(analyticsHistory, 'baseline').mockRejectedValue(new Error('Busy'));
+    const restored = await startService();
+    await record('first-local', 33);
+    await record('second-local', 44);
+    expect(restored.client.sendImmediate).not.toHaveBeenCalled();
+    baseline.mockRestore();
+    if (retry !== 'foreground') await restored.service._doStop();
+    if (retry === 'renewed consent') {
+      await restored.preference.set('app.privacy.data_collection.enabled', false);
+      await restored.preference.set('app.privacy.data_collection.enabled', true);
+      const restarted = await startService();
+      await record('new', 55);
+      expect(restarted.client.sendImmediate.mock.calls).toEqual([
+        ['token_usage', { ...usage, input_tokens: 55 }, expect.any(Date)],
+      ]);
+      return;
+    }
+    const resumed = retry === 'restart' ? await startService() : restored;
+    resumed.changeAppState('active');
+    await settle();
+    expect(resumed.client.sendImmediate.mock.calls).toEqual([
+      ['token_usage', usage, expect.any(Date)],
+      ['token_usage', { ...usage, input_tokens: 33 }, expect.any(Date)],
+      ['token_usage', { ...usage, input_tokens: 44 }, expect.any(Date)],
+    ]);
+  },
+);
 
 it('recovers delayed invocations in insertion order, even with earlier completion times', async () => {
   const { client } = await startService();

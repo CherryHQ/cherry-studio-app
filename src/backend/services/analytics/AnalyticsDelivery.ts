@@ -53,17 +53,29 @@ function readState(cache: Cache): AnalyticsDeliveryState | 'closed' | undefined 
 export class AnalyticsDelivery {
   private phase: 'active' | 'draining' | 'stopped' = 'active';
   private ready = false;
+  private checkpoint?: AnalyticsDeliveryState;
+  private firstRequestId?: string;
 
   constructor(
     private readonly client: Pick<AnalyticsClient, 'sendImmediate'>,
-    private state: AnalyticsDeliveryState,
+    private readonly clientId: string,
     private readonly startedAt: number,
     private readonly cache: Cache,
     private readonly db: Pick<DbService, 'withRead'>,
   ) {}
 
+  // First accessed inside the retryable worker. A cache failure must not disable
+  // launch and daily activity for a client whose identity is already saved.
+  private get state(): AnalyticsDeliveryState {
+    return (this.checkpoint ??= AnalyticsDelivery.prepare(
+      this.cache,
+      this.clientId,
+      this.startedAt,
+    ));
+  }
+
   // Reserve the observation window before either the identity write or the database read
-  // can fail. No events leave the device until both have succeeded.
+  // can fail. Activation and usage reports require both to succeed.
   static prepare(cache: Cache, storedId: string, since: number): AnalyticsDeliveryState {
     cache.ensurePersisted('analytics.delivery');
     const previous = readState(cache);
@@ -116,8 +128,9 @@ export class AnalyticsDelivery {
     }
   }
 
-  wake(event?: 'activation' | 'usage') {
+  wake(event?: 'activation' | 'usage', firstRequestId?: string) {
     if (!this.ready) {
+      this.firstRequestId ??= firstRequestId;
       void this.open();
       return;
     }
@@ -128,23 +141,44 @@ export class AnalyticsDelivery {
   // After a failed first read, either notification must recover both kinds of events.
   private readonly open = this.worker(async (previous) => {
     if (this.ready) return;
-    const { revision, consentAt, lastUsageId } = await analyticsHistory.baseline(this.db);
-    if (!this.active) return;
     const { storageId } = getStorageBoot();
-    if (previous.storageId !== storageId) {
-      // Restore retains this device's pending events but replaces the entire ledger.
-      this.update({ storageId, revision, lastUsageId, since: this.startedAt });
-    } else if (previous.revision !== revision) {
+    const restoring = previous.storageId !== storageId;
+    // The first local commit bounds the import even when the backup's clock was ahead.
+    let restore = previous.restore?.storageId === storageId ? previous.restore : undefined;
+    if (restoring && !restore && this.firstRequestId !== undefined) {
+      restore = { storageId, since: this.startedAt, firstRequestId: this.firstRequestId };
+      this.update({ restore });
+    }
+    const { revision, consentAt, lastUsageId } = await analyticsHistory.baseline(
+      this.db,
+      restore?.firstRequestId,
+    );
+    if (!this.active) return;
+    // A commit during the read already queued another pass with a tighter boundary.
+    if (restoring && !restore && this.firstRequestId !== undefined) return;
+    const restoredAt = restore?.since ?? this.startedAt;
+    if (restoring && consentAt <= restoredAt) {
+      this.update({
+        storageId,
+        revision,
+        lastUsageId,
+        since: restoredAt,
+        restore: undefined,
+      });
+    } else if (restoring || previous.revision !== revision) {
       // A delayed first read may already see eligible calls. Only advance after capturing
       // them. A later consent change while stopped invalidates the old queue.
       this.update({
+        storageId,
+        restore: undefined,
         revision,
-        lastUsageId: null,
+        lastUsageId: restoring ? lastUsageId : null,
         pending: [],
         since: Math.max(previous.revision === null ? previous.since : this.startedAt, consentAt),
         activation: alreadyActivated(previous) ? 'closed' : 'unverified',
       });
     }
+    this.firstRequestId = undefined;
     this.ready = true;
     this.wake();
   });
@@ -154,7 +188,7 @@ export class AnalyticsDelivery {
     if (this.phase === 'stopped') return;
     const state = { ...this.state, ...change };
     this.cache.setPersist('analytics.delivery', state);
-    this.state = state;
+    this.checkpoint = state;
     this.cache.ensurePersisted('analytics.delivery');
   }
 
@@ -170,7 +204,7 @@ export class AnalyticsDelivery {
       while (requested && this.active) {
         requested = false;
         try {
-          this.cache.ensurePersisted('analytics.delivery');
+          if (this.checkpoint) this.cache.ensurePersisted('analytics.delivery');
           await run(this.state);
         } catch (error) {
           if (this.active) logger.warn('Could not deliver pending analytics', error as Error);

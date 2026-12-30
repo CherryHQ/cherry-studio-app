@@ -30,6 +30,14 @@ export const AnalyticsDeliveryStateSchema = z.object({
   since: z.int().nonnegative(),
   activation: z.union([z.enum(['unverified', 'eligible', 'closed']), z.int().positive()]),
   lastUsageId: z.string().nullable(),
+  // Only needed when local calls commit before the restored ledger can be read.
+  restore: z
+    .object({
+      storageId: z.string(),
+      since: z.int().nonnegative(),
+      firstRequestId: z.string(),
+    })
+    .optional(),
   pending: z.array(z.unknown()).transform((rows) =>
     rows.flatMap((row) => {
       const parsed = PendingUsageSchema.safeParse(row);

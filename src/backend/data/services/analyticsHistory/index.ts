@@ -1,8 +1,10 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import type { DbService } from '@/backend/data/db/DbService';
 import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
-import { DEFAULT_PREFERENCE_SCOPE } from '@/backend/data/db/schemas';
+import { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from '@/backend/data/db/schemas';
+import { getDefaultValue } from '@/shared/data/preference';
+import { isDataCollectionConsented } from '@/shared/utils/privacyConsent';
 
 import { hasNonBlankPartText, validMessagePartPayload } from '../utils/agentSessionMessageParts';
 
@@ -13,12 +15,41 @@ const completedAt = sql`json_extract(CASE WHEN json_valid(message.stats) THEN me
 
 /** Only read committed local facts. Never return message content, keys or conversation IDs. */
 export const analyticsHistory = {
-  async baseline(db: Reader) {
+  // Preference listeners can run before the write commits. Only the saved choice
+  // can authorize sending or permanently discarding a queue.
+  async hasConsent(db: Pick<DbService, 'waitForQueuedWrites' | 'withReadDb'>) {
+    await db.waitForQueuedWrites();
+    const enabled = 'app.privacy.data_collection.enabled';
+    const policy = 'app.privacy.policy_version';
+    const rows = await db.withReadDb((reader) =>
+      reader
+        .select({ key: preferenceTable.key, value: preferenceTable.value })
+        .from(preferenceTable)
+        .where(
+          and(
+            eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE),
+            inArray(preferenceTable.key, [enabled, policy]),
+          ),
+        ),
+    );
+    const values = new Map(rows.map(({ key, value }) => [key, value]));
+    const version = values.get(policy);
+    return isDataCollectionConsented(
+      (values.get(enabled) ?? getDefaultValue(enabled)) === true,
+      typeof version === 'string' ? version : getDefaultValue(policy),
+    );
+  },
+
+  async baseline(db: Reader, firstRequestId?: string) {
+    const beforeLocalCalls =
+      firstRequestId === undefined
+        ? sql``
+        : sql`WHERE rowid < (SELECT rowid FROM ai_usage_record WHERE request_id = ${firstRequestId})`;
     const [row] = await db.withRead((sqlite) =>
       readSqliteRows<{ revision: string; consentAt: number; lastUsageId: string | null }>(
         sqlite,
         sql`
-        SELECT (SELECT id FROM ai_usage_record ORDER BY rowid DESC LIMIT 1) AS lastUsageId,
+        SELECT (SELECT id FROM ai_usage_record ${beforeLocalCalls} ORDER BY rowid DESC LIMIT 1) AS lastUsageId,
           COALESCE(max(CASE WHEN key != 'app.user.id' THEN updated_at END), 0) AS consentAt,
           COALESCE(group_concat(key || '=' || updated_at), '') AS revision
           FROM (
