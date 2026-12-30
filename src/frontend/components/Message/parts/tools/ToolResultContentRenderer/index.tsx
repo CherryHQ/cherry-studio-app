@@ -2,6 +2,7 @@ import { formatMessagePartValue, MessagePart, TaskCard } from '@cherrystudio/ui/
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 
+import { useInlineImagePreview } from '@/frontend/appShell/filePreview';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailSection, MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useI18n } from '@/frontend/i18n';
@@ -93,7 +94,7 @@ function ToolResultContentItem({
       return <CodeContent content={content.content} language={content.language} />;
     case 'image':
       return (
-        <TaskCard.Preview
+        <ToolImagePreview
           accessibilityLabel={imageAccessibilityLabel}
           source={`data:${content.mimeType};base64,${content.data}`}
         />
@@ -122,6 +123,23 @@ function ToolResultContentItem({
     case 'text':
       return <MessagePart.TextBody value={content.content} />;
   }
+}
+
+function ToolImagePreview({
+  accessibilityLabel,
+  source,
+}: {
+  accessibilityLabel: string;
+  source: string;
+}) {
+  const previewImage = useInlineImagePreview();
+  return (
+    <TaskCard.Preview
+      accessibilityLabel={accessibilityLabel}
+      onPress={previewImage}
+      source={source}
+    />
+  );
 }
 
 function CodeContent({

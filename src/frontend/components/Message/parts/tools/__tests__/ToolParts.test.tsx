@@ -54,6 +54,10 @@ jest.mock('@/frontend/data', () => ({
 }));
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockToastShow = jest.fn();
+const mockPreviewImage = jest.fn();
+jest.mock('@/frontend/appShell/filePreview', () => ({
+  useInlineImagePreview: () => mockPreviewImage,
+}));
 
 jest.mock('@/frontend/hooks/ssh', () => ({
   sshErrorLabel: () => 'ssh.error.command',
@@ -849,7 +853,7 @@ describe('tool message detail sheets', () => {
     expect(findByTestID('mcp-tool-part-trigger').props.statusTone).toBe('danger');
   });
 
-  it('renders image output without an empty text body', async () => {
+  it('previews image output on press without an empty text body', async () => {
     await render(
       <McpToolPart
         part={makeToolPart({
@@ -868,6 +872,16 @@ describe('tool message detail sheets', () => {
         .findAllByType(View)
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
+    expect(mockPreviewImage).not.toHaveBeenCalled();
+    const preview = renderer!.root
+      .findAllByType(View)
+      .find(
+        (node) =>
+          node.props.accessibilityRole === 'imagebutton' &&
+          node.props.accessibilityLabel === 'chat.attachments.image',
+      );
+    act(() => preview!.props.onPress());
+    expect(mockPreviewImage).toHaveBeenCalledWith('data:image/png;base64,AAAA');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
   });

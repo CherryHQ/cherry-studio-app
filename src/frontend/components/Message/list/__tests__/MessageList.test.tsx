@@ -221,6 +221,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => `translated:${key}` }),
 }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
+jest.mock('@/frontend/appShell/filePreview', () => ({ useInlineImagePreview: () => jest.fn() }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: {

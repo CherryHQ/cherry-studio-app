@@ -13,6 +13,7 @@ import {
 import { View } from 'react-native';
 import {
   EnrichedMarkdownText,
+  type ImagePressEvent,
   type LinkPressEvent,
   type MarkdownStyle,
 } from 'react-native-enriched-markdown';
@@ -100,6 +101,7 @@ export type MarkdownTextProps = {
   fontSizeStep: TypographySizeStep;
   isStreaming?: boolean;
   markdown: string;
+  onImagePress?: (url: string) => void;
   onLinkPress: (url: string) => void;
   /** Lowercase fence languages. Omit to keep native Markdown rendering for the whole document. */
   blockRenderers?: Readonly<Record<string, MarkdownBlockRenderer>>;
@@ -414,6 +416,7 @@ function ThemedMarkdownContent({
   fontSizeStep,
   isStreaming = false,
   markdown,
+  onImagePress,
   onLinkPress,
   blockRenderers,
   selectable = true,
@@ -432,6 +435,10 @@ function ThemedMarkdownContent({
   // blocks and forcing a final layout even when the Markdown hasn't changed.
   const MarkdownRenderer = isStreaming || hasStreamed ? StreamingMarkdown : EnrichedMarkdownText;
   const handleLinkPress = useCallback(({ url }: LinkPressEvent) => onLinkPress(url), [onLinkPress]);
+  const handleImagePress = useCallback(
+    ({ url }: ImagePressEvent) => onImagePress?.(url),
+    [onImagePress],
+  );
   const selectionMenuConfig = useMemo(
     () =>
       selectionMenuLabels && {
@@ -489,6 +496,7 @@ function ThemedMarkdownContent({
       markdown={markdown}
       markdownStyle={markdownStyle}
       md4cFlags={MD4C_FLAGS}
+      onImagePress={onImagePress ? handleImagePress : undefined}
       onLinkPress={handleLinkPress}
       selectable={selectable}
       selectionColor={selectionColor}

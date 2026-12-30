@@ -5,6 +5,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, useCallback } from 'react';
 
+import { useInlineImagePreview } from '@/frontend/appShell/filePreview';
 import { MarkdownTextConfigProvider } from '@/frontend/components/MarkdownText';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useI18n } from '@/frontend/i18n';
@@ -41,10 +42,13 @@ function areMessageListItemsEqual(previous: MessageListItem, next: MessageListIt
   );
 }
 
-function MessageContent({ children }: PropsWithChildren) {
+export function MessageContentProvider({ children }: PropsWithChildren) {
+  const previewImage = useInlineImagePreview();
   return (
     <MarkdownStyleProvider>
-      <MarkdownTextConfigProvider>{children}</MarkdownTextConfigProvider>
+      <MarkdownTextConfigProvider onImagePress={previewImage}>
+        {children}
+      </MarkdownTextConfigProvider>
     </MarkdownStyleProvider>
   );
 }
@@ -61,7 +65,7 @@ export function MessageList({ renderMessage, ...props }: MessageListProps) {
   return (
     <TranscriptList
       {...props}
-      contentProvider={MessageContent}
+      contentProvider={MessageContentProvider}
       getItemType={getMessageRowType}
       itemsAreEqual={areMessageListItemsEqual}
       keyExtractor={messageKeyExtractor}

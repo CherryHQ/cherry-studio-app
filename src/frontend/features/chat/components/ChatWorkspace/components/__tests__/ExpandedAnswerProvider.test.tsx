@@ -187,6 +187,7 @@ jest.mock('@/frontend/components/Message', () => {
   return {
     AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) =>
       createElement('AssistantMessage', { message }, children),
+    MessageContentProvider: ({ children }: { children: ReactNode }) => children,
     MessageSelectionActionProvider: ({
       action,
       children,
