@@ -114,3 +114,18 @@ it('does not attach a removed provider’s account keys to a replacement row', a
     jest.restoreAllMocks();
   }
 });
+
+it('reports the addresses an account token would be sent to', async () => {
+  await db.database.insert(userProviderTable).values({
+    providerId: 'openai-oidc',
+    name: 'Gateway',
+    orderKey: 'a0',
+    endpointConfigs: {
+      'openai-chat-completions': { baseUrl: 'https://gateway.home.test' },
+      'openai-responses': {},
+    },
+  });
+  await expect(service.get('openai-oidc')).resolves.toMatchObject({
+    baseUrls: { 'openai-chat-completions': 'https://gateway.home.test' },
+  });
+});

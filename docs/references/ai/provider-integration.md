@@ -244,7 +244,9 @@ features retain their existing credential path.
 
 OpenAI (OIDC) (`openai-oidc`) is an OpenAI-compatible gateway behind the user's own OpenID Connect
 provider. `ProviderAccountRuntime.getAccessToken` supplies the bearer token for conversation requests
-and model discovery and renews it before expiry. Renewals are serialized per provider, and a caller's
+and model discovery and renews it before expiry. When the gateway answers 401, the token is renewed
+and the request repeated once. A grant is discarded when its gateway address, issuer, client ID or
+scopes change, so its token never reaches another gateway. Renewals are serialized per provider, and a caller's
 abort does not cancel one in progress because the identity provider may already have rotated the
 refresh token. Saved API keys and a configured `Authorization` header are not sent. Image generation
 is not available through this provider.

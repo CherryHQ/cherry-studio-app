@@ -25,7 +25,7 @@ const document = {
 };
 const { signal } = new AbortController();
 const connect = (settings = oidc) =>
-  openAiOidcAccountDefinition.connect({ oidc: settings }, signal);
+  openAiOidcAccountDefinition.connect({ oidc: settings, baseUrls: {} }, signal);
 
 beforeEach(() => {
   mockRequest.mockReset().mockResolvedValue({ data: document });
@@ -82,17 +82,19 @@ it.each(['http://auth.home.test', 'https://user:pass@auth.home.test', 'not a url
   },
 );
 
-it('ties a grant to the issuer and client it was issued for', () => {
-  const account = {
-    issuer,
-    application: { clientId: 'cherry-studio', redirectUrl: 'cherrystudio-dev://oauth/callback' },
-  };
-  const isCurrent = (settings?: typeof oidc) =>
-    openAiOidcAccountDefinition.isCurrent(account, { oidc: settings });
+it('ties a grant to the gateway, issuer, client and scopes it was issued for', async () => {
+  const baseUrls = { 'openai-chat-completions': 'https://gateway.home.test' };
+  const { binding } = await openAiOidcAccountDefinition.connect({ oidc, baseUrls }, signal);
+  const isCurrent = (settings?: typeof oidc & { scope?: string }, urls = baseUrls) =>
+    openAiOidcAccountDefinition.isCurrent(binding, { oidc: settings, baseUrls: urls });
   expect(isCurrent(oidc)).toBe(true);
+  expect(isCurrent({ ...oidc, scope: '' })).toBe(true);
+  expect(isCurrent(oidc, { 'openai-chat-completions': 'https://other.test' })).toBe(false);
   expect(isCurrent({ ...oidc, issuer: 'https://other.test' })).toBe(false);
   expect(isCurrent({ ...oidc, clientId: 'other' })).toBe(false);
+  expect(isCurrent({ ...oidc, scope: 'openid' })).toBe(false);
   expect(isCurrent()).toBe(false);
+  expect(openAiOidcAccountDefinition.isCurrent(undefined, { oidc, baseUrls })).toBe(false);
 });
 
 it('names the account from the token and tolerates opaque tokens', async () => {

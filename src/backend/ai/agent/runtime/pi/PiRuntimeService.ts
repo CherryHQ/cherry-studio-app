@@ -47,8 +47,8 @@ export class PiRuntimeService
   private get dependencies(): PiRuntimeDependencies {
     return (this.modelDependencies ??= createPiModelResolver({
       resolveAuth: (provider, signal) => this.providerAccounts.resolveAuth(provider, signal),
-      getAccessToken: (provider, signal) =>
-        application.get('ProviderAccountRuntime').getAccessToken(provider, signal),
+      getAccessToken: (provider, signal, rejectedToken) =>
+        application.get('ProviderAccountRuntime').getAccessToken(provider, signal, rejectedToken),
     }));
   }
 
@@ -74,10 +74,19 @@ export class PiRuntimeService
 
   async listAuthenticatedModels(provider: Provider, signal: AbortSignal) {
     if (isOpenAiOidcProvider(provider)) {
-      const token = await application
-        .get('ProviderAccountRuntime')
-        .getAccessToken(provider, signal);
-      return listBearerModels(provider, token ?? '', signal);
+      const accounts = application.get('ProviderAccountRuntime');
+      const token = (await accounts.getAccessToken(provider, signal)) ?? '';
+      try {
+        return await listBearerModels(provider, token, signal);
+      } catch (error) {
+        if (!(error instanceof Error && 'statusCode' in error && error.statusCode === 401))
+          throw error;
+        const renewed = await accounts
+          .getAccessToken(provider, signal, token)
+          .catch(() => undefined);
+        if (!renewed || renewed === token) throw error;
+        return listBearerModels(provider, renewed, signal);
+      }
     }
     const auth = await this.providerAccounts.resolveAuth(provider, signal);
     return auth ? listPiOAuthModels(provider, auth, signal) : undefined;

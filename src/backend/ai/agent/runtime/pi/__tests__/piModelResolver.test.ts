@@ -15,6 +15,7 @@ import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-code
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { File } from 'expo-file-system';
+import { fetch as expoFetch } from 'expo/fetch';
 
 import { application } from '@/backend/core/application';
 import { getMobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
@@ -63,6 +64,7 @@ jest.mock('@/backend/services/providers/providerData', () => ({
     listApiKeys: (...args: unknown[]) => mockListApiKeys(...args),
   },
 }));
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 jest.mock('../piApiAdapters', () => {
   const actual = jest.requireActual('../piApiAdapters');
   return {
@@ -809,6 +811,22 @@ describe('Pi model resolver', () => {
     expect(mockBindPiStream.mock.calls[0][1]).toMatchObject({ apiKey: 'session-token' });
     expect(resolved.redactionValues).toContain('session-token');
     expect(mockResolveApiKey).not.toHaveBeenCalled();
+
+    jest
+      .mocked(expoFetch)
+      .mockResolvedValueOnce(new Response(null, { status: 401 }) as never)
+      .mockResolvedValueOnce(new Response(null, { status: 200 }) as never);
+    getAccessToken.mockResolvedValueOnce('renewed-token');
+    const response = await mockBindPiStream.mock.calls[0][1].fetch!(
+      'https://gateway.home.test/v1',
+      {
+        body: '{}',
+        headers: { authorization: 'Bearer session-token' },
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(getAccessToken).toHaveBeenLastCalledWith(provider, undefined, 'session-token');
+    expect(resolved.redactionValues).toContain('renewed-token');
 
     getAccessToken.mockRejectedValueOnce(new ProviderAccountError('authorization'));
     await expect(

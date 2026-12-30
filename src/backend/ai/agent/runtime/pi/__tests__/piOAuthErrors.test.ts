@@ -94,7 +94,13 @@ it.each([
     });
     const adapter = new PiProviderAccountAdapter();
     adapter.configure({
-      get: async (id) => ({ id, presetProviderId: 'copilot', name: id, createdAt: 100 }),
+      get: async (id) => ({
+        id,
+        presetProviderId: 'copilot',
+        name: id,
+        createdAt: 100,
+        baseUrls: {},
+      }),
     });
     const tokenResponse = {
       status: 200,

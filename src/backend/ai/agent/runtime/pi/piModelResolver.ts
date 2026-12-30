@@ -94,6 +94,7 @@ import { withPiReasoningFallback } from './piReasoningFallback';
 import type { ReadPiResponsesPdf } from './piResponsesFiles';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
+import { withSessionRenewal } from './withSessionRenewal';
 
 /** Reopen only the attached revision. Keep bytes out of the persisted Pi messages. */
 const readPiResponsesPdf: ReadPiResponsesPdf = async (reference, maxLength, signal) => {
@@ -156,7 +157,11 @@ function usesAdaptiveAnthropicWire(profile: ReasoningWireProfile): boolean {
 export function createPiModelResolver(
   accounts?: {
     resolveAuth(provider: Provider, signal?: AbortSignal): Promise<ResolvedPiOAuth | undefined>;
-    getAccessToken?(provider: Provider, signal?: AbortSignal): Promise<string | undefined>;
+    getAccessToken?(
+      provider: Provider,
+      signal?: AbortSignal,
+      rejectedToken?: string,
+    ): Promise<string | undefined>;
   },
   vertexAuth?: Pick<VertexAuthClient, 'getAccessToken'>,
 ): PiRuntimeDependencies {
@@ -515,6 +520,7 @@ export function createPiModelResolver(
         adapter.api,
         oauthModel ? endpointForPiApi(adapter.api) : connection.endpointType,
       );
+      const providerFetch = expoFetch as unknown as FetchFunction;
       const streamBinding: Parameters<typeof bindPiStream>[1] = {
         shouldStream,
         apiKey: vertex
@@ -535,7 +541,13 @@ export function createPiModelResolver(
           ? application.get('CloudRuntime').createModelFetch(modelId, cloudUse)
           : isDevMock
             ? createDevMockFetch()
-            : expoFetch) as unknown as FetchFunction,
+            : sessionToken
+              ? withSessionRenewal(providerFetch, sessionToken, async (rejected) => {
+                  const renewed = await accounts?.getAccessToken?.(provider, signal, rejected);
+                  if (renewed) redactionValues.push(renewed, `Bearer ${renewed}`);
+                  return renewed;
+                })
+              : providerFetch) as unknown as FetchFunction,
         headers,
         maxRetries: 0,
         ...(defaultOutputPolicy.mode === 'limit'
@@ -662,6 +674,18 @@ export function createPiModelResolver(
               }),
             ]);
 
+      const redactionValues: string[] = [
+        ...(vertex ? [vertex.accessToken, `Bearer ${vertex.accessToken}`] : []),
+        ...collectRedactionValues(selectedApiKey.value, headers),
+        ...(oauth
+          ? Object.values(oauth.auth.headers ?? {}).flatMap((value) => {
+              if (value === null) return [];
+              const token = /^Bearer\s+(.+)$/i.exec(value)?.[1];
+              return token ? [token] : [];
+            })
+          : []),
+        ...fallbackKeys.map((key) => key.key),
+      ];
       const timedStream = withPiStreamIdleTimeout(streamFn);
       return {
         defaultThinkingLevel: resolveDefaultThinkingLevel(invocationModel),
@@ -672,18 +696,7 @@ export function createPiModelResolver(
         maxOutputTokensSource,
         isOpenRouter,
         model: piModel,
-        redactionValues: [
-          ...(vertex ? [vertex.accessToken, `Bearer ${vertex.accessToken}`] : []),
-          ...collectRedactionValues(selectedApiKey.value, headers),
-          ...(oauth
-            ? Object.values(oauth.auth.headers ?? {}).flatMap((value) => {
-                if (value === null) return [];
-                const token = /^Bearer\s+(.+)$/i.exec(value)?.[1];
-                return token ? [token] : [];
-              })
-            : []),
-          ...fallbackKeys.map((key) => key.key),
-        ],
+        redactionValues,
         shouldStream,
         streamFn: isDeepSeekModel(model) ? withPiDeepseekDsml(timedStream) : timedStream,
         supportsTools: preflight.supportsTools,

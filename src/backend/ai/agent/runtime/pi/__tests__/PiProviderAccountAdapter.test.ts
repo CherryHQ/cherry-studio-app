@@ -71,7 +71,9 @@ beforeEach(() => {
     .mocked(xaiOAuth.refresh)
     .mockResolvedValue({ ...credential, access: 'rotated-access', refresh: 'rotated-refresh' });
   adapter = new PiProviderAccountAdapter();
-  adapter.configure({ get: async (id) => ({ id, presetProviderId: 'grok', name: id, createdAt }) });
+  adapter.configure({
+    get: async (id) => ({ id, presetProviderId: 'grok', name: id, createdAt, baseUrls: {} }),
+  });
 });
 
 async function login(id: string, signal = new AbortController().signal) {
@@ -140,7 +142,13 @@ it('does not infer authorization failure from unstructured SDK error text', asyn
 
 it('clears an expired Codex grant on manual logout and permits a fresh login', async () => {
   adapter.configure({
-    get: async (id) => ({ id, presetProviderId: 'openai-codex', name: id, createdAt }),
+    get: async (id) => ({
+      id,
+      presetProviderId: 'openai-codex',
+      name: id,
+      createdAt,
+      baseUrls: {},
+    }),
   });
   jest.mocked(openaiCodexOAuth.login).mockResolvedValueOnce({ ...credential, expires: 0 });
   jest

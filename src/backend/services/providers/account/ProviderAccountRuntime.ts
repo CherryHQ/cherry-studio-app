@@ -245,10 +245,12 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
   /**
    * The current access token of a session that authenticates model requests; undefined when this
    * provider authenticates them another way. The shared queue makes concurrent callers renew once.
+   * A `rejectedToken` the gateway refused is renewed early, unless another caller already did.
    */
   async getAccessToken(
     identity: ProviderAccountIdentity,
     signal?: AbortSignal,
+    rejectedToken?: string,
   ): Promise<string | undefined> {
     if (!this.definitions.get(identity.presetProviderId ?? identity.id)?.session) return undefined;
     signal?.throwIfAborted();
@@ -258,9 +260,11 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       const account = await this.readAccount(provider, definition);
       if (!account?.authorized)
         throw new ProviderAccountError('authorization', { detail: 'not_signed_in' });
-      const current = needsRenewal(account)
-        ? await this.renew(provider, definition, account, runSignal)
-        : account;
+      const { accessToken, refreshToken } = account.tokens;
+      const current =
+        needsRenewal(account) || (refreshToken && accessToken === rejectedToken)
+          ? await this.renew(provider, definition, account, runSignal)
+          : account;
       return current.tokens.accessToken;
     });
     signal?.throwIfAborted();
@@ -343,7 +347,7 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       account &&
       (account.providerCreatedAt !== provider.createdAt ||
         account.definitionId !== definition.id ||
-        ('isCurrent' in definition && !definition.isCurrent(account, provider)))
+        ('isCurrent' in definition && !definition.isCurrent(account.binding, provider)))
     ) {
       await providerAccountStorage.writeAccount(provider.id, null);
       return null;
@@ -355,9 +359,9 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     const { provider, definition } = await this.requireProvider(pending.providerId);
     if (provider.createdAt !== pending.providerCreatedAt || definition.id !== pending.definitionId)
       throw new ProviderAccountError('callback');
-    const { application, issuer, oauth } = pending.connection;
-    // The user may have edited the identity provider while the browser was open.
-    if ('isCurrent' in definition && !definition.isCurrent({ application, issuer }, provider))
+    const { application, binding, oauth } = pending.connection;
+    // The user may have edited the connection while the browser was open.
+    if ('isCurrent' in definition && !definition.isCurrent(binding, provider))
       throw new ProviderAccountError('callback');
     const tokens = await oauth.exchange(application, code, pending.verifier, signal);
     const keys = (await definition.getApiKeys?.(tokens.accessToken, signal)) ?? [];
@@ -372,7 +376,7 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     const account: StoredProviderAccount = {
       definitionId: definition.id,
       application,
-      ...(issuer ? { issuer } : {}),
+      ...(binding ? { binding } : {}),
       tokens,
       providerCreatedAt: pending.providerCreatedAt,
       ownedKeys,

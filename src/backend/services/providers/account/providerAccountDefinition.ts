@@ -4,16 +4,18 @@ import type {
 } from '@/shared/contracts/providerAccounts';
 import type { ProviderSettings } from '@/shared/data/types/provider';
 
-import type { StoredProviderAccount } from './providerAccountStorage';
 import type { ProviderOauthApplication, ProviderOauthClient } from './providerOauth';
 
 export type ProviderAccountConnection = {
   oauth: ProviderOauthClient;
   application: ProviderOauthApplication;
-  issuer?: string;
+  binding?: string;
 };
 /** Stored provider facts that select a user-configured identity provider. */
-export type ProviderAccountSettings = Pick<ProviderSettings, 'oidc'>;
+export type ProviderAccountSettings = Pick<ProviderSettings, 'oidc'> & {
+  /** Where requests carrying the access token go, by endpoint. */
+  baseUrls: Record<string, string>;
+};
 
 /** Vendor behavior only. The runtime owns attempts, stored grants, refresh and logout ordering. */
 export type ProviderAccountDefinition = {
@@ -40,10 +42,7 @@ export type ProviderAccountDefinition = {
         signal: AbortSignal,
       ): Promise<ProviderAccountConnection>;
       /** A grant never outlives the settings it was issued for. */
-      isCurrent(
-        account: Pick<StoredProviderAccount, 'application' | 'issuer'>,
-        settings: ProviderAccountSettings,
-      ): boolean;
+      isCurrent(binding: string | undefined, settings: ProviderAccountSettings): boolean;
     }
 );
 

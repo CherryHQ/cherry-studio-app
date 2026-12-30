@@ -307,7 +307,7 @@ describe('a session that authenticates model requests', () => {
     connect.mockResolvedValue({
       oauth,
       application: definition.application,
-      issuer: 'https://auth.home.test',
+      binding: 'connection',
     });
     isCurrent.mockReturnValue(true);
     runtime.configure(store, [session]);
@@ -322,7 +322,24 @@ describe('a session that authenticates model requests', () => {
   it('returns the stored token while it is valid', async () => {
     await expect(runtime.getAccessToken(identity)).resolves.toBe('access');
     expect(oauth.refresh).not.toHaveBeenCalled();
-    expect(account).toMatchObject({ issuer: 'https://auth.home.test', authorized: true });
+    expect(account).toMatchObject({ binding: 'connection', authorized: true });
+  });
+
+  it('renews a token the gateway rejected once, however many requests report it', async () => {
+    await expect(
+      Promise.all([
+        runtime.getAccessToken(identity, undefined, 'access'),
+        runtime.getAccessToken(identity, undefined, 'access'),
+      ]),
+    ).resolves.toEqual(['rotated-access', 'rotated-access']);
+    expect(oauth.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a rejected session that cannot be renewed', async () => {
+    account = { ...account!, tokens: { accessToken: 'access' } };
+    await expect(runtime.getAccessToken(identity, undefined, 'access')).resolves.toBe('access');
+    expect(oauth.refresh).not.toHaveBeenCalled();
+    await expect(runtime.getStatus(providerId)).resolves.toMatchObject({ signedIn: true });
   });
 
   it('renews an expired token once for concurrent requests and keeps the rotated grant', async () => {

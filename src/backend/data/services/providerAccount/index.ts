@@ -22,11 +22,16 @@ export class ProviderAccountService {
     );
     if (!row) throw new ProviderAccountError('configuration', { detail: 'provider_not_found' });
     const oidc = row.providerSettings?.oidc;
+    const baseUrls: Record<string, string> = {};
+    for (const [endpoint, config] of Object.entries(row.endpointConfigs ?? {})) {
+      if (config?.baseUrl) baseUrls[endpoint] = config.baseUrl;
+    }
     return {
       id: row.providerId,
       presetProviderId: row.presetProviderId ?? undefined,
       name: row.name,
       createdAt: row.createdAt,
+      baseUrls,
       ...(oidc ? { oidc } : {}),
     };
   }

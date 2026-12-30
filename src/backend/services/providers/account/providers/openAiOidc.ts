@@ -6,7 +6,10 @@ import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
 import { OPENAI_OIDC_PROVIDER_ID } from '@/shared/data/providerOAuth';
 import { DEFAULT_OIDC_SCOPE, parseOidcSettings } from '@/shared/utils/oidcSettings';
 
-import type { ProviderAccountDefinition } from '../providerAccountDefinition';
+import type {
+  ProviderAccountDefinition,
+  ProviderAccountSettings,
+} from '../providerAccountDefinition';
 import { createProviderOauthClient } from '../providerOauth';
 
 const DiscoverySchema = z.object({
@@ -45,6 +48,20 @@ async function discover(issuer: string, signal: AbortSignal) {
   return document;
 }
 
+/** Everything a grant depends on: a token must never reach a gateway it was not issued for. */
+function getBinding({ oidc, baseUrls }: ProviderAccountSettings): string | undefined {
+  const settings = parseOidcSettings(oidc);
+  return (
+    settings &&
+    JSON.stringify([
+      settings.issuer,
+      settings.clientId,
+      settings.scope || DEFAULT_OIDC_SCOPE,
+      Object.entries(baseUrls).sort(([a], [b]) => a.localeCompare(b)),
+    ])
+  );
+}
+
 /** Display only: the gateway verifies the token, this app never does. */
 function readClaims(token: string) {
   try {
@@ -63,13 +80,13 @@ export const openAiOidcAccountDefinition = {
   get redirectUrl() {
     return nativeCallbackUrl('oauth/callback');
   },
-  async connect({ oidc }, signal) {
-    const settings = parseOidcSettings(oidc);
+  async connect(provider, signal) {
+    const settings = parseOidcSettings(provider.oidc);
     const redirectUrl = nativeCallbackUrl('oauth/callback');
     if (!settings || !redirectUrl) throw new ProviderAccountError('configuration');
     const document = await discover(settings.issuer, signal);
     return {
-      issuer: settings.issuer,
+      binding: getBinding(provider),
       application: { clientId: settings.clientId, redirectUrl },
       oauth: createProviderOauthClient({
         authorizationUrl: document.authorization_endpoint,
@@ -78,11 +95,8 @@ export const openAiOidcAccountDefinition = {
       }),
     };
   },
-  isCurrent(account, { oidc }) {
-    const settings = parseOidcSettings(oidc);
-    return (
-      settings?.issuer === account.issuer && settings?.clientId === account.application.clientId
-    );
+  isCurrent(binding, provider) {
+    return binding !== undefined && binding === getBinding(provider);
   },
   async getProfile(token) {
     const claims = readClaims(token);

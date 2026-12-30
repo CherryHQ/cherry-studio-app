@@ -137,7 +137,8 @@ optional scopes) and sends the access token to the configured gateway, for examp
 callback uses the running build's own scheme, so register `cherrystudio://oauth/callback` and, for
 development and preview builds, `cherrystudio-dev://oauth/callback` and
 `cherrystudio-preview://oauth/callback` as public-client redirect URIs. The identity settings are
-locked while signed in, and a grant from another issuer or client ID is never used. Signing out
+locked while signed in. A grant belongs to the gateway address, issuer, client ID and scopes it was
+issued for, and is discarded when any of them changes. Signing out
 removes the local grant only; it does not end the browser session.
 
 ## Regional Discovery
