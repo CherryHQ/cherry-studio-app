@@ -1,19 +1,22 @@
 import { zipSync } from 'fflate/browser';
 
-import { kittenPhrases, prepareKittenSpeech } from '../kittenSpeech';
+import { createKittenSpeech, kittenPhrases } from '../kittenSpeech';
 
 let mockArchive: Uint8Array;
+const mockRead = jest.fn(async (uri: string) =>
+  uri.endsWith('/vocab.json') ? '{"h":50}' : '{"hello":"h"}',
+);
 jest.mock('expo-file-system', () => ({
-  File: class {
-    constructor(private readonly uri: string) {}
-    async text() {
-      return this.uri.endsWith('/vocab.json') ? '{"h":50}' : '{"hello":"h"}';
-    }
-    async bytes() {
-      return mockArchive;
-    }
-  },
+  File: jest.fn((uri: string) => ({
+    text: () => mockRead(uri),
+    bytes: async () => mockArchive,
+  })),
 }));
+
+test('English preserves signed numbers and percentages without turning identifier hyphens into signs', () => {
+  const dictionary = { minus: 'm', plus: 'p', five: 'f', point: 'd', percent: 's', abc: 'a' };
+  expect(kittenPhrases('-5% −5.5% +5 abc-5', dictionary)).toEqual(['m f s m f d f s p f a f']);
+});
 
 test('English expands numbers next to units and spells unrecognized words locally', () => {
   const dictionary = { twenty: 't', point: 'p', five: 'f', percent: 's', hello: 'h', zero: 'z' };
@@ -48,7 +51,8 @@ test('Pico selects the style row by padded token count and wraps the PCM at 24 k
     language: 'en-US',
     signal: new AbortController().signal,
   } as const;
-  const speech = await prepareKittenSpeech('file:///pack/', 'edith', request, synthesize);
+  const kitten = createKittenSpeech();
+  const speech = await kitten.prepare('file:///pack/', 'edith', request, synthesize);
   expect(speech.chunks).toEqual(['h']);
   const wave = await speech.synthesize('h');
   const [tokens, row] = synthesize.mock.calls[0]!;
@@ -60,9 +64,14 @@ test('Pico selects the style row by padded token count and wraps the PCM at 24 k
   expect(header.getUint32(28, true)).toBe(48_000);
   expect(header.getUint32(40, true)).toBe(4);
   expect([...wave.subarray(44)]).toEqual([1, 2, 3, 4]);
-  await expect(
-    prepareKittenSpeech('file:///pack/', 'frank', request, synthesize),
-  ).rejects.toMatchObject({
-    code: 'invalid-voice',
-  });
+  await expect(kitten.prepare('file:///pack/', 'frank', request, synthesize)).rejects.toMatchObject(
+    {
+      code: 'invalid-voice',
+    },
+  );
+  expect(mockRead).toHaveBeenCalledTimes(2);
+  kitten.clear();
+  await kitten.prepare('file:///pack/', 'edith', request, synthesize);
+  expect(mockRead).toHaveBeenCalledTimes(4);
+  kitten.clear();
 });

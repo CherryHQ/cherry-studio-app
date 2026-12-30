@@ -3540,6 +3540,7 @@
   "settings.voice.model.downloading": "Загрузка",
   "settings.voice.model.english": "Озвучивание на английском · 4 голоса",
   "settings.voice.model.japanese": "Озвучивание на японском · 2 голоса",
+  "settings.voice.model.loadFailed": "Не удалось загрузить эту голосовую модель",
   "settings.voice.model.notDownloaded": "Не скачано",
   "settings.voice.model.recognition": "Голосовой ввод и расшифровка аудио",
   "settings.voice.model.removing": "Удаление…",

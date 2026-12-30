@@ -89,7 +89,9 @@ export type VoiceModelState = {
     | 'failed';
   receivedBytes: number;
   totalBytes: number;
-  failure?: 'download' | 'verification' | 'storage';
+  /** Files owned by this package, excluding the pronunciation data shared by other voices. */
+  hasLocalFiles: boolean;
+  failure?: 'download' | 'verification' | 'storage' | 'load';
 };
 
 /** One optional offline voice package. Its transfer outlives settings navigation. */
@@ -287,6 +289,7 @@ export type VoiceErrorCode =
   | 'recognition-not-configured'
   | 'offline-recognition-unavailable'
   | 'model-not-downloaded'
+  | 'model-load-failed'
   | 'permission-denied'
   | 'permission-blocked'
   | 'invalid-voice'

@@ -86,6 +86,11 @@ export function kittenPhrases(text: string, dictionary: Lexicon): string[] {
     .replace(/\p{M}/gu, '')
     .replace(/[’‘]/g, "'")
     .replace(/([a-z])([A-Z])/g, '$1 $2')
+    // A hyphen in a date or identifier is not a leading sign.
+    .replace(
+      /(^|[^\p{L}\p{N}])([-−+])(?=\d)/gu,
+      (_, prefix: string, sign: string) => prefix + (sign === '+' ? ' plus ' : ' minus '),
+    )
     .replace(/(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/g, (value) => ' ' + numberWords(value) + ' ')
     .replaceAll('%', ' percent ')
     .replaceAll('&', ' and ');
@@ -119,11 +124,9 @@ const STYLE_ROWS = 510;
 const STYLE_BYTES = STYLE_COLUMNS * Float32Array.BYTES_PER_ELEMENT;
 
 /** The pinned voice archive contains four little-endian float32 NPY v1 matrices. */
-function kittenStyles(archive: Uint8Array, voiceId: string) {
+function kittenStyles(voices: Record<string, Uint8Array>, voiceId: string) {
   const name = voiceId + '.npy';
-  const matrix = unzipSync(archive, {
-    filter: (entry) => entry.name === name && entry.originalSize === 128 + STYLE_BYTES * STYLE_ROWS,
-  })[name];
+  const matrix = voices[name];
   if (!matrix || matrix[0] !== 0x93 || matrix[6] !== 1 || matrix[8] !== 118 || matrix[9] !== 0)
     throw new VoiceError('invalid-voice', 'Invalid Pico voice matrix.');
   return (tokenCount: number) => {
@@ -132,8 +135,10 @@ function kittenStyles(archive: Uint8Array, voiceId: string) {
   };
 }
 
-async function readTable<T extends number | string>(uri: string) {
-  const parsed = safeParseJson(await new File(uri).text());
+async function readTable<T extends number | string>(uri: string, signal: AbortSignal) {
+  const text = await new File(uri).text();
+  signal.throwIfAborted();
+  const parsed = safeParseJson(text);
   if (
     !parsed.ok ||
     !parsed.value ||
@@ -145,35 +150,63 @@ async function readTable<T extends number | string>(uri: string) {
   return parsed.value as Readonly<Record<string, T>>;
 }
 
-export async function prepareKittenSpeech(
-  uri: string,
-  id: string,
-  { text, signal }: SpeechRequest,
-  synthesize: (tokens: Uint8Array, style: Uint8Array) => Promise<Uint8Array>,
-) {
+async function readKittenData(uri: string, signal: AbortSignal) {
   const [vocab, archive, lexicon] = await Promise.all([
-    readTable<number>(uri + KITTEN_ASSETS.vocab.name),
+    readTable<number>(uri + KITTEN_ASSETS.vocab.name, signal),
     new File(uri + KITTEN_ASSETS.voices.name).bytes(),
-    readTable<string>(uri + KITTEN_ASSETS.lexicon.name),
+    readTable<string>(uri + KITTEN_ASSETS.lexicon.name, signal),
   ]);
   signal.throwIfAborted();
-  const style = kittenStyles(archive, id);
-  const chunks = kittenPhrases(text, lexicon);
-  if (!chunks.length) throw new VoiceError('failed', 'No English text to read.');
-  return {
-    chunks,
-    async synthesize(phrase: string) {
-      // Kitten TTS 2 uses a leading pad, an ellipsis end marker, and a final pad.
-      const ids = Array.from(phrase, (c) => vocab[c]);
-      const tokens = Uint8Array.from([0, ...ids, 10, 0]);
-      if (tokens.length > STYLE_ROWS)
-        throw new VoiceError('failed', 'Pico input exceeds the model limit.');
-      const pcm = await synthesize(tokens, style(tokens.length));
-      const header = pcmHeader(pcm.byteLength, 24_000);
-      const wav = new Uint8Array(header.length + pcm.byteLength);
-      wav.set(header);
-      wav.set(pcm, header.length);
-      return wav;
-    },
-  };
+  const voices = unzipSync(archive, {
+    filter: (entry) =>
+      entry.name.endsWith('.npy') && entry.originalSize === 128 + STYLE_BYTES * STYLE_ROWS,
+  });
+  return { uri, vocab, voices, lexicon };
+}
+
+/** Only the current verified pack is reusable. Bound the lifetime of the large US dictionary. */
+export function createKittenSpeech() {
+  let cached: Awaited<ReturnType<typeof readKittenData>> | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+
+  function clear() {
+    clearTimeout(expiry);
+    cached = undefined;
+  }
+
+  async function prepare(
+    uri: string,
+    id: string,
+    { text, signal }: SpeechRequest,
+    synthesize: (tokens: Uint8Array, style: Uint8Array) => Promise<Uint8Array>,
+  ) {
+    signal.throwIfAborted();
+    const data = cached?.uri === uri ? cached : await readKittenData(uri, signal);
+    signal.throwIfAborted();
+    const style = kittenStyles(data.voices, id);
+    clearTimeout(expiry);
+    cached = data;
+    expiry = setTimeout(clear, 60_000);
+    const { vocab, lexicon } = data;
+    const chunks = kittenPhrases(text, lexicon);
+    if (!chunks.length) throw new VoiceError('failed', 'No English text to read.');
+    return {
+      chunks,
+      async synthesize(phrase: string) {
+        // Kitten TTS 2 uses a leading pad, an ellipsis end marker, and a final pad.
+        const ids = Array.from(phrase, (c) => vocab[c]);
+        const tokens = Uint8Array.from([0, ...ids, 10, 0]);
+        if (tokens.length > STYLE_ROWS)
+          throw new VoiceError('failed', 'Pico input exceeds the model limit.');
+        const pcm = await synthesize(tokens, style(tokens.length));
+        const header = pcmHeader(pcm.byteLength, 24_000);
+        const wav = new Uint8Array(header.length + pcm.byteLength);
+        wav.set(header);
+        wav.set(pcm, header.length);
+        return wav;
+      },
+    };
+  }
+
+  return { prepare, clear };
 }

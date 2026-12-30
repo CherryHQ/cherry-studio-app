@@ -12,21 +12,21 @@ Pod::Spec.new do |s|
   s.dependency 'sherpa-onnx-rn'
   s.libraries = 'c++'
   s.frameworks = 'AVFoundation', 'MediaPlayer', 'Speech', 'UIKit'
-  s.source_files = '*.{swift,h,cpp}'
-  s.public_header_files = 'OfflineSpeech.h'
+  s.source_files = 'ios/*.swift', 'cpp/*.{h,cpp}'
+  s.public_header_files = 'cpp/OfflineSpeech.h'
   s.resource_bundles = { 'OfflineSpeechLicenses' => ['licenses/*.txt'] }
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
     'CLANG_CXX_LANGUAGE_STANDARD' => 'c++17',
-    'HEADER_SEARCH_PATHS' => '$(inherited) "$(PODS_ROOT)/../../node_modules/@siteed/sherpa-onnx.rn/prebuilt/include/onnxruntime"',
+    'HEADER_SEARCH_PATHS' => '$(inherited) "$(DERIVED_FILE_DIR)" "$(PODS_TARGET_SRCROOT)/../../node_modules/@siteed/sherpa-onnx.rn/prebuilt/include/onnxruntime"',
     'OTHER_LIBTOOLFLAGS' => '$(inherited) "$(DERIVED_FILE_DIR)/libchibi_tts_ffi.a"',
     'ENABLE_USER_SCRIPT_SANDBOXING' => 'NO',
   }
   s.script_phase = {
     :name => 'Prepare Mandarin and Japanese speech library',
     :execution_position => :before_compile,
-    :input_files => ['$(PODS_TARGET_SRCROOT)/../buildMili.sh'],
-    :output_files => ['$(DERIVED_FILE_DIR)/libchibi_tts_ffi.a'],
+    :input_files => ['$(PODS_TARGET_SRCROOT)/buildMili.sh'],
+    :output_files => ['$(DERIVED_FILE_DIR)/libchibi_tts_ffi.a', '$(DERIVED_FILE_DIR)/chibi_tts_ffi.h'],
     :script => <<~SH,
       set -eu
       set --

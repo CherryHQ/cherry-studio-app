@@ -1,6 +1,11 @@
 package expo.modules.voiceinput
 
 import androidx.annotation.Keep
+import expo.modules.kotlin.exception.CodedException
+
+// JNI constructs this exception with a fixed code. Never forward engine messages or input.
+@Keep
+private class SpeechException(code: String) : CodedException(code, "Offline speech failed", null)
 
 @Keep
 private object SpeechNative {
@@ -8,8 +13,8 @@ private object SpeechNative {
 
   @JvmStatic external fun openChibi(voice: ByteArray, yomi: ByteArray, words: ByteArray?): Long
   @JvmStatic external fun openKitten(model: ByteArray): Long
-  @JvmStatic external fun synthesizeChibi(handle: Long, text: ByteArray, voice: ByteArray): ByteArray?
-  @JvmStatic external fun synthesizeKitten(handle: Long, tokens: ByteArray, style: ByteArray): ByteArray?
+  @JvmStatic external fun synthesizeChibi(handle: Long, text: ByteArray, voice: ByteArray): ByteArray
+  @JvmStatic external fun synthesizeKitten(handle: Long, tokens: ByteArray, style: ByteArray): ByteArray
   @JvmStatic external fun close(handle: Long)
 }
 
@@ -18,26 +23,30 @@ internal class OfflineSpeech {
   private var handle = 0L
   private var disposed = false
 
-  @Synchronized fun openChibi(voice: String, yomi: String, words: String?) {
+  @Synchronized private fun open(create: () -> Long) {
     check(!disposed && handle == 0L)
-    handle = SpeechNative.openChibi(voice.toByteArray(), yomi.toByteArray(), words?.toByteArray())
-    check(handle != 0L) { "Cannot open Chibi speech model" }
+    handle = try {
+      create()
+    } catch (_: LinkageError) {
+      throw SpeechException("ERR_SPEECH_RUNTIME")
+    }
+    check(handle != 0L)
   }
 
-  @Synchronized fun openKitten(model: String) {
-    check(!disposed && handle == 0L)
-    handle = SpeechNative.openKitten(model.toByteArray())
-    check(handle != 0L) { "Cannot open Kitten speech model" }
+  fun openChibi(voice: String, yomi: String, words: String?) = open {
+    SpeechNative.openChibi(voice.toByteArray(), yomi.toByteArray(), words?.toByteArray())
   }
+
+  fun openKitten(model: String) = open { SpeechNative.openKitten(model.toByteArray()) }
 
   @Synchronized fun synthesizeChibi(text: String, voice: String): ByteArray {
     check(handle != 0L)
-    return checkNotNull(SpeechNative.synthesizeChibi(handle, text.toByteArray(), voice.toByteArray()))
+    return SpeechNative.synthesizeChibi(handle, text.toByteArray(), voice.toByteArray())
   }
 
   @Synchronized fun synthesizeKitten(tokens: ByteArray, style: ByteArray): ByteArray {
     check(handle != 0L)
-    return checkNotNull(SpeechNative.synthesizeKitten(handle, tokens, style))
+    return SpeechNative.synthesizeKitten(handle, tokens, style)
   }
 
   @Synchronized fun close() {

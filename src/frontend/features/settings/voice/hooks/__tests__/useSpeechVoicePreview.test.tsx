@@ -9,9 +9,13 @@ import { useSpeechVoicePreview } from '../useSpeechVoicePreview';
 const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>();
 const mockVoice = { speak: mockSpeak };
 const mockShow = jest.fn();
+const mockInvalidate = jest.fn();
 let mockFocused = true;
 
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => mockVoice }));
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockShow } }),
 }));
@@ -30,7 +34,7 @@ function Control(_props: ReturnType<typeof useSpeechVoicePreview>) {
   return null;
 }
 
-function Harness({ engine = 'system' }: { engine?: 'system' | 'deepseek' }) {
+function Harness({ engine = 'system' }: { engine?: 'system' | 'deepseek' | 'mili' }) {
   return <Control {...useSpeechVoicePreview(engine)} />;
 }
 
@@ -143,6 +147,17 @@ describe('useSpeechVoicePreview', () => {
 
     expect(signal(0).aborted).toBe(true);
     expect(controls().activeVoice).toBeNull();
+  });
+
+  test('a failed model open refreshes the available voices in the open picker', async () => {
+    act(() => renderer.update(<Harness engine="mili" />));
+    mockSpeak.mockRejectedValueOnce(new VoiceError('model-load-failed', 'Cannot open voice'));
+    await act(async () => controls().toggle('suqing'));
+    expect(mockInvalidate).toHaveBeenCalledTimes(1);
+    expect(mockShow).toHaveBeenCalledWith({
+      label: 'settings.voice.model.loadFailed',
+      variant: 'danger',
+    });
   });
 
   test.each([

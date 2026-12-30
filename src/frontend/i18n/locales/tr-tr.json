@@ -3482,6 +3482,7 @@
   "settings.voice.model.downloading": "İndiriliyor",
   "settings.voice.model.english": "İngilizce sesli okuma · 4 ses",
   "settings.voice.model.japanese": "Japonca sesli okuma · 2 ses",
+  "settings.voice.model.loadFailed": "Bu ses modeli yüklenemedi",
   "settings.voice.model.notDownloaded": "İndirilmedi",
   "settings.voice.model.recognition": "Sesli giriş ve sesi yazıya dökme",
   "settings.voice.model.removing": "Siliniyor…",

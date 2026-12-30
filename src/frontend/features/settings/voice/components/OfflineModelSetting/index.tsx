@@ -29,6 +29,7 @@ const FAILURE_KEYS = {
   download: 'settings.voice.model.downloadFailed',
   verification: 'settings.voice.model.verificationFailed',
   storage: 'settings.voice.model.storageFailed',
+  load: 'settings.voice.model.loadFailed',
 } as const;
 
 /** React adapter for a transfer owned by the backend, not the settings route. */
@@ -169,7 +170,7 @@ function OfflineModelRow({
               {purpose} · {description}
             </Typography.Caption>
           </ContentStack>
-          <ContentStack size="accessory">
+          <ContentStack size="accessory" gap="tight">
             {transferring ? (
               <Button
                 onPress={() => run(model.cancel())}
@@ -180,7 +181,18 @@ function OfflineModelRow({
               >
                 {t('common.cancel')}
               </Button>
-            ) : state.status === 'ready' ? (
+            ) : state.status !== 'ready' ? (
+              <Button
+                disabled={busy || unavailable || pending}
+                onPress={() => run(model.download())}
+                size="sm"
+                accessibilityLabel={`${downloadLabel} ${name}`}
+                testID={`${testID}-download`}
+              >
+                {downloadLabel}
+              </Button>
+            ) : null}
+            {!busy && state.hasLocalFiles ? (
               <Button
                 onPress={() =>
                   alert.confirm({
@@ -197,17 +209,7 @@ function OfflineModelRow({
               >
                 {t('common.delete')}
               </Button>
-            ) : (
-              <Button
-                disabled={busy || unavailable || pending}
-                onPress={() => run(model.download())}
-                size="sm"
-                accessibilityLabel={`${downloadLabel} ${name}`}
-                testID={`${testID}-download`}
-              >
-                {downloadLabel}
-              </Button>
-            )}
+            ) : null}
           </ContentStack>
         </Inline>
         {state.status === 'downloading' ? (

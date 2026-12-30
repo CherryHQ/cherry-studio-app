@@ -20,13 +20,15 @@ returns one WAV. `openKittenSpeech(modelPath)` uses the ONNX Runtime already pac
 installed ABI has that library (arm64-v8a, armeabi-v7a or x86_64).
 `synthesizeKittenSpeech(tokens, style)` accepts a padded
 token array and 256 little-endian float32 values and returns mono 24 kHz PCM16. The backend
-wraps this audio in a WAV header. Both platforms compile [SpeechSynthesis.cpp](./ios/SpeechSynthesis.cpp)
+wraps this audio in a WAV header. Both platforms compile [SpeechSynthesis.cpp](./cpp/SpeechSynthesis.cpp)
 and serialize access off the main thread. The backend drains pending synthesis before
 `closeOfflineSpeech()` and releases the model lease last. These methods never request a
-microphone or fetch files.
+microphone or fetch files. Native failures carry fixed `ERR_SPEECH_*` codes. The app can
+distinguish a missing runtime from an unreadable model or failed synthesis without logging
+input text, file paths or engine error strings.
 
 [buildMili.sh](./buildMili.sh) pins the [upstream C interface](https://github.com/kevinzhow/chibi_tts_flutter/tree/025bf301ebbef8c6393328d8d6e7eb2060763461/rust)
-and builds the Rust static library for the requested target. Xcode incorporates it into the
+and provides the header and static library from the same revision. Xcode incorporates it into the
 VoiceInput pod. CMake links it into the Android JNI library with 16 KB page alignment.
 The app ships the engine and notices, with no Flutter runtime or bundled voice weights.
 See [local build prerequisites](../../docs/guides/local-builds.md#prerequisites) and

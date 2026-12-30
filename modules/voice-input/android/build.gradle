@@ -8,7 +8,7 @@ version = '1.0.0'
 
 android {
   namespace 'expo.modules.voiceinput'
-  sourceSets { main.assets.srcDir '../ios/licenses' }
+  sourceSets { main.assets.srcDir '../licenses' }
   externalNativeBuild {
     cmake { path "CMakeLists.txt" }
   }

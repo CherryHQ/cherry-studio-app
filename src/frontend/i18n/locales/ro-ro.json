@@ -3511,6 +3511,7 @@
   "settings.voice.model.downloading": "Se descarcă",
   "settings.voice.model.english": "Citire în engleză · 4 voci",
   "settings.voice.model.japanese": "Citire în japoneză · 2 voci",
+  "settings.voice.model.loadFailed": "Acest model vocal nu a putut fi încărcat",
   "settings.voice.model.notDownloaded": "Nedescărcat",
   "settings.voice.model.recognition": "Intrare vocală și transcriere audio",
   "settings.voice.model.removing": "Se șterge…",

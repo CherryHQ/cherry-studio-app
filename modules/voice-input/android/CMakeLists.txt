@@ -12,15 +12,13 @@ endif()
 
 set(MILI_BUILD "${CMAKE_CURRENT_SOURCE_DIR}/../buildMili.sh")
 set(MILI_LIB "${CMAKE_CURRENT_BINARY_DIR}/libchibi_tts_ffi.a")
-add_custom_command(OUTPUT "${MILI_LIB}"
+set(MILI_HEADER "${CMAKE_CURRENT_BINARY_DIR}/chibi_tts_ffi.h")
+add_custom_command(OUTPUT "${MILI_LIB}" "${MILI_HEADER}"
   COMMAND sh "${MILI_BUILD}" "${RUST_TARGET}" "${MILI_LIB}"
   DEPENDS "${MILI_BUILD}" VERBATIM)
-add_custom_target(mili_engine DEPENDS "${MILI_LIB}")
-
-add_library(cherryspeech SHARED src/main/c/OfflineSpeechJni.c ../ios/SpeechSynthesis.cpp)
+add_library(cherryspeech SHARED src/main/c/OfflineSpeechJni.c ../cpp/SpeechSynthesis.cpp "${MILI_HEADER}")
 target_compile_features(cherryspeech PRIVATE cxx_std_17)
-add_dependencies(cherryspeech mili_engine)
-target_include_directories(cherryspeech PRIVATE ../ios
+target_include_directories(cherryspeech PRIVATE ../cpp "${CMAKE_CURRENT_BINARY_DIR}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../../../node_modules/@siteed/sherpa-onnx.rn/prebuilt/include/onnxruntime")
 target_link_libraries(cherryspeech PRIVATE "${MILI_LIB}" android log dl m)
 target_link_options(cherryspeech PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-z,max-page-size=16384")

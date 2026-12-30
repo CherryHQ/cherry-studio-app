@@ -14,8 +14,9 @@ mkdir -p "$cache" "$work"
 # Use the installed mobile toolchain, without rustup installing the upstream desktop targets.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
-if ! command -v cargo >/dev/null 2>&1; then
-  echo "mili-tts requires Rust and rustup target add $target" >&2
+if ! command -v cargo >/dev/null 2>&1 ||
+   ! libdir=$(rustc --print target-libdir --target "$target") || [ ! -d "$libdir" ]; then
+  echo "Offline speech requires Rust and rustup target add $target --toolchain $RUSTUP_TOOLCHAIN" >&2
   exit 1
 fi
 
@@ -38,3 +39,4 @@ tar -xzf "$archive" -C "$work"
 cargo rustc --locked --lib --crate-type staticlib --release --target "$target" \
   --manifest-path "$source_dir/rust/Cargo.toml" --target-dir "$work/target"
 cp "$work/target/$target/release/libchibi_tts_ffi.a" "$output"
+cp "$source_dir/rust/include/chibi_tts_ffi.h" "$(dirname "$output")/"

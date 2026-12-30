@@ -210,10 +210,12 @@ Yamato (initial) and Mio share this package. `feature.voice.chibi_voice` selects
 One 13.5 MB download contains the [KittenTTS 2 Pico](https://huggingface.co/KittenML/kitten-tts-2-pico/tree/a5632deac7d92f6178db814d933eba746a97f2dc)
 US English INT8 model, four voice embeddings, vocabulary and pronunciation dictionary.
 `feature.voice.kitten_voice` selects Eleanor (initial), Edith, Otis or Frank.
-The English adapter expands numbers and uses the packaged US dictionary. It spells out
+The English adapter expands signed numbers and uses the packaged US dictionary. It spells out
 unknown words and short initialisms. This compact path omits the optional neural pronunciation
 model. Names, words with several readings and mixed-language text may sound different from
 the full upstream pipeline. Text outside the supported alphabet may be skipped.
+Repeated previews reuse the parsed dictionary and voice matrices for up to a minute after
+the last preparation. Removing or replacing the package and disposing the voice service clear them.
 
 ### Download sources and playback
 
@@ -232,6 +234,10 @@ that download. Only the unfinished file is retried. Cancellation, checksum failu
 oversized responses and insufficient storage stop the transfer. Checking installed voices,
 playing them and removing them require no network lookup. Each language has a separate
 versioned directory under the native voice model root, outside cache and backups.
+After cancellation or failure, the model row offers deletion for files owned by that package.
+Completed files can be reused on retry. Shared Mandarin pronunciation data alone does not
+enable deletion on an uninstalled voice. A native model load failure disables the affected
+package until retry or removal. A missing runtime leaves the files intact.
 
 The [native bridge](../../modules/voice-input/README.md) supplies 24 kHz audio for WAV playback.
 Mandarin and Japanese split on sentence boundaries where possible, limiting each request to

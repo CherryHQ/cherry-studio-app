@@ -8,6 +8,7 @@ const VOICE_ERROR_KEYS = {
   'offline-recognition-unavailable': 'voice.error.offlineRecognitionUnavailable',
   'recognition-not-configured': 'settings.voice.dictation.setupRequired',
   'model-not-downloaded': 'voice.error.modelNotDownloaded',
+  'model-load-failed': 'settings.voice.model.loadFailed',
   'permission-denied': 'voice.error.permissionDenied',
   'permission-blocked': 'voice.error.permissionDenied',
   'invalid-voice': 'voice.error.invalidVoice',

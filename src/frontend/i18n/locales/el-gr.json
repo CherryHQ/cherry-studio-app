@@ -3482,6 +3482,7 @@
   "settings.voice.model.downloading": "Λήψη σε εξέλιξη",
   "settings.voice.model.english": "Εκφώνηση στα αγγλικά · 4 φωνές",
   "settings.voice.model.japanese": "Εκφώνηση στα ιαπωνικά · 2 φωνές",
+  "settings.voice.model.loadFailed": "Δεν ήταν δυνατή η φόρτωση αυτού του μοντέλου φωνής",
   "settings.voice.model.notDownloaded": "Δεν έχει ληφθεί",
   "settings.voice.model.recognition": "Φωνητική εισαγωγή και μεταγραφή ήχου",
   "settings.voice.model.removing": "Διαγραφή…",

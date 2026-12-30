@@ -54,6 +54,7 @@ export function createVoiceModelFiles({
     status: 'not-downloaded',
     receivedBytes: 0,
     totalBytes,
+    hasLocalFiles: false,
   };
   const listeners = new Set<() => void>();
   let active:
@@ -67,10 +68,12 @@ export function createVoiceModelFiles({
     status: VoiceModelState['status'],
     receivedBytes = state.receivedBytes,
     failure?: VoiceModelState['failure'],
+    hasLocalFiles = state.hasLocalFiles,
   ) {
     if (
       state.status === status &&
       state.receivedBytes === receivedBytes &&
+      state.hasLocalFiles === hasLocalFiles &&
       state.failure === failure
     )
       return;
@@ -78,6 +81,7 @@ export function createVoiceModelFiles({
       status,
       receivedBytes,
       totalBytes,
+      hasLocalFiles,
       ...(failure ? { failure } : {}),
     };
     listeners.forEach((listener) => listener());
@@ -90,13 +94,33 @@ export function createVoiceModelFiles({
     return `${(await native.modelDirectory()).replace(/\/$/, '')}/${directoryName}/`;
   }
 
-  async function inspect(signal: AbortSignal) {
+  async function inventory() {
     const root = await directory();
+    const files = await Promise.all(
+      assets.map(async (asset) => {
+        const uri = root + asset.name;
+        return { asset, uri, file: await FileSystem.getInfoAsync(uri) };
+      }),
+    );
+    const owned = shared ? files.filter(({ asset }) => asset.name === shared.file) : files;
+    let hasLocalFiles = owned.some(({ file }) => file.exists);
+    // A killed transfer can leave a .part file without any usable asset.
+    if (!hasLocalFiles) {
+      for (const { uri } of owned) {
+        if ((await FileSystem.getInfoAsync(uri + '.part')).exists) {
+          hasLocalFiles = true;
+          break;
+        }
+      }
+    }
+    return { files, hasLocalFiles };
+  }
+
+  async function inspect(signal: AbortSignal) {
+    const { files, hasLocalFiles } = await inventory();
     let received = 0;
-    for (const asset of assets) {
+    for (const { asset, uri, file } of files) {
       signal.throwIfAborted();
-      const uri = `${root}${asset.name}`;
-      const file = await FileSystem.getInfoAsync(uri);
       if (
         file.exists &&
         !file.isDirectory &&
@@ -107,7 +131,7 @@ export function createVoiceModelFiles({
     }
     signal.throwIfAborted();
     verified = received === totalBytes;
-    publish(verified ? 'ready' : 'not-downloaded', received);
+    publish(verified ? 'ready' : 'not-downloaded', received, undefined, hasLocalFiles);
   }
 
   function run(
@@ -135,10 +159,23 @@ export function createVoiceModelFiles({
           release?.();
         }
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
+        // Transfer progress includes temporary bytes. Only the on-disk package can offer removal.
+        const hasLocalFiles =
+          status === 'downloading' && !stopped
+            ? await inventory().then(
+                (snapshot) => snapshot.hasLocalFiles,
+                () => previous.hasLocalFiles,
+              )
+            : previous.hasLocalFiles;
         if (controller.signal.aborted) {
           // Completed files remain reusable. A later refresh reconciles them before use.
-          publish(previous.status === 'ready' ? 'ready' : 'not-downloaded', previous.receivedBytes);
+          publish(
+            previous.status === 'ready' ? 'ready' : 'not-downloaded',
+            previous.receivedBytes,
+            undefined,
+            hasLocalFiles,
+          );
           return;
         }
         verified = false;
@@ -151,6 +188,7 @@ export function createVoiceModelFiles({
               ? 'verification'
               : 'download'
             : 'storage',
+          hasLocalFiles,
         );
         throw error;
       })
@@ -232,7 +270,7 @@ export function createVoiceModelFiles({
           throw error;
         }
         verified = true;
-        publish('ready', totalBytes);
+        publish('ready', totalBytes, undefined, true);
       });
     },
     async cancel() {
@@ -249,11 +287,12 @@ export function createVoiceModelFiles({
         verified = false;
         if (shared) {
           await FileSystem.deleteAsync(root + shared.file, { idempotent: true });
+          await FileSystem.deleteAsync(root + shared.file + '.part', { idempotent: true });
           await shared.removeIfUnused(root);
         } else {
           await FileSystem.deleteAsync(root, { idempotent: true });
         }
-        publish('not-downloaded', 0);
+        publish('not-downloaded', 0, undefined, false);
       });
     },
   };
@@ -280,6 +319,10 @@ export function createVoiceModelFiles({
         signal.throwIfAborted();
         return {
           directory: root,
+          markLoadFailure() {
+            verified = false;
+            publish('failed', state.receivedBytes, 'load');
+          },
           release: () => {
             leases--;
           },

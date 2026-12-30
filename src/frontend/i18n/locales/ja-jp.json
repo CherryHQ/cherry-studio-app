@@ -3453,6 +3453,7 @@
   "settings.voice.model.downloading": "ダウンロード中",
   "settings.voice.model.english": "英語の読み上げ · 4 種類の声",
   "settings.voice.model.japanese": "日本語の読み上げ · 2 種類の声",
+  "settings.voice.model.loadFailed": "この音声モデルを読み込めませんでした",
   "settings.voice.model.notDownloaded": "未ダウンロード",
   "settings.voice.model.recognition": "音声入力と文字起こし",
   "settings.voice.model.removing": "削除中…",

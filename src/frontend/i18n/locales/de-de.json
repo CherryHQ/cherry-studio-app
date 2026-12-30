@@ -3482,6 +3482,7 @@
   "settings.voice.model.downloading": "Wird heruntergeladen",
   "settings.voice.model.english": "Vorlesen auf Englisch · 4 Stimmen",
   "settings.voice.model.japanese": "Vorlesen auf Japanisch · 2 Stimmen",
+  "settings.voice.model.loadFailed": "Dieses Sprachmodell konnte nicht geladen werden",
   "settings.voice.model.notDownloaded": "Nicht heruntergeladen",
   "settings.voice.model.recognition": "Spracheingabe und Audiotranskription",
   "settings.voice.model.removing": "Wird gelöscht…",

@@ -1,5 +1,6 @@
 // Shared by the VoiceInput pod and Android JNI. Only local, digest-checked models reach here.
 #include "OfflineSpeech.h"
+#include "chibi_tts_ffi.h"
 
 #ifdef __ANDROID__
 #include <dlfcn.h>
@@ -14,18 +15,8 @@
 #include <new>
 #include <vector>
 
-// Subset of chibi_tts_flutter/rust/include/chibi_tts_ffi.h pinned by buildMili.sh.
-extern "C" {
-struct ChibiTtsHandle;
-ChibiTtsHandle *chibi_tts_create(const char *, const char *, const char *, char **);
-ChibiTtsHandle *chibi_tts_create_mandarin(const char *, const char *, char **);
-int32_t chibi_tts_synthesize_wav(const ChibiTtsHandle *, const char *, const char *,
-                                float, float, uint32_t, uint8_t **, size_t *, char **);
-int32_t chibi_tts_synthesize_mandarin_wav(const ChibiTtsHandle *, const char *, const char *,
-                                         float, float, uint32_t, uint8_t **, size_t *, char **);
-void chibi_tts_free_buffer(uint8_t *, size_t);
-void chibi_tts_destroy(ChibiTtsHandle *);
-}
+static constexpr CherrySpeechAudio invalidInput{nullptr, 0, "ERR_SPEECH_INPUT"};
+static constexpr CherrySpeechAudio synthesisFailed{nullptr, 0, "ERR_SPEECH_SYNTHESIS"};
 
 struct CherrySpeech {
   ChibiTtsHandle *chibi = nullptr;
@@ -43,25 +34,36 @@ struct CherrySpeech {
 
 void cherry_close_speech(CherrySpeech *engine) { delete engine; }
 
-CherrySpeech *cherry_open_chibi(const char *voice, const char *yomi, const char *words) {
+CherrySpeechOpen cherry_open_chibi(const char *voice, const char *yomi, const char *words) {
   std::unique_ptr<CherrySpeech> engine(new (std::nothrow) CherrySpeech());
-  if (!engine) return nullptr;
+  if (!engine) return {nullptr, "ERR_SPEECH_MEMORY"};
   engine->japanese = words != nullptr;
   engine->chibi = words ? chibi_tts_create(voice, yomi, words, nullptr)
                         : chibi_tts_create_mandarin(voice, yomi, nullptr);
-  return engine->chibi ? engine.release() : nullptr;
+  if (!engine->chibi) return {nullptr, "ERR_SPEECH_MODEL"};
+  return {engine.release(), nullptr};
 }
 
-const uint8_t *cherry_chibi_wav(CherrySpeech *engine, const char *text, const char *voice, size_t *size) {
-  if (!engine || !engine->chibi) return nullptr;
+CherrySpeechAudio cherry_chibi_wav(CherrySpeech *engine, const char *text, const char *voice) {
+  if (!engine || !engine->chibi) return synthesisFailed;
   if (engine->wav) chibi_tts_free_buffer(engine->wav, engine->wavSize);
   engine->wav = nullptr;
   engine->wavSize = 0;
   auto synthesize = engine->japanese ? chibi_tts_synthesize_wav : chibi_tts_synthesize_mandarin_wav;
-  if (synthesize(engine->chibi, text, voice, 1, 0, 0, &engine->wav, &engine->wavSize, nullptr))
-    return nullptr;
-  *size = engine->wavSize;
-  return engine->wav;
+  const auto status = synthesize(engine->chibi, text, voice, 1, 0, 0, &engine->wav, &engine->wavSize, nullptr);
+  switch (status) {
+    case CHIBI_TTS_OK:
+      if (!engine->wav || !engine->wavSize) return synthesisFailed;
+      return {engine->wav, engine->wavSize, nullptr};
+    case CHIBI_TTS_ERR_INVALID_ARG:
+      return invalidInput;
+    case CHIBI_TTS_ERR_IO_OR_MODEL:
+      return {nullptr, 0, "ERR_SPEECH_MODEL"};
+    case CHIBI_TTS_ERR_PANIC:
+      return {nullptr, 0, "ERR_SPEECH_PANIC"};
+    default:
+      return synthesisFailed;
+  }
 }
 
 #ifdef __ANDROID__
@@ -81,11 +83,11 @@ static bool loadRuntime() {
 }
 #endif
 
-CherrySpeech *cherry_open_kitten(const char *model) {
+CherrySpeechOpen cherry_open_kitten(const char *model) {
   try {
 #ifdef __ANDROID__
     static const bool loaded = loadRuntime();
-    if (!loaded) return nullptr;
+    if (!loaded) return {nullptr, "ERR_SPEECH_RUNTIME"};
 #endif
     static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "CherrySpeech");
     Ort::SessionOptions options;
@@ -93,18 +95,23 @@ CherrySpeech *cherry_open_kitten(const char *model) {
     options.SetInterOpNumThreads(1);
     auto engine = std::make_unique<CherrySpeech>();
     engine->kitten = std::make_unique<Ort::Session>(env, model, options);
-    return engine.release();
+    return {engine.release(), nullptr};
+  } catch (const Ort::Exception &error) {
+    if (error.GetOrtErrorCode() == ORT_NOT_IMPLEMENTED) return {nullptr, "ERR_SPEECH_RUNTIME"};
+    return {nullptr, "ERR_SPEECH_MODEL"};
+  } catch (const std::bad_alloc &) {
+    return {nullptr, "ERR_SPEECH_MEMORY"};
   } catch (...) {
-    return nullptr;
+    return {nullptr, "ERR_SPEECH_OPEN"};
   }
 }
 
 // Kitten TTS 2 Pico INT8, opset 17. Model outputs are mono float32 at 24 kHz and
 // the int64 duration of each input token. Keep the initial pause only on the first chunk.
-const uint8_t *cherry_kitten_pcm(CherrySpeech *engine, const uint8_t *tokens, size_t count,
-                                 const uint8_t *style, size_t styleSize, size_t *size) {
+CherrySpeechAudio cherry_kitten_pcm(CherrySpeech *engine, const uint8_t *tokens, size_t count,
+                                 const uint8_t *style, size_t styleSize) {
   if (!engine || !engine->kitten || !tokens || count < 4 || count > 510 ||
-      !style || styleSize != 256 * sizeof(float)) return nullptr;
+      !style || styleSize != 256 * sizeof(float)) return invalidInput;
   try {
     std::vector<int64_t> ids(tokens, tokens + count);
     std::array<float, 256> embedding;
@@ -122,7 +129,7 @@ const uint8_t *cherry_kitten_pcm(CherrySpeech *engine, const uint8_t *tokens, si
     const char *outputs[] = {"waveform", "durations"};
     auto result = engine->kitten->Run(Ort::RunOptions{nullptr}, names, inputs, 3, outputs, 2);
     size_t length = result[0].GetTensorTypeAndShapeInfo().GetElementCount();
-    if (!length || result[1].GetTensorTypeAndShapeInfo().GetElementCount() != count) return nullptr;
+    if (!length || result[1].GetTensorTypeAndShapeInfo().GetElementCount() != count) return synthesisFailed;
     const auto *samples = result[0].GetTensorData<float>();
     const auto *durations = result[1].GetTensorData<int64_t>();
     double frames = 0;
@@ -139,15 +146,18 @@ const uint8_t *cherry_kitten_pcm(CherrySpeech *engine, const uint8_t *tokens, si
     const size_t fade = std::min<size_t>(120, length / 8);
     engine->pcm.resize(length);
     for (size_t i = 0; i < length; ++i) {
-      if (!std::isfinite(samples[i])) return nullptr;
+      if (!std::isfinite(samples[i])) return synthesisFailed;
       float sample = std::clamp(samples[i], -1.0f, 1.0f);
       const size_t edge = std::min(i, length - 1 - i);
       if (fade > 1 && edge < fade) sample *= static_cast<float>(edge) / (fade - 1);
       engine->pcm[i] = static_cast<int16_t>(std::lround(sample * 32767));
     }
-    *size = length * sizeof(int16_t);
-    return reinterpret_cast<const uint8_t *>(engine->pcm.data());
+    return {reinterpret_cast<const uint8_t *>(engine->pcm.data()), length * sizeof(int16_t), nullptr};
+  } catch (const Ort::Exception &error) {
+    return error.GetOrtErrorCode() == ORT_INVALID_ARGUMENT ? invalidInput : synthesisFailed;
+  } catch (const std::bad_alloc &) {
+    return {nullptr, 0, "ERR_SPEECH_MEMORY"};
   } catch (...) {
-    return nullptr;
+    return synthesisFailed;
   }
 }

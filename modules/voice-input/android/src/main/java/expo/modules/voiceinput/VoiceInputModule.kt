@@ -187,9 +187,9 @@ class VoiceInputModule : Module() {
       capture?.interrupt()
     }
     OnDestroy {
-      Dispatchers.Default.asExecutor().execute { speech.dispose() }
       backgrounded = true
       capture?.interrupt(cancel = true)
+      Dispatchers.Default.asExecutor().execute { speech.dispose() }
       Handler(Looper.getMainLooper()).post {
         playbackId?.let { SpeechPlaybackService.end(it) }
         transcription?.cancel()

@@ -5,7 +5,6 @@ import { hashLocalFile } from '@/backend/services/file/hash';
 import type { NetworkRegion } from '@/backend/services/region';
 
 import { getVoiceInput } from '../../../../../modules/voice-input';
-import { prepareKittenSpeech } from '../kittenSpeech';
 import { createOfflineSpeech } from '../offlineSpeech';
 import {
   CHIBI_ASSETS,
@@ -26,7 +25,6 @@ jest.mock('@/backend/services/download', () => ({
   downloadFile: jest.fn(),
 }));
 jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
-jest.mock('../kittenSpeech', () => ({ prepareKittenSpeech: jest.fn() }));
 jest.mock('../waveSpeech', () => ({ playWaveSpeech: jest.fn() }));
 
 const root = `file:///Voice%20Models/${MILI_DIRECTORY}/`;
@@ -38,7 +36,9 @@ function setup(getRegion: () => Promise<NetworkRegion> = async () => 'GLOBAL') {
   const native = {
     modelDirectory: async () => 'file:///Voice%20Models/',
     openChibiSpeech: jest.fn(async () => {}),
-    synthesizeChibiSpeech: jest.fn(async (_text: string) => new Uint8Array([1])),
+    synthesizeChibiSpeech: jest.fn(
+      async (_text: string): Promise<Uint8Array> => new Uint8Array([1]),
+    ),
     openKittenSpeech: jest.fn(async () => {}),
     synthesizeKittenSpeech: jest.fn(async () => new Uint8Array([0, 0])),
     closeOfflineSpeech: jest.fn(async () => {}),
@@ -215,7 +215,10 @@ test('sibling downloads share a pinned path, and removal checks other installed 
   expect(files.has(shared)).toBe(true);
   await expect(restarted.get('linxi').isReady(signal)).resolves.toBe(true);
   await expect(restarted.get('suqing').isReady(signal)).resolves.toBe(false);
-  expect(restarted.modules.suqing.getState().receivedBytes).toBe(MILI_YOMI.bytes);
+  expect(restarted.modules.suqing.getState()).toMatchObject({
+    receivedBytes: MILI_YOMI.bytes,
+    hasLocalFiles: false,
+  });
   await restarted.modules.linxi.remove();
   expect(files.size).toBe(0);
 });
@@ -438,14 +441,14 @@ test('English requires the runtime and releases the installed pack after a faile
   const tokens = new Uint8Array([0, 50, 10, 0]);
   const style = new Uint8Array(1024);
   jest
-    .mocked(prepareKittenSpeech)
+    .spyOn(models.kitten, 'prepare')
     .mockImplementationOnce(async (_uri, _voice, _request, synthesize) => ({
       chunks: ['h'],
       synthesize: async () => new Uint8Array(await synthesize(tokens, style)),
     }));
   native.synthesizeKittenSpeech.mockRejectedValueOnce(new Error('inference'));
   await expect(english.speak(request)).rejects.toMatchObject({ code: 'failed' });
-  expect(prepareKittenSpeech).toHaveBeenCalledWith(
+  expect(models.kitten.prepare).toHaveBeenCalledWith(
     `file:///Voice%20Models/${KITTEN_DIRECTORY}/`,
     'otis',
     request,
@@ -457,4 +460,91 @@ test('English requires the runtime and releases the installed pack after a faile
   expect(native.synthesizeKittenSpeech).toHaveBeenCalledWith(tokens, style);
   expect(native.closeOfflineSpeech).toHaveBeenCalledTimes(1);
   await models.modules.kitten.remove();
+});
+
+test.each(['chibi', 'kitten'] as const)(
+  '%s can delete partial files after cancelling and after restart',
+  async (id) => {
+    const { files, models } = setup();
+    const model = models.modules[id];
+    let notify!: () => void;
+    const second = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    jest.mocked(downloadFile).mockImplementation(({ destination, bytes, sha256, signal }) => {
+      if (files.size === 0) {
+        files.set(destination, { size: bytes!, digest: sha256! });
+        return Promise.resolve(destination);
+      }
+      return new Promise<string>((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        notify();
+      });
+    });
+    const download = model.download();
+    await second;
+    await model.cancel();
+    await download;
+    expect(files.size).toBe(1);
+    expect(model.getState()).toMatchObject({ status: 'not-downloaded', hasLocalFiles: true });
+    await models.dispose();
+    const restarted = createSpeechModels(async () => 'GLOBAL').modules[id];
+    await restarted.refresh();
+    expect(restarted.getState()).toMatchObject({ status: 'not-downloaded', hasLocalFiles: true });
+    await restarted.remove();
+    expect(files.size).toBe(0);
+    expect(restarted.getState().hasLocalFiles).toBe(false);
+  },
+);
+
+test('failed downloads keep a delete action only for files left on disk', async () => {
+  const { models, files } = setup();
+  const model = models.modules.kitten;
+  const error = new FileDownloadError('download');
+  jest.mocked(downloadFile).mockRejectedValueOnce(error);
+  await expect(model.download()).rejects.toBe(error);
+  expect(model.getState()).toMatchObject({ status: 'failed', hasLocalFiles: false });
+  const file = KITTEN_ASSETS.model;
+  files.set(`file:///Voice%20Models/${KITTEN_DIRECTORY}/${file.name}`, {
+    size: file.bytes,
+    digest: file.sha256,
+  });
+  jest.mocked(downloadFile).mockRejectedValueOnce(error);
+  await expect(model.download()).rejects.toBe(error);
+  expect(model.getState()).toMatchObject({ status: 'failed', hasLocalFiles: true });
+  await model.remove();
+  expect(files.size).toBe(0);
+});
+
+test('a native model load error invalidates only that package and releases the failed open', async () => {
+  const { models, native, engine } = setup();
+  await models.modules.suqing.download();
+  await models.modules.linxi.download();
+  native.openChibiSpeech.mockRejectedValueOnce({ code: 'ERR_SPEECH_MODEL' });
+  await expect(engine.speak({ text: '你好', language: 'zh-CN', signal })).rejects.toMatchObject({
+    code: 'model-load-failed',
+  });
+  expect(native.closeOfflineSpeech).not.toHaveBeenCalled();
+  expect(models.modules.suqing.getState()).toMatchObject({
+    status: 'failed',
+    failure: 'load',
+    hasLocalFiles: true,
+  });
+  await expect(engine.status(signal)).resolves.toBe('needs-model');
+  await expect(engine.status(signal, 'linxi')).resolves.toBe('ready');
+  await models.modules.suqing.remove();
+  await models.modules.suqing.download();
+  await expect(engine.status(signal)).resolves.toBe('ready');
+});
+
+test('a missing runtime does not mark a verified language pack corrupt', async () => {
+  const { models, native, engine } = setup();
+  await models.modules.suqing.download();
+  native.openChibiSpeech.mockRejectedValueOnce({ code: 'ERR_SPEECH_RUNTIME' });
+  await expect(engine.speak({ text: '你好', language: 'zh-CN', signal })).rejects.toMatchObject({
+    code: 'unsupported',
+  });
+  await expect(engine.status(signal)).resolves.toBe('unsupported');
+  expect(models.modules.suqing.getState().status).toBe('ready');
+  await models.modules.suqing.remove();
 });

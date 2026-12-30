@@ -3453,6 +3453,7 @@
   "settings.voice.model.downloading": "下載中",
   "settings.voice.model.english": "英語朗讀 · 4 種音色",
   "settings.voice.model.japanese": "日語朗讀 · 2 種音色",
+  "settings.voice.model.loadFailed": "無法載入此語音模型",
   "settings.voice.model.notDownloaded": "未下載",
   "settings.voice.model.recognition": "語音輸入與音訊轉寫",
   "settings.voice.model.removing": "刪除中…",

@@ -3511,6 +3511,7 @@
   "settings.voice.model.downloading": "Téléchargement",
   "settings.voice.model.english": "Lecture en anglais · 4 voix",
   "settings.voice.model.japanese": "Lecture en japonais · 2 voix",
+  "settings.voice.model.loadFailed": "Impossible de charger ce modèle vocal",
   "settings.voice.model.notDownloaded": "Non téléchargé",
   "settings.voice.model.recognition": "Saisie vocale et transcription audio",
   "settings.voice.model.removing": "Suppression…",

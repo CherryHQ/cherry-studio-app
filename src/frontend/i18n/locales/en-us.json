@@ -3482,6 +3482,7 @@
   "settings.voice.model.downloading": "Downloading",
   "settings.voice.model.english": "English reading · 4 voices",
   "settings.voice.model.japanese": "Japanese reading · 2 voices",
+  "settings.voice.model.loadFailed": "Could not load this voice model",
   "settings.voice.model.notDownloaded": "Not downloaded",
   "settings.voice.model.recognition": "Voice input and audio transcription",
   "settings.voice.model.removing": "Deleting…",

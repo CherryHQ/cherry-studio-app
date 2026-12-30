@@ -3453,6 +3453,7 @@
   "settings.voice.model.downloading": "Đang tải xuống",
   "settings.voice.model.english": "Đọc tiếng Anh · 4 giọng",
   "settings.voice.model.japanese": "Đọc tiếng Nhật · 2 giọng",
+  "settings.voice.model.loadFailed": "Không thể tải mô hình giọng nói này vào bộ nhớ",
   "settings.voice.model.notDownloaded": "Chưa tải xuống",
   "settings.voice.model.recognition": "Nhập bằng giọng nói và chép lời âm thanh",
   "settings.voice.model.removing": "Đang xóa…",
