@@ -408,37 +408,25 @@ export function ComposerEditor({
     [compactDockHeight, isPresented, measuredEditorHeight, publishFieldFocusRect],
   );
 
-  const morphFrameStyle = useAnimatedStyle(() => ({
-    height:
-      naturalFieldHeight.get() +
-      (isAndroid
-        ? isMorphHeldSignal.get() || (isPresentedSignal?.get() ?? false)
-          ? 1
-          : 0
-        : activeProgress.get()) *
-        editingExtraHeight,
-  }));
+  const morphFrameStyle = useAnimatedStyle(() => {
+    // Expanding mid-transition needs the entire toolbar slot as soon as the field fills the sheet.
+    const toolbarProgress = isPresentedSignal?.get()
+      ? 1
+      : isAndroid
+        ? Number(isMorphHeldSignal.get())
+        : activeProgress.get();
+    return { height: naturalFieldHeight.get() + toolbarProgress * editingExtraHeight };
+  });
   const fieldFrameStyle = useAnimatedStyle(() => {
     const presented = isPresentedSignal?.get() ?? false;
     const wide = presented || isMorphHeldSignal.get();
-    return presented
-      ? {
-          bottom: editingExtraHeight,
-          height: undefined,
-          left: 0,
-          right: 0,
-        }
-      : {
-          // Pin height to the measured draft instead of animating `bottom`, avoiding per-frame
-          // Fabric Yoga commits during keyboard open/close while keeping one animated style mounted.
-          // Drive `left`/`right` (including the compact expand-button clearance) from
-          // `isMorphHeldSignal` alongside `fieldLiftStyle` so resting inset restoration and
-          // `translateX` reset land in the same UI-thread frame without duplicating right padding.
-          bottom: undefined,
-          height: naturalFieldHeight.get(),
-          left: wide ? 0 : restingFieldLeft,
-          right: wide ? wideFieldRight : restingFieldRight,
-        };
+    // Keep an explicit height in both states. Switching to bottom anchoring can leave the
+    // compact height on Android. The spacer already excludes the toolbar and keyboard.
+    return {
+      height: naturalFieldHeight.get() + (presented ? (expansionHeight?.get() ?? 0) : 0),
+      left: wide ? 0 : restingFieldLeft,
+      right: presented ? 0 : wide ? wideFieldRight : restingFieldRight,
+    };
   });
   const compactAccessoryStyle = useAnimatedStyle(() => {
     const p = activeProgress.get();
