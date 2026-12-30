@@ -1,36 +1,25 @@
 // Never narrow the sensitive-input scan to a search result, selected card or handback band.
 export const pageVisibility = String.raw`
-  function inWindow(el) {
-    const box = el.getBoundingClientRect();
-    return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight &&
-      box.left < innerWidth && box.right > 0 && getComputedStyle(el).visibility === 'visible';
-  }
-
-  function actionRequired() {
-    const has = selector => [...document.querySelectorAll(selector)].some(inWindow);
-    if (has('input[type=password],input[autocomplete~=username i],input[autocomplete~=one-time-code i]'))
-      return {kind:'login'};
-    if (has('input[autocomplete^=cc- i]')) return {kind:'manual'};
-  }
-
   const upper = (viewport?.top ?? 0) * innerHeight;
   const lower = (viewport?.bottom ?? 1) * innerHeight;
-  const band = {top:upper, bottom:lower, left:0, right:innerWidth};
+  const screenBounds = {top:0, bottom:innerHeight, left:0, right:innerWidth};
+  const band = {...screenBounds, top:upper, bottom:lower};
   const excluded = 'script,style,textarea,select,[contenteditable],[aria-hidden=true],[inert]';
   const intersects = (box, clip) => box.bottom > clip.top && box.top < clip.bottom &&
     box.left < clip.right && box.right > clip.left;
   let clips = new WeakMap();
 
-  // Reuse ancestor clips during one synchronous pass. A scroll starts a new layout pass.
-  function bounds(el) {
-    if (clips.has(el)) return clips.get(el);
-    let clip = {...band};
-    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+  // Only snapshot reads share clips. Site handlers can change visibility before a sensitive scan.
+  function bounds(el, area = band) {
+    if (area === band && clips.has(el)) return clips.get(el);
+    let clip = {...area};
+    for (let p = el.parentElement; p; p = p.parentElement) {
       const style = getComputedStyle(p);
       if (style.opacity === '0') {
         clip = null;
         break;
       }
+      if (p === document.body || p === document.documentElement) continue;
       const box = p.getBoundingClientRect();
       if (style.overflowY && style.overflowY !== 'visible') {
         clip.top = Math.max(clip.top, box.top);
@@ -41,14 +30,29 @@ export const pageVisibility = String.raw`
         clip.right = Math.min(clip.right, box.right);
       }
     }
-    clips.set(el, clip);
+    if (area === band) clips.set(el, clip);
     return clip;
   }
 
+  function rendered(el, area) {
+    const box = el.getBoundingClientRect();
+    if (!box.width || !box.height || !intersects(box, area)) return false;
+    const style = getComputedStyle(el);
+    if (style.visibility !== 'visible' || style.opacity === '0') return false;
+    const clip = bounds(el, area);
+    return clip && clip.bottom > clip.top && clip.right > clip.left && intersects(box, clip);
+  }
+
+  function actionRequired() {
+    // A site can mark a painted credential field aria-hidden. Check its actual layout.
+    const has = selector => [...document.querySelectorAll(selector)].some(el => rendered(el, screenBounds));
+    if (has('input[type=password],input[autocomplete~=username i],input[autocomplete~=one-time-code i]'))
+      return {kind:'login'};
+    if (has('input[autocomplete^=cc- i]')) return {kind:'manual'};
+  }
+
   function visible(el) {
-    if ((modal && !modal.contains(el)) || !inWindow(el) || el.closest(excluded) || getComputedStyle(el).opacity === '0') return false;
-    const clip = bounds(el);
-    return clip && clip.bottom > clip.top && clip.right > clip.left && intersects(el.getBoundingClientRect(), clip);
+    return (!modal || modal.contains(el)) && rendered(el, band) && !el.closest(excluded);
   }
 
   function hit(el, box, text = false) {
@@ -84,8 +88,11 @@ export const pageVisibility = String.raw`
 export const pageControls = String.raw`
   // The sensitive scan always ran first, including inputs outside the dialog.
   const dialog = window.CSS?.supports('selector(:modal)') ? 'dialog:modal' : 'dialog[open]';
-  const modal = [...document.querySelectorAll(dialog + ',[role=dialog][aria-modal=true],[role=alertdialog][aria-modal=true]')]
-    .reverse().find(inWindow);
+  const dialogs = document.querySelectorAll(dialog + ',[role=dialog][aria-modal=true],[role=alertdialog][aria-modal=true]');
+  let modal;
+  for (const el of dialogs) {
+    if (rendered(el, screenBounds) && !el.closest(excluded)) modal = el;
+  }
   const controls = 'a[href],button,input,summary,[role=button],[role=tab],[role=link],[role=searchbox],[role=option],[onclick],[tabindex="0"]';
   const searchButtons = '[class~=search-icon],[class~=search-btn],[class~=search-button]';
 
@@ -164,26 +171,36 @@ export const pageControls = String.raw`
     return (label || '').trim().replace(/\s+/g, ' ').slice(0, 120);
   }
 
-  function clickable(node, info, row, target) {
+  function clickable(node, info, target) {
     const {tagName:tag} = node;
     if (tag === 'A' && node.href) return node.protocol === 'https:' && node.origin === origin &&
       !node.username && !node.password && !node.hasAttribute('download');
     if (tag === 'SUMMARY') return true;
+    const button = tag === 'BUTTON' ? node : node.closest('button');
     if (typeof node.click !== 'function' || tag === 'INPUT' || node.closest('a[href],label') ||
         node.matches('[aria-pressed],[aria-checked],[formaction],[download]') ||
-        (tag === 'BUTTON' && node.type !== 'button' && (node.form || node.hasAttribute('type')))) return false;
+        (button && button.type !== 'button' && (button.form || button.hasAttribute('type')))) return false;
     const {role, label} = info;
     if (node.hasAttribute('aria-expanded')) return true;
     const form = node.form || node.closest('form');
     const search = searchLabel.test(label) || node.matches(searchButtons);
-    if (form) return search && [...form.elements].some(field =>
-      field.tagName === 'INPUT' && searchField(field, name(field, false)) && searchTarget(field));
+    if (form) {
+      if (role !== 'option' && !search) return false;
+      return [...form.elements].some(field => {
+        if (field.tagName !== 'INPUT' || !searchField(field, name(field, false))) return false;
+        if (role !== 'option') return !!searchTarget(field);
+        // A suggestion can be selected even when the form only supports filling.
+        const ids = field.getAttribute('aria-controls') || field.getAttribute('aria-owns');
+        return ids ? ids.trim().split(/\s+/).some(id => document.getElementById(id)?.contains(node))
+          : !!node.closest('search,[role=search],[role=listbox]');
+      });
+    }
     if (role === 'tab') return node.closest('[role=tablist]') &&
       (!target || document.getElementById(target)?.getAttribute('role') === 'tabpanel');
     if (role === 'link' || role === 'option' || node.matches('[aria-haspopup=menu],[aria-haspopup=listbox]')) return true;
-    if (row === node || node.querySelector('h1,h2,h3,h4,[role=heading]')) return true;
+    // A list row or navigation container can also hold account actions.
+    if (tag === 'ARTICLE' || role === 'article' || node.querySelector('h1,h2,h3,h4,[role=heading]')) return true;
     return search || node.matches('[rel=next],[rel=prev]') ||
-      !!node.closest('nav,[role=navigation]') ||
       /^(next|previous|back|close|more|load more|show more|view details|open post|下一页|上一页|下一頁|上一頁|返回|关闭|關閉|更多|加载更多|查看更多|查看详情|查看詳情)$/i.test(label);
   }
 
@@ -213,7 +230,7 @@ export const pageControls = String.raw`
       if (search) {
         actions.push('fill');
         if (target) actions.push('search');
-      } else if (control && clickable(node, info, row, target)) actions.push('click');
+      } else if (control && clickable(node, info, target)) actions.push('click');
       if (!actions.length) info.reason = 'unsupported';
     }
     const card = row || node;

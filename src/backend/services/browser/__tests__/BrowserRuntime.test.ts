@@ -410,9 +410,6 @@ function searchPage(method = 'get', action = `${site}/find`, extraFields: unknow
     name: 'q',
     focus: jest.fn(),
     dispatchEvent: jest.fn(),
-    get value() {
-      throw new Error('The page must not supply the search text.');
-    },
     matches: (selector: string) =>
       selector.startsWith('a[href]') || selector.includes('input[type=search]'),
     closest: () => null,
@@ -426,6 +423,11 @@ function searchPage(method = 'get', action = `${site}/find`, extraFields: unknow
       right: 35,
     }),
   };
+  Object.defineProperty(input, 'value', {
+    get() {
+      throw new Error('The page must not supply the search text.');
+    },
+  });
   form.elements.push(input, { type: 'submit', hasAttribute: () => false }, ...extraFields);
   const context = pageContext([input]);
   const result = runInNewContext(pageScript(site, { action: 'read' }, 'initial'), context);
@@ -434,7 +436,7 @@ function searchPage(method = 'get', action = `${site}/find`, extraFields: unknow
       pageScript(site, { action: 'search', revision: 'initial', ref: 0, text: 'a & b' }, 'next'),
       context,
     );
-  return { result, form, assign: context.location.assign, search };
+  return { result, form, input, context, assign: context.location.assign, search };
 }
 
 test('opens same-origin search results with only the requested text', () => {
@@ -482,6 +484,74 @@ test('a changed search destination invalidates an otherwise identical element', 
   expect(assign).not.toHaveBeenCalled();
 });
 
+test('selects a suggestion inside a fill-only search form without submitting it', () => {
+  const { form, input, context, result } = searchPage('post');
+  expect(result.elements[0].actions).toEqual(['fill']);
+  const list = pageNode('Suggestions');
+  const option = {
+    ...pageNode(),
+    tagName: 'LI',
+    parentElement: list,
+    closest: (selector: string) =>
+      selector === 'form' ? form : selector.includes('[role=listbox]') ? list : null,
+    getAttribute: (key: string) =>
+      key === 'role' ? 'option' : key === 'aria-label' ? '游戏推荐' : null,
+    click: jest.fn(),
+  };
+  input.dispatchEvent.mockImplementationOnce(() => {
+    context.document.querySelectorAll = (selector: string) =>
+      selector.startsWith('a[href]') ? [input, option] : [];
+    context.document.elementFromPoint.mockReturnValue(option);
+  });
+  const fill = pageScript(
+    site,
+    { action: 'fill', revision: 'initial', ref: 0, text: '游戏' },
+    'next',
+  );
+  expect(runInNewContext(fill, context)).toEqual({ kind: 'dispatched' });
+  const found = runInNewContext(
+    pageScript(site, { action: 'find', text: '游戏推荐' }, 'found'),
+    context,
+  );
+  expect(found.elements).toMatchObject([{ ref: 0, role: 'option', actions: ['read', 'click'] }]);
+  const click = pageScript(site, { action: 'click', revision: 'found', ref: 0 }, 'after');
+  expect(runInNewContext(click, context)).toEqual({ kind: 'dispatched' });
+  expect(option.click).toHaveBeenCalledTimes(1);
+  expect(form.dispatchEvent).not.toHaveBeenCalled();
+  expect(form.submit).not.toHaveBeenCalled();
+});
+
+test.each(['list replaced', 'wrapped in a submit button'])(
+  'rechecks a form suggestion before clicking (%s)',
+  (change) => {
+    const { form, input, context } = searchPage();
+    Object.assign(input, {
+      getAttribute: (key: string) => (key === 'aria-controls' ? 'suggestions' : null),
+    });
+    let button: { type: string; form: typeof form } | undefined;
+    const option = {
+      ...pageNode('Result'),
+      closest: (selector: string) =>
+        selector === 'form' ? form : selector === 'button' ? button : null,
+      getAttribute: (key: string) => (key === 'role' ? 'option' : null),
+      click: jest.fn(),
+    };
+    const list = { contains: (node: unknown) => node === option };
+    context.document.getElementById.mockReturnValue(list);
+    context.document.querySelectorAll = (selector: string) =>
+      selector.startsWith('a[href]') ? [option] : [];
+    context.document.elementFromPoint.mockReturnValue(option);
+    const found = runInNewContext(pageScript(site, { action: 'read' }, 'found'), context);
+    expect(found.elements[0].actions).toContain('click');
+    if (change === 'list replaced')
+      context.document.getElementById.mockReturnValue({ contains: () => false });
+    else button = { type: 'submit', form };
+    const click = pageScript(site, { action: 'click', revision: 'found', ref: 0 }, 'after');
+    expect(runInNewContext(click, context)).toEqual({ kind: 'stale' });
+    expect(option.click).not.toHaveBeenCalled();
+  },
+);
+
 test.each([
   ['button', 'tab', 'tabpanel', 'dispatched'],
   ['button', 'tab', 'dialog', 'unavailable'],
@@ -517,6 +587,7 @@ test.each([
 
 test.each([
   ['password', 'login'],
+  ['username', 'login'],
   ['one-time-code', 'login'],
   ['cc-', 'manual'],
 ])('protects visible %s fields before reading any page text', (field, kind) => {
@@ -546,6 +617,39 @@ test.each([
   });
   expect(result).toEqual({ kind });
 });
+
+test.each(['input', 'panel'])(
+  'a transparent %s stops prompting for sign-in until painted',
+  (hidden) => {
+    const background = pageNode('Results', 300);
+    const panel = pageNode('Sign in');
+    const input = {
+      ...pageNode('Password'),
+      tagName: 'INPUT',
+      type: 'password',
+      parentElement: panel,
+    };
+    let transparent = true;
+    const context = {
+      ...pageContext([background, input]),
+      getComputedStyle: (el: unknown) => ({
+        visibility: 'visible',
+        opacity: transparent && el === (hidden === 'input' ? input : panel) ? '0' : '1',
+      }),
+    };
+    const select = context.document.querySelectorAll;
+    context.document.querySelectorAll = (selector: string) =>
+      selector.includes('password') ? [input] : select(selector);
+    const read = pageScript(site, { action: 'read' }, 'shared', { top: 0.25, bottom: 0.75 });
+    expect(runInNewContext(read, context)).toMatchObject({
+      kind: 'page',
+      elements: [{ label: 'Results' }],
+    });
+    // The field is outside the shared band but still on the user's screen.
+    transparent = false;
+    expect(runInNewContext(read, context)).toEqual({ kind: 'login' });
+  },
+);
 
 test.each([false, true])(
   'scroll groups clipped rows and checks sensitive content before sharing (%s)',
@@ -1106,8 +1210,8 @@ test('exposes a pointer-driven card and refuses it after the list recycles it', 
 test('a regular text field and an account action are not search or browsing controls', () => {
   for (const node of [
     { ...pageNode('Comment'), tagName: 'INPUT', type: 'text' },
-    { ...pageNode('关注'), tagName: 'BUTTON', type: 'button' },
-    { ...pageNode('搜索'), tagName: 'BUTTON', type: 'submit', form: {} },
+    { ...pageNode('关注'), tagName: 'BUTTON', type: 'button', click: jest.fn() },
+    { ...pageNode('搜索'), tagName: 'BUTTON', type: 'submit', form: {}, click: jest.fn() },
     { ...visibleLink(), origin: 'https://other.org', href: 'https://other.org/post' },
   ]) {
     const page = runInNewContext(
@@ -1116,6 +1220,42 @@ test('a regular text field and an account action are not search or browsing cont
     );
     expect(page.elements[0].actions).toEqual([]);
   }
+});
+
+test.each([
+  { tagName: 'LI' },
+  {
+    tagName: 'DIV',
+    className: 'action',
+    nextElementSibling: { tagName: 'DIV', className: 'action' },
+  },
+  { tagName: 'BUTTON', type: 'button', closest: (selector: string) => selector.includes('nav') },
+])('grouping or navigation alone cannot authorize a $tagName account action', (attributes) => {
+  const node = { ...pageNode('取消关注'), ...attributes, click: jest.fn() };
+  const context = pageContext([node]);
+  const before = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(before.elements[0].actions).not.toContain('click');
+  const click = pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'next');
+  expect(runInNewContext(click, context)).toMatchObject({ kind: 'unavailable' });
+  expect(node.click).not.toHaveBeenCalled();
+});
+
+test('a result row remains clickable until its heading is replaced by a plain action', () => {
+  const heading = pageNode('游戏评测');
+  let hasHeading = true;
+  const row = {
+    ...pageNode('游戏评测'),
+    tagName: 'LI',
+    querySelector: (selector: string) => (hasHeading && selector.includes('h1') ? heading : null),
+    click: jest.fn(),
+  };
+  const context = pageContext([row]);
+  const before = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(before.elements[0].actions).toEqual(['read', 'click']);
+  hasHeading = false;
+  const click = pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'next');
+  expect(runInNewContext(click, context)).toEqual({ kind: 'stale' });
+  expect(row.click).not.toHaveBeenCalled();
 });
 
 test('a modal restricts the snapshot even if an underlying link is geometrically visible', () => {
@@ -1133,3 +1273,32 @@ test('a modal restricts the snapshot even if an underlying link is geometrically
   const page = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
   expect(page.elements).toMatchObject([{ label: 'Dialog action' }]);
 });
+
+test.each(['transparent', 'aria-hidden', 'inert', 'clipped'])(
+  'a mounted but %s dialog leaves the visible page usable',
+  (state) => {
+    const link = visibleLink();
+    const parent = pageNode('Panel', 300);
+    const dialog = {
+      ...pageNode('Closed dialog'),
+      parentElement: parent,
+      closest: (selector: string) => (selector.includes('[' + state) ? parent : null),
+    };
+    const context = {
+      ...pageContext([link]),
+      getComputedStyle: (el: unknown) => ({
+        visibility: 'visible',
+        opacity: state === 'transparent' && el === dialog ? '0' : '1',
+        overflowY: state === 'clipped' && el === parent ? 'hidden' : 'visible',
+      }),
+    };
+    const select = context.document.querySelectorAll;
+    context.document.querySelectorAll = (selector: string) =>
+      selector.startsWith('dialog') ? [dialog] : select(selector);
+    const before = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+    expect(before.elements).toMatchObject([{ label: 'Open post', actions: ['click'] }]);
+    const click = pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'next');
+    expect(runInNewContext(click, context)).toEqual({ kind: 'dispatched' });
+    expect(link.click).toHaveBeenCalledTimes(1);
+  },
+);
