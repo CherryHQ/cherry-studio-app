@@ -4,6 +4,7 @@ import { installLogWriter } from '@logger';
 import { AppState } from 'react-native';
 
 import type { DesktopConnectionService } from '@/backend/data/services/desktopConnection';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import { HttpError } from '@/backend/services/http';
 import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
@@ -747,6 +748,112 @@ describe('DesktopConnectionRuntime', () => {
     await expect(runtime.pair(pairing, signal())).rejects.toMatchObject({
       details: { reason: 'unreachable' },
     });
+  });
+
+  it('preserves closed DesktopConnection warning metadata without leaking endpoints, messages, or extension fields', async () => {
+    const records: Record<string, unknown>[] = [];
+    const removeWriter = installLogWriter((record) => {
+      records.push(record);
+    });
+    const connectTemporary = jest.spyOn(manager, 'connectTemporary');
+    try {
+      connectTemporary.mockRejectedValueOnce(
+        new DesktopUnreachableError(
+          ['192.168.1.2:23333 refused', 'wss://secret-host.example/pair timeout'],
+          'unreachable',
+          [
+            {
+              address: '192.168.1.2:23333',
+              kind: 'websocket',
+              closeCode: 1006,
+              message: 'private socket close reason',
+            },
+          ],
+        ),
+      );
+      await expect(runtime.pair(pairing, signal())).rejects.toMatchObject({
+        details: { reason: 'unreachable' },
+      });
+
+      connectTemporary.mockRejectedValueOnce(
+        new RemoteTransportError('send-failed', 'private socket error detail'),
+      );
+      await expect(runtime.pair(pairing, signal())).rejects.toMatchObject({
+        details: { reason: 'unreachable' },
+      });
+
+      connectTemporary.mockRejectedValueOnce(
+        new RemoteFailureError({
+          reason: 'FORBIDDEN',
+          message: 'private desktop refusal detail',
+          source: { layer: '192.168.1.2:23333' },
+          details: { note: 'private extension detail' },
+        } as ConstructorParameters<typeof RemoteFailureError>[0]),
+      );
+      await expect(runtime.pair(pairing, signal())).rejects.toMatchObject({
+        details: { reason: 'pairing-rejected' },
+      });
+
+      connectTemporary.mockRejectedValueOnce(new Error('private unexpected failure detail'));
+      await expect(runtime.pair(pairing, signal())).rejects.toThrow(
+        'private unexpected failure detail',
+      );
+    } finally {
+      connectTemporary.mockRestore();
+      removeWriter();
+    }
+
+    const warnRecords = records.filter((record) => record.level === 'warn');
+    const projected = warnRecords.map((record) => projectDiagnosticLog(record));
+    const reprojected = projected.map((record) =>
+      record ? projectDiagnosticLog(record as unknown as Record<string, unknown>) : undefined,
+    );
+    const expected = [
+      {
+        message: 'Desktop unreachable',
+        facts: {
+          'error.type': 'DesktopUnreachableError',
+          'error.code': 'unreachable',
+        },
+      },
+      {
+        message: 'Desktop request lost',
+        facts: {
+          'error.type': 'RemoteTransportError',
+          'error.kind': 'send-failed',
+        },
+      },
+      {
+        message: 'Desktop refused the request',
+        facts: {
+          'error.type': 'RemoteFailureError',
+          'error.code': 'FORBIDDEN',
+        },
+      },
+      {
+        message: 'Desktop connection failed',
+        facts: {
+          'error.type': 'Error',
+        },
+      },
+    ];
+
+    expect(projected.map((item) => ({ message: item?.message, facts: item?.facts }))).toEqual(
+      expected,
+    );
+    expect(reprojected.map((item) => ({ message: item?.message, facts: item?.facts }))).toEqual(
+      expected,
+    );
+    const rawStructuredSerialized = JSON.stringify(warnRecords.slice(0, 3));
+    const serialized = JSON.stringify({ rawStructuredSerialized, projected, reprojected });
+    expect(serialized).not.toContain('192.168.1.2');
+    expect(serialized).not.toContain('23333');
+    expect(serialized).not.toContain('secret-host.example');
+    expect(serialized).not.toContain('private socket close reason');
+    expect(serialized).not.toContain('private socket error detail');
+    expect(serialized).not.toContain('private desktop refusal detail');
+    expect(serialized).not.toContain('private extension detail');
+    expect(serialized).not.toContain('private unexpected failure detail');
   });
 
   it('streams the export in pages, verifies its digest, and refreshes the stored grants', async () => {
