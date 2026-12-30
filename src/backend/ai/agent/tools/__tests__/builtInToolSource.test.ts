@@ -26,6 +26,7 @@ import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
 import { prepareAgentPrompt } from '../../host/agentSystemPrompt';
+import { selectTurnTools } from '../../host/turnToolPolicy';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
@@ -1614,6 +1615,7 @@ describe('createSystemCapabilitySource', () => {
     const source = createSystemCapabilitySource(
       {
         ...SERVICES,
+        application: {} as NonNullable<SystemCapabilityServices['application']>,
         agentConfiguration: {
           create: jest.fn(),
           get: jest.fn(),
@@ -1713,6 +1715,7 @@ describe('createSystemCapabilitySource', () => {
       documentParserMode: 'builtin',
       model: MODEL,
       resources: TURN_RESOURCES,
+      agentId: 'agent-1',
       workspaceFolderId: 'folder-1',
       resolveUsageAttribution: () => ({
         source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
@@ -1720,6 +1723,32 @@ describe('createSystemCapabilitySource', () => {
       }),
     });
 
+    const applications = tools.filter((tool) =>
+      builtInToolsWithPromptRole('application').has(tool.providerName),
+    );
+    expect(applications).toHaveLength(15);
+    expect(applications.every((tool) => tool.deferred)).toBe(true);
+    const catalog = { tools: applications, pluginGuides: [], mcpNamespaces: [] };
+    expect(selectTurnTools(catalog, 'auto', { delegated: true }).tools).toEqual([]);
+    expect(
+      selectTurnTools(catalog, 'auto', { readOnlyTools: true })
+        .tools.map((tool) => tool.providerName)
+        .sort(),
+    ).toEqual(['model_list', 'provider_list', 'settings_get', 'usage_summary']);
+    expect(
+      selectTurnTools(catalog, 'auto', {})
+        .tools.filter((tool) => tool.approval === 'ask')
+        .map((tool) => tool.providerName)
+        .sort(),
+    ).toEqual([
+      'diagnose_issue',
+      'history_read',
+      'history_search',
+      'session_restore',
+      'session_set_model',
+      'session_trash',
+      'workspace_set',
+    ]);
     const actualNames = new Set(tools.map((tool) => tool.providerName));
     expect(tools.find((tool) => tool.providerName === 'browser_open')).toMatchObject({
       approval: 'ask',

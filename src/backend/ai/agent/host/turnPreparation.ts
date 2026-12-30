@@ -922,10 +922,8 @@ export async function prepareResolvedTurn(
   scope: TurnScope = {},
   contextTokensStale = false,
 ): Promise<TurnPlan> {
-  const agent = applyTurnOverrides(
-    configuredAgent,
-    resolveTurnOverrides(parsed, session, configuredAgent),
-  );
+  const overrides = resolveTurnOverrides(parsed, session, configuredAgent);
+  const agent = applyTurnOverrides(configuredAgent, overrides);
   if (
     scope.readOnlyTools &&
     (parsed.imageGeneration || parsed.skillIds?.length || parsed.skillAction)
@@ -1097,6 +1095,7 @@ export async function prepareResolvedTurn(
             approvedLibraryReads,
             askUser: dependencies.askUser,
             model: agent.model,
+            modelSource: parsed.modelId ? 'turn' : overrides.modelId ? 'session' : 'agent',
             acceptsImages: modelPreflight.inputModalities.includes('image'),
             resources,
             dispatchedDesktopSessions,

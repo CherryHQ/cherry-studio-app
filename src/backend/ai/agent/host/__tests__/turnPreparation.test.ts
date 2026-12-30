@@ -1146,6 +1146,24 @@ describe('turn preparation', () => {
     },
   );
 
+  test.each(['turn', 'session', 'agent'] as const)(
+    'tracks %s model provenance even when every level selects the same model',
+    async (modelSource) => {
+      const modelId = createUniqueModelId(BASE_MODEL.providerId, BASE_MODEL.modelId);
+      const harness = createHarness();
+      if (modelSource !== 'agent')
+        harness.getSession.mockResolvedValue({ ...SESSION, model: modelId });
+      await prepareTurn(
+        harness.dependencies,
+        { ...textInput(), ...(modelSource === 'turn' ? { modelId } : {}) },
+        new AbortController().signal,
+      );
+      expect(harness.getSystemTools).toHaveBeenCalledWith(
+        expect.objectContaining({ model: BASE_MODEL, modelSource }),
+      );
+    },
+  );
+
   test('builds a canonical turn plan from frozen model, tool, and attachment facts', async () => {
     const harness = createHarness();
     const input: AgentSubmitMessageInput = {
@@ -1174,6 +1192,7 @@ describe('turn preparation', () => {
       approvedLibraryReads: plan.approvedLibraryReads,
       askUser: harness.askUser,
       model: OVERRIDE_MODEL,
+      modelSource: 'turn',
       acceptsImages: true,
       resources: plan.resources,
       dispatchedDesktopSessions: [],

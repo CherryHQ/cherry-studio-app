@@ -25,6 +25,7 @@ import { z } from 'zod';
 
 import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
+import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 
 import {
   DURABLE_QUESTION_TOOL_NAME,
@@ -136,6 +137,7 @@ const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
  * from the model rather than as nested Code Mode calls.
  */
 const MODEL_ONLY_BUILTIN_TOOLS = new Set([
+  ...builtInToolsWithPromptRole('application'),
   'browser_open',
   'browser_use',
   'load_workflow',
@@ -975,6 +977,16 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
               return;
             }
             const { turnId, requestId } = await interactions.identity(api, context);
+            // Read the application preview outside the runtime transaction. The original
+            // arguments stay on the task and are conditionally revalidated at execution.
+            const approvalPreview = await target.prepareApproval?.(input);
+            if (approvalPreview === null) {
+              await clearPendingItem();
+              return {
+                block:
+                  'Unable to verify the requested target or expected values. Inspect current state before proposing changes.',
+              };
+            }
             let alreadyResponded = false;
             let timedOutInCommit = false;
             await interactions.commit(async (tx) => {
@@ -1009,7 +1021,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
                 ...(target.executionSettingsKey !== undefined
                   ? { executionSettingsKey: target.executionSettingsKey }
                   : {}),
-                input: target.approvalInput?.(input) ?? input,
+                input: approvalPreview ?? target.approvalInput?.(input) ?? input,
                 requestedAt: previous?.requestedAt ?? api.now(),
               };
             }, context);
@@ -1046,10 +1058,13 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
             admit();
             return;
           }
+          const preview = await target.prepareApproval?.(input);
+          if (preview === null)
+            return { block: 'Unable to verify this action. Inspect current state first.' };
           if (
             !(await options.approve?.(
               target,
-              target.approvalInput?.(input) ?? input,
+              preview ?? target.approvalInput?.(input) ?? input,
               call,
               api,
               context,

@@ -334,6 +334,8 @@ export type RuntimeTool = {
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */
   approvalInput?: (input: RuntimeJsonValue) => RuntimeJsonValue;
+  /** Read verified display facts before parking, never as a substitute for conditional writes. */
+  prepareApproval?: (input: RuntimeJsonValue) => Promise<RuntimeJsonValue>;
   /**
    * `read` for application-owned tools known not to change anything outside the
    * conversation, or a remote MCP tool its server annotates as read-only. `write`

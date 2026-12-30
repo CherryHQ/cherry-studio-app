@@ -64,7 +64,7 @@ import {
 import { BackupError } from '@/shared/contracts/backup';
 import { reportAppFailure } from '@/shared/core/logger/appFailureReporting';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
+import { builtInToolsWithPromptRole, isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import { FileEntryIdSchema, type FileEntryId, filenameExtension } from '@/shared/data/types/file';
 import { fileNameKey, workspacePathSegments } from '@/shared/data/types/fileLibrary';
 import { parseUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
@@ -2864,10 +2864,57 @@ export class DurableAgentHost implements AgentProtocol {
     await this.requireSession(parsed.sessionId);
     const session = await this.store.renameSession(parsed.sessionId, parsed.name);
     if (!session) fail('SESSION_NOT_FOUND', 'The session no longer exists.');
+    this.publishRename(session);
+    return session;
+  }
+
+  private publishRename(session: AgentSessionView) {
     this.forksToName.delete(session.id);
     this.publish(session.id, { type: 'session.updated', session });
     this.background.updateSessionTitle(session.id, session.name);
-    return session;
+  }
+
+  async renameSessionsForTool(
+    changes: readonly { id: string; title: string; expected: string }[],
+    signal: AbortSignal,
+  ) {
+    storageMutationGate.assertWritable();
+    if (!this.accepting) fail('EXECUTION_UNAVAILABLE', 'Cannot rename sessions.');
+    signal.throwIfAborted();
+    const sessions = await this.store.renameSessionsForTool(changes);
+    for (const session of sessions) this.publishRename(session);
+    return sessions;
+  }
+
+  async trashSessionForTool(
+    sessionId: string,
+    expected: { updatedAt: number; hasForks: boolean },
+    signal: AbortSignal,
+  ) {
+    // Unlike an explicit UI deletion, a model must never cancel a conversation.
+    this.assertIdle(sessionId);
+    if (!this.accepting) fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not ready.');
+    this.deleting.add(sessionId);
+    const children: string[] = [];
+    try {
+      await this.assertPublicSession(sessionId);
+      const session = await this.requireSession(sessionId);
+      if (Date.parse(session.updatedAt) !== expected.updatedAt)
+        fail('MESSAGE_CONFLICT', 'Session changed.');
+      for (const task of (await this.store.subagents?.list(sessionId)) ?? []) {
+        this.assertIdle(task.id);
+        this.deleting.add(task.id);
+        children.push(task.id);
+      }
+      signal.throwIfAborted();
+      if (!(await this.store.trashSession(sessionId, expected)))
+        fail('SESSION_NOT_FOUND', 'Session no longer available.');
+      for (const id of [...children, sessionId]) this.clearDeletedSessionMemory(id);
+      for (const id of [...children, sessionId]) await this.retireDeletedSessionCopy(id);
+    } finally {
+      for (const id of children) this.deleting.delete(id);
+      this.deleting.delete(sessionId);
+    }
   }
 
   async deleteSession(input: Parameters<AgentProtocol['deleteSession']>[0]) {
@@ -3805,7 +3852,8 @@ export class DurableAgentHost implements AgentProtocol {
         requiresApp:
           isHealthToolRef(approval.toolRef) ||
           (approval.toolRef.source === 'builtin' &&
-            (approval.toolRef.capabilityId.startsWith('ssh_') ||
+            (builtInToolsWithPromptRole('application').has(approval.toolRef.capabilityId) ||
+              approval.toolRef.capabilityId.startsWith('ssh_') ||
               approval.toolRef.capabilityId.startsWith('browser_') ||
               approval.toolRef.capabilityId === 'library_authorize_file')),
         respond: (decision) =>

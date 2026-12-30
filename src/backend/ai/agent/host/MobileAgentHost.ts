@@ -105,6 +105,11 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   editMessage: AgentProtocol['editMessage'] = (input) => this.host.editMessage(input);
   selectMessage: AgentProtocol['selectMessage'] = (input) => this.host.selectMessage(input);
   deleteTurn: AgentProtocol['deleteTurn'] = (input) => this.host.deleteTurn(input);
+  renameSessionsForTool: DurableAgentHost['renameSessionsForTool'] = (...args) =>
+    this.host.renameSessionsForTool(...args);
+  trashSessionForTool: DurableAgentHost['trashSessionForTool'] = (...args) =>
+    this.host.trashSessionForTool(...args);
+
   deleteSession: AgentProtocol['deleteSession'] = (input) => this.host.deleteSession(input);
   renameSession: AgentProtocol['renameSession'] = (input) => this.host.renameSession(input);
   cancelTurn: AgentProtocol['cancelTurn'] = (input) => this.host.cancelTurn(input);

@@ -1,3 +1,6 @@
+import { estimateTokenCount } from 'tokenx';
+
+import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 import { cardComponents, cardExamples } from '@/shared/data/types/generativeUI';
 
 import type { RuntimeTool } from '../../runtime';
@@ -422,6 +425,213 @@ describe('buildAgentSystemPrompt', () => {
     expect(prompt).toContain('its tools refuse to run until then');
     expect(prompt).toContain('a guide is not evidence that a tool has been inspected');
     expect(prompt).toContain('<agent_instructions>\nKeep the answer brief.\n</agent_instructions>');
+  });
+
+  test.each(['zh-CN', 'en-US'] as const)(
+    'keeps exact legacy names and defers application guidance in %s',
+    (appLanguage) => {
+      const existing = [
+        'read_file',
+        'agent_update',
+        'list_installed_skills',
+        'find_skills',
+        'install_skill',
+        'desktop_dispatch_task',
+        'mini_app_pack',
+      ];
+      const { instructions, initialInstructions } = prepareAgentPrompt({
+        agentInstructions: '',
+        appLanguage,
+        tools: [
+          ...[...existing, 'usage_summary', 'model_list', 'usage_summary'].map((name) => ({
+            ...tool(name),
+            deferred: true,
+          })),
+          { ...tool('session_trash'), deferred: true, approval: 'deny' },
+          { ...mcpTool(), deferred: true },
+          tool('provider_list'),
+        ],
+        deferredMetaTools: ['subagent'],
+      });
+      expect(instructions).toContain(
+        existing.join(' ') + ' subagent\nCherry app tools\nusage_summary model_list\n',
+      );
+      expect(instructions).toContain(
+        '## tool_search\nAlways batch missing exact names (limit=count).',
+      );
+      expect(instructions).toContain('large independent/parallel tasks');
+      expect(instructions).toContain('## MiniApps');
+      expect(instructions).toContain('## Desktop Agent Delegation');
+      expect(instructions).toContain(
+        'If no Skill fits an ordinary task, continue with available tools.',
+      );
+      expect(instructions).toContain('mode=count');
+      expect(instructions).not.toMatch(
+        /session_trash|provider_list|mcp_server_1_lookup|Unpriced requests/,
+      );
+      expect(initialInstructions.find(({ key }) => key === 'application:usage')).toMatchObject({
+        whenOffered: ['usage_summary'],
+        text: expect.stringContaining('Unpriced requests'),
+      });
+      expect(
+        initialInstructions.find(({ key }) => key === 'application:models')?.whenOffered,
+      ).toEqual(['model_list']);
+    },
+  );
+
+  test('disambiguates saved Agent settings and shared file reads before compact discovery', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: ['agent_get', 'settings_get', 'read_file', 'library_read_file'].map((name) => ({
+        ...tool(name),
+        deferred: true,
+      })),
+    });
+    expect(instructions).toContain('only agent_get for saved Agent settings');
+    expect(instructions).toContain('workspace files by ID with read_file');
+    expect(instructions).not.toContain('out-of-scope files');
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['library_read_file'],
+        text: expect.stringContaining('load read_file'),
+      }),
+    );
+  });
+
+  test('puts session actions before message search without changing other names or adding filter rules up front', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: [
+        'history_search',
+        'read_file',
+        'history_read',
+        'session_list',
+        'session_restore',
+        'agent_get',
+        'provider_list',
+      ].map((name) => ({ ...tool(name), deferred: true })),
+    });
+    expect(instructions).toContain(
+      'read_file agent_get\nCherry app tools\nsession_list session_restore history_search history_read provider_list',
+    );
+    expect(instructions).not.toMatch(/enabled=|state=trash/);
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['provider_list'],
+        text: expect.stringMatching(/enabled=true.*enabled=false.*Omit enabled/),
+      }),
+    );
+    expect(initialInstructions).toContainEqual(
+      expect.objectContaining({
+        whenOffered: ['session_restore'],
+        text: expect.stringMatching(/session_list.*state=trash.*query.*title/),
+      }),
+    );
+  });
+
+  test('only supplies scope, filtering and comparison rules when their tools are offered', () => {
+    const names = [
+      'settings_get',
+      'agent_get',
+      'session_list',
+      'history_search',
+      'usage_summary',
+      'diff_files',
+    ];
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'zh-CN',
+      tools: names.map((name) => ({ ...tool(name), deferred: true })),
+    });
+    const rulesFor = (name: string) =>
+      initialInstructions
+        .filter(({ whenOffered }) => whenOffered?.includes(name))
+        .map(({ text }) => text)
+        .join('\n');
+    expect(instructions).not.toMatch(/role=user|metric=cost|left\/right order|expected\b/);
+    expect(rulesFor('agent_get')).not.toContain('expected');
+    expect(rulesFor('settings_get')).toContain('agent_get');
+    expect(rulesFor('settings_get')).toContain('expected with exactly the same keys as changes');
+    expect(rulesFor('history_search')).toContain('role=user');
+    expect(rulesFor('history_search')).toContain('role=assistant');
+    expect(rulesFor('history_search')).toContain('omit role');
+    expect(rulesFor('history_search')).toContain('"period":"yesterday","role":"user"}');
+    expect(rulesFor('history_search')).toContain('"period":"this_week","agent_id":"current"}');
+    expect(instructions).not.toContain('role=assistant');
+    expect(rulesFor('history_search')).toContain('session_list');
+    expect(rulesFor('session_list')).toContain('session_id=current');
+    expect(rulesFor('session_list')).not.toContain('role=user');
+    expect(rulesFor('usage_summary')).toContain('metric=cost');
+    expect(rulesFor('usage_summary')).toContain('limit=N');
+    expect(rulesFor('diff_files')).toContain('left/right order');
+  });
+
+  test('loaded application guidance never advertises a denied alternative', () => {
+    const { instructions, initialInstructions } = prepareAgentPrompt({
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [
+        { ...tool('library_read_file'), deferred: true },
+        { ...tool('read_file'), deferred: true, approval: 'deny' },
+        { ...tool('history_search'), deferred: true },
+        { ...tool('settings_get'), deferred: true },
+        { ...tool('session_restore'), deferred: true },
+        { ...tool('session_list'), deferred: true, approval: 'deny' },
+        { ...tool('agent_get'), deferred: true, approval: 'deny' },
+      ],
+    });
+    expect(instructions).not.toMatch(/agent_get|session_list|\bread_file\b/);
+    expect(JSON.stringify(initialInstructions)).not.toMatch(/agent_get|session_list|\bread_file\b/);
+  });
+
+  test('the compact directory preserves the discovery budget with all application tools enabled', () => {
+    const existing = [
+      'read_file',
+      'write_file',
+      'agent_update',
+      'list_local_skills',
+      'list_installed_skills',
+      'find_skills',
+      'install_skill',
+    ];
+    const application = [...builtInToolsWithPromptRole('application')];
+    const sections = (names: string[]) => {
+      const { instructions } = prepareAgentPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: names.map((name) => ({ ...tool(name), deferred: true })),
+        deferredMetaTools: ['subagent'],
+      });
+      return instructions
+        .split(/\n(?=## )/)
+        .filter((text) =>
+          /^## (?:Tools On Demand|tool_search|Built-in Skill: find-skills|Installed Skill Library)\n/.test(
+            text,
+          ),
+        )
+        .map((text) => text.trim());
+    };
+    const before = sections(existing);
+    const after = sections([...existing, ...application]);
+    expect(before).toHaveLength(3);
+    expect(after).toHaveLength(3);
+    const names = after[0].split('Cherry app tools\n')[1]?.split('\n')[0]?.split(' ') ?? [];
+    expect([...names].sort()).toEqual([...application].sort());
+    expect(estimateTokenCount(names.join(' '))).toBeLessThanOrEqual(
+      estimateTokenCount(application.join(' ')),
+    );
+    expect(estimateTokenCount(after[0])).toBeLessThanOrEqual(estimateTokenCount(before[0]));
+    expect(estimateTokenCount(after.join('\n\n'))).toBeLessThan(
+      estimateTokenCount(before.join('\n\n')),
+    );
+
+    const withAlternatives = [...existing, 'agent_get', 'library_read_file'];
+    const guided = sections([...withAlternatives, ...application]);
+    expect(estimateTokenCount(guided.join('\n\n'))).toBeLessThan(
+      estimateTokenCount(sections(withAlternatives).join('\n\n')),
+    );
   });
 
   test('names deferred built-in and runtime meta-tools for tool_search without denied or MCP names', () => {

@@ -338,6 +338,17 @@ describe('file library folders, versions, and workspaces', () => {
       .prepare('UPDATE agent SET default_workspace_folder_id = ? WHERE id = ?')
       .run(child.id, 'agent');
     await library.bindWorkspace('session', root.id);
+    await expect(library.bindWorkspace('session', child.id, null)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect((await library.workspaceBinding('session'))?.id).toBe(root.id);
+    await expect(library.bindWorkspace('session', child.id, root.id)).resolves.toMatchObject({
+      id: child.id,
+    });
+    await expect(library.bindWorkspace('session', null, root.id)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    await library.bindWorkspace('session', root.id, child.id);
     expect(await library.trashFolder(root.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
     expect((await library.workspaceBinding('session'))?.id).toBe(root.id);
     await expect(library.workspace('session')).rejects.toMatchObject({ code: 'NOT_FOUND' });

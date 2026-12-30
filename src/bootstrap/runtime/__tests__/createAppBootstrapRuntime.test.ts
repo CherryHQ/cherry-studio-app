@@ -21,7 +21,10 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 }));
 
 const mockBackend = { kind: 'backend' };
-const mockAgentHostDependencies = { configureVoice: jest.fn() };
+const mockAgentHostDependencies = {
+  configureVoice: jest.fn(),
+  configureApplicationTools: jest.fn(),
+};
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
