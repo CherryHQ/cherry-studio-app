@@ -241,7 +241,7 @@ async function dumpApkBadging(
   );
 }
 
-async function dumpApkManifestXmlTree(
+export async function dumpApkManifestXmlTree(
   run: RunStoreCommand,
   artifactPath: string,
   env: Record<string, string | undefined>,
@@ -283,7 +283,7 @@ function extractChannelFromHeadersJson(rawHeaders: string): string | null {
   }
 }
 
-function extractAndroidUpdatesChannelFromManifest(text: string): string | null {
+export function extractAndroidUpdatesChannelFromManifest(text: string): string | null {
   for (const tagMatch of text.matchAll(/<meta-data\b[^>]*>/g)) {
     const tag = tagMatch[0];
     if (!tag.includes('expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY')) continue;

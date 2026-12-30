@@ -64,6 +64,63 @@ APK downloads only on the native channel `production-apk`, which an OTA cannot c
 can opt in with `APK_UPDATES_ENABLED=true`. About, diagnostics, analytics, and backup manifests use
 the native version/build. See the [APK update service](../../src/backend/services/appUpdate/README.md).
 
+## Local Android OTA integration
+
+`pnpm ota:local build` builds an internal ARM64 Android app named **Cherry Studio OTA** with
+`com.cherryai.cherrystudio_app.ota`. It uses a separate fingerprint and the `production-apk`
+request header. The signed manifest supplies every bundle and asset URL. The app ships only the
+manifest address and the public verification certificate. It does not need admin credentials,
+storage endpoints, or a second download implementation. Existing EAS profiles and release
+workflows continue to use their own settings.
+
+Use Node 24, the Android SDK build tools, `rsync`, `unzip`, and the [local EAS prerequisites](./local-builds.md#prerequisites).
+Set these variables in the shell or the ignored `.env.local`. Keep both directories outside
+the app checkout.
+
+| Variable | Value |
+| --- | --- |
+| `OTA_PUBLIC_MANIFEST_URL` | HTTPS integration endpoint on `*.workers.dev` ending in `/v1/manifest` |
+| `OTA_INTEGRATION_DIR` | Absolute path to the integration kit with `mobile/cherry-ota-integration.crt`, `.env.runtime` and `.env.release` |
+| `OTA_SERVER_DIR` | Absolute path to the trusted OTA service checkout with its publishing dependencies installed |
+
+The build copies only the public certificate from the kit into a temporary project. It uses
+local versioning and disables reporting and APK installation. Build and export use identical
+temporary EAS settings because `eas.json` contributes to the fingerprint. Rebuild and register
+any APK that predates native bundle diffing support.
+
+Registration reads `.env.runtime` and publishing reads `.env.release`. Each provides
+`OTA_BASE_URL` matching the manifest origin and a role-specific `OTA_TOKEN`. Publishing also
+requires `OTA_VERIFICATION_SECRET`. Keep credentials out of the app environment. The service
+must support `/admin/v1/updates/patch-bases` and its local `uploadDraft(file, env, embeddedBase)`
+must accept the embedded bundle.
+
+1. Run `pnpm ota:local build`, then `pnpm ota:local register`. The script inspects
+   `.context/ota/internal.apk` and stages the actual embedded update ID, certificate fingerprint,
+   channel, app version, build number and native fingerprint. The build ID is the APK SHA-256.
+   The commit field records the local checkout's HEAD, which does not describe uncommitted edits.
+2. Install this APK on an isolated Android emulator. Confirm the embedded app launches before
+   running `pnpm ota:local distribute`. This step confirms delivery to the integration service.
+3. After a compatible change, run `pnpm ota:local export "Describe the change"` and
+   `pnpm ota:local upload`. Keep the original APK alongside the export. The publisher extracts
+   `assets/index.android.bundle` from the matching distributed APK and passes the temporary
+   file, embedded update ID, SHA-256 and size to the service's local upload script. That script
+   can generate separate patches from the embedded bundle and the previous OTA. Only the
+   target bundle, its assets and useful patches go to storage. The APK, temporary base and
+   private source map stay local. Retry a failed upload with the same APK and export.
+4. Check `pnpm ota:local status`. Review the generated `.context/ota/activation-<draft-id>.json`
+   against the active group. The file starts with `sentryVerified` set to `false`. Confirm
+   source-map processing for the exact bundle before setting it to `true`. Activate separately
+   with the OTA service's CLI using the release role and the generated activation file.
+
+For a first-update patch, check that `patches` in the upload output contains a `baseUpdateId`
+matching the APK's `embeddedUpdateId`. A patch for the previous OTA serves a different base.
+Start from the embedded version and check the actual bundle response and applied bytes.
+The presence of a patch in a draft alone cannot prove device delivery.
+Cold-launch once for the background download. After it finishes, force-stop and launch again.
+Compare the running update ID with the activated update and confirm a subsequent check returns
+a signed no-update directive. Other channels and fingerprints must not receive this update.
+Archive the ignored `.context/ota` directory before starting a different native build.
+
 ## One-Time Setup
 
 Use the existing Expo project, authentication, and EAS environments in
@@ -165,12 +222,15 @@ there is no runtime check or source-map upload. Do not republish a preview bundl
 
 SDK 58 supports bundle diffing, explicitly enabled here. EAS serves a patch when available and
 sufficiently smaller than the new bundle, and unchanged assets are reused. Patches are not
-guaranteed for every update pair or immediately after publication.
+guaranteed for every update pair or immediately after publication. A first update through
+EAS needs the installed build's embedded bundle as a patch base. Without a matching patch
+the client downloads the full JavaScript bundle and any missing assets.
 
-The first OTA from an embedded build normally downloads a full JavaScript bundle and missing
-assets, **not a full APK or IPA**. Uploading the embedded bundle can enable first-update patches,
-but `EAS_UPDATE_EXPERIMENTAL_UPLOAD_EMBEDDED_BUNDLE=1` is experimental and is not enabled
-here. Evaluate it separately; do not claim a fixed reduction percentage.
+For [local Android integration](#local-android-ota-integration), the exact embedded bundle
+supplies the first patch base on the publishing machine. The client requests a patch from
+the signed manifest's launch URL and verifies the reconstructed bundle against its hash.
+When a matching patch is unavailable or cannot be applied, the client can download the full
+JavaScript bundle. Full APK and store updates remain separate.
 
 ## Acceptance
 
