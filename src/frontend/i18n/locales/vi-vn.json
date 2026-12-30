@@ -3030,7 +3030,7 @@
   "settings.provider.account.errors.authorization": "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
   "settings.provider.account.errors.callback": "Liên kết đăng nhập này đã hết hạn hoặc không khớp với yêu cầu. Vui lòng bắt đầu đăng nhập lại.",
   "settings.provider.account.errors.cancelled": "Đã hủy đăng nhập.",
-  "settings.provider.account.errors.configuration": "Không thể đăng nhập với cấu hình ứng dụng hiện tại. Hãy dùng khóa API hoặc liên hệ bộ phận hỗ trợ.",
+  "settings.provider.account.errors.configuration": "Không thể đăng nhập với cấu hình hiện tại. Hãy kiểm tra cài đặt của nhà cung cấp hoặc liên hệ bộ phận hỗ trợ.",
   "settings.provider.account.errors.discovery": "Không tìm thấy dịch vụ đăng nhập tại URL nhà phát hành này. Hãy kiểm tra URL và thử lại.",
   "settings.provider.account.errors.network": "Không thể kết nối với nhà cung cấp. Vui lòng kiểm tra kết nối mạng và thử lại.",
   "settings.provider.account.errors.no-keys": "Nhà cung cấp không trả về khóa API nào. Hãy tạo khóa trong tài khoản rồi đăng nhập lại.",

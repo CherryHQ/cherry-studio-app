@@ -21,6 +21,7 @@ import type { Model } from '@/shared/data/types/model';
 
 import { useProviderDeletion } from '../hooks/useProviderDeletion';
 import { ProviderModelPurposeTabs } from '../models/components/ProviderModelPurposeTabs';
+import { modelSyncAuthErrorKey } from '../models/components/ProviderModelSyncError';
 import { useProviderModelManagement } from '../models/hooks/useProviderModelManagement';
 import {
   filterProviderModelsByPurpose,
@@ -188,7 +189,7 @@ function ProviderDetailSettings({
       t(
         autoSync.accessFailure === 'permission'
           ? 'onboarding.model.error.permission'
-          : 'settings.provider.models.syncRecovery.authentication',
+          : modelSyncAuthErrorKey(provider),
       ),
     );
   }
@@ -227,7 +228,7 @@ function ProviderDetailSettings({
     if (failure.reasonCode === 'permission') {
       setConfigInlineError(t('onboarding.model.error.permission'));
     } else if (failure.reasonCode === 'auth') {
-      setConfigInlineError(t('settings.provider.models.syncRecovery.authentication'));
+      setConfigInlineError(t(modelSyncAuthErrorKey(provider)));
     }
   };
 

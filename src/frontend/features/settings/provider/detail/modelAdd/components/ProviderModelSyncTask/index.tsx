@@ -162,6 +162,7 @@ export function ProviderModelSyncTask({
             onAddModelManually={openManualAdd}
             onConfigure={openConfiguration}
             onRetry={loadSyncPreview}
+            provider={provider}
             showDescription
           />
         ) : hasConfiguredModels ? (

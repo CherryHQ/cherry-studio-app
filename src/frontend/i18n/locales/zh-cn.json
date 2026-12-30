@@ -3030,7 +3030,7 @@
   "settings.provider.account.errors.authorization": "登录已失效，请重新登录。",
   "settings.provider.account.errors.callback": "登录链接已过期或不匹配，请重新发起登录。",
   "settings.provider.account.errors.cancelled": "已取消登录。",
-  "settings.provider.account.errors.configuration": "当前版本的登录配置不可用，请使用 API 密钥或联系支持。",
+  "settings.provider.account.errors.configuration": "当前配置无法登录，请检查服务商设置或联系支持。",
   "settings.provider.account.errors.discovery": "在此颁发者 URL 未找到登录服务。请检查 URL 后重试。",
   "settings.provider.account.errors.network": "暂时无法连接供应商，请检查网络后重试。",
   "settings.provider.account.errors.no-keys": "供应商未返回可用密钥，请先在账号中创建密钥后重新登录。",

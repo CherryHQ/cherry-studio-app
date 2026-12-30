@@ -3084,7 +3084,7 @@
   "settings.provider.account.errors.authorization": "Sesiunea a expirat. Autentificați-vă din nou.",
   "settings.provider.account.errors.callback": "Acest link de autentificare a expirat sau nu corespunde cererii. Reluați autentificarea.",
   "settings.provider.account.errors.cancelled": "Autentificarea a fost anulată.",
-  "settings.provider.account.errors.configuration": "Autentificarea nu este disponibilă cu această configurație a aplicației. Folosiți o cheie API sau contactați serviciul de asistență.",
+  "settings.provider.account.errors.configuration": "Autentificarea nu este disponibilă cu această configurație. Verificați setările furnizorului sau contactați serviciul de asistență.",
   "settings.provider.account.errors.discovery": "Nu s-a găsit niciun serviciu de autentificare la acest URL al emitentului. Verificați URL-ul și încercați din nou.",
   "settings.provider.account.errors.network": "Furnizorul nu a putut fi contactat. Verificați conexiunea și încercați din nou.",
   "settings.provider.account.errors.no-keys": "Furnizorul nu a returnat nicio cheie API. Creați o cheie în contul dvs., apoi autentificați-vă din nou.",

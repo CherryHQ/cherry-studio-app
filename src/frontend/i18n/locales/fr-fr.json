@@ -3084,7 +3084,7 @@
   "settings.provider.account.errors.authorization": "Votre session a expiré. Reconnectez-vous.",
   "settings.provider.account.errors.callback": "Ce lien de connexion a expiré ou ne correspond pas à cette demande. Recommencez la connexion.",
   "settings.provider.account.errors.cancelled": "La connexion a été annulée.",
-  "settings.provider.account.errors.configuration": "La connexion est indisponible avec cette configuration de l’application. Utilisez une clé API ou contactez l’assistance.",
+  "settings.provider.account.errors.configuration": "La connexion est indisponible avec cette configuration. Vérifiez les paramètres du fournisseur ou contactez l’assistance.",
   "settings.provider.account.errors.discovery": "Aucun service de connexion n’a été trouvé à cette URL d’émetteur. Vérifiez l’URL et réessayez.",
   "settings.provider.account.errors.network": "Impossible de joindre le fournisseur. Vérifiez votre connexion et réessayez.",
   "settings.provider.account.errors.no-keys": "Le fournisseur n’a renvoyé aucune clé API. Créez une clé dans votre compte, puis reconnectez-vous.",

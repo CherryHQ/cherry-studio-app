@@ -5,6 +5,8 @@ import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailu
 import type { ProviderModelPullLoadResult } from '@/frontend/data/providers/useProviderModelPull';
 import { useI18n, type TextKey } from '@/frontend/i18n';
 import type { ModelPullFailure } from '@/shared/contracts/models';
+import { isOpenAiOidcProvider } from '@/shared/data/providerOAuth';
+import type { Provider } from '@/shared/data/types/provider';
 
 type SyncError = Exclude<ProviderModelPullLoadResult, 'empty' | 'ready'>;
 
@@ -31,6 +33,13 @@ const retryErrors: Partial<Record<SyncReason, TextKey>> = {
   unknown: 'settings.provider.models.syncRecovery.failed',
 };
 
+/** Names the credential this provider actually has, so nobody looks for a missing API key. */
+export function modelSyncAuthErrorKey(provider: Provider | undefined): TextKey {
+  return provider && isOpenAiOidcProvider(provider)
+    ? 'settings.provider.account.errors.authorization'
+    : configurationErrors.auth;
+}
+
 function needsConfiguration(error: SyncReason): error is keyof typeof configurationErrors {
   return Object.hasOwn(configurationErrors, error);
 }
@@ -40,12 +49,14 @@ export function ProviderModelSyncError({
   onAddModelManually,
   onConfigure,
   onRetry,
+  provider,
   showDescription = false,
 }: {
   error: SyncError;
   onAddModelManually: () => void;
   onConfigure: () => void;
   onRetry: () => void;
+  provider: Provider | undefined;
   showDescription?: boolean;
 }) {
   const { t } = useI18n();
@@ -57,7 +68,9 @@ export function ProviderModelSyncError({
   const reason = typeof error === 'string' ? error : error.reasonCode;
   const configureFirst = needsConfiguration(reason);
   const titleKey = configureFirst
-    ? configurationErrors[reason]
+    ? reason === 'auth'
+      ? modelSyncAuthErrorKey(provider)
+      : configurationErrors[reason]
     : typeof error === 'object' &&
         error.catalogIssue === 'endpoint' &&
         reason === 'provider_unavailable'

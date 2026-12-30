@@ -72,6 +72,7 @@ export function ProviderDetailInlineSyncView({
         onAddModelManually={onAddModelManually}
         onConfigure={onConfigure}
         onRetry={loadSyncPreview}
+        provider={provider}
       />
     );
   }

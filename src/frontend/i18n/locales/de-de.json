@@ -3057,7 +3057,7 @@
   "settings.provider.account.errors.authorization": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an.",
   "settings.provider.account.errors.callback": "Dieser Anmeldelink ist abgelaufen oder passt nicht zu diesem Anmeldevorgang. Starten Sie die Anmeldung erneut.",
   "settings.provider.account.errors.cancelled": "Die Anmeldung wurde abgebrochen.",
-  "settings.provider.account.errors.configuration": "Mit dieser App-Konfiguration ist keine Anmeldung möglich. Verwenden Sie einen API-Schlüssel oder wenden Sie sich an den Support.",
+  "settings.provider.account.errors.configuration": "Mit dieser Konfiguration ist keine Anmeldung möglich. Prüfen Sie die Anbietereinstellungen oder wenden Sie sich an den Support.",
   "settings.provider.account.errors.discovery": "Unter dieser Aussteller-URL wurde kein Anmeldedienst gefunden. Prüfen Sie die URL und versuchen Sie es erneut.",
   "settings.provider.account.errors.network": "Der Anbieter ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
   "settings.provider.account.errors.no-keys": "Der Anbieter hat keine API-Schlüssel zurückgegeben. Erstellen Sie einen Schlüssel in Ihrem Konto und melden Sie sich erneut an.",

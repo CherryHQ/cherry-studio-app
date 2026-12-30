@@ -3057,7 +3057,7 @@
   "settings.provider.account.errors.authorization": "Η σύνδεσή σας έχει λήξει. Συνδεθείτε ξανά.",
   "settings.provider.account.errors.callback": "Αυτός ο σύνδεσμος σύνδεσης έχει λήξει ή δεν αντιστοιχεί στο αίτημα. Ξεκινήστε ξανά τη σύνδεση.",
   "settings.provider.account.errors.cancelled": "Η σύνδεση ακυρώθηκε.",
-  "settings.provider.account.errors.configuration": "Η σύνδεση δεν είναι διαθέσιμη με αυτή τη διαμόρφωση της εφαρμογής. Χρησιμοποιήστε ένα κλειδί API ή επικοινωνήστε με την υποστήριξη.",
+  "settings.provider.account.errors.configuration": "Η σύνδεση δεν είναι διαθέσιμη με αυτή τη διαμόρφωση. Ελέγξτε τις ρυθμίσεις παρόχου ή επικοινωνήστε με την υποστήριξη.",
   "settings.provider.account.errors.discovery": "Δεν βρέθηκε υπηρεσία σύνδεσης σε αυτό το URL εκδότη. Ελέγξτε το URL και δοκιμάστε ξανά.",
   "settings.provider.account.errors.network": "Δεν ήταν δυνατή η επικοινωνία με τον πάροχο. Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά.",
   "settings.provider.account.errors.no-keys": "Ο πάροχος δεν επέστρεψε κλειδιά API. Δημιουργήστε ένα κλειδί στον λογαριασμό σας και συνδεθείτε ξανά.",

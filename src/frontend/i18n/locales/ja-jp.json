@@ -3030,7 +3030,7 @@
   "settings.provider.account.errors.authorization": "ログインの有効期限が切れました。もう一度ログインしてください。",
   "settings.provider.account.errors.callback": "このログインリンクは有効期限が切れているか、今回のログインと一致しません。最初からログインし直してください。",
   "settings.provider.account.errors.cancelled": "ログインがキャンセルされました。",
-  "settings.provider.account.errors.configuration": "現在のアプリ設定ではログインできません。APIキーを使用するか、サポートにお問い合わせください。",
+  "settings.provider.account.errors.configuration": "現在の設定ではログインできません。プロバイダ設定を確認するか、サポートにお問い合わせください。",
   "settings.provider.account.errors.discovery": "この発行者 URL にログインサービスが見つかりません。URL を確認して再試行してください。",
   "settings.provider.account.errors.network": "プロバイダーに接続できませんでした。ネットワーク接続を確認して、もう一度お試しください。",
   "settings.provider.account.errors.no-keys": "プロバイダーからAPIキーが返されませんでした。アカウントでキーを作成してから、もう一度ログインしてください。",

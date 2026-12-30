@@ -3057,7 +3057,7 @@
   "settings.provider.account.errors.authorization": "Oturumunuzun süresi doldu. Yeniden oturum açın.",
   "settings.provider.account.errors.callback": "Bu oturum açma bağlantısının süresi doldu veya bağlantı istekle eşleşmiyor. Oturum açma işlemini yeniden başlatın.",
   "settings.provider.account.errors.cancelled": "Oturum açma iptal edildi.",
-  "settings.provider.account.errors.configuration": "Bu uygulama yapılandırmasıyla oturum açılamıyor. Bir API anahtarı kullanın veya destek ekibiyle iletişime geçin.",
+  "settings.provider.account.errors.configuration": "Bu yapılandırmayla oturum açılamıyor. Sağlayıcı ayarlarını kontrol edin veya destek ekibiyle iletişime geçin.",
   "settings.provider.account.errors.discovery": "Bu yayıncı URL'sinde oturum açma hizmeti bulunamadı. URL'yi kontrol edip yeniden deneyin.",
   "settings.provider.account.errors.network": "Sağlayıcıya ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin.",
   "settings.provider.account.errors.no-keys": "Sağlayıcı herhangi bir API anahtarı döndürmedi. Hesabınızda bir anahtar oluşturup yeniden oturum açın.",

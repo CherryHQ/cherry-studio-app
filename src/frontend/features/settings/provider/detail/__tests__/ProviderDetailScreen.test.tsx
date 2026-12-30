@@ -23,7 +23,7 @@ let mockOpenSync: string | undefined;
 let mockAutoEnable: string | undefined;
 let mockReturnTo: string | undefined;
 
-const mockProvider: Provider = {
+let mockProvider: Provider = {
   apiFeatures: DEFAULT_API_FEATURES,
   apiKeys: [],
   authType: 'api-key',
@@ -365,6 +365,23 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     });
     expect(models().props.models).toEqual([missingModel]);
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  test('asks an account provider to sign in again instead of checking an API key', async () => {
+    const original = mockProvider;
+    mockProvider = { ...original, id: 'openai-oidc', presetProviderId: 'openai-oidc' };
+    try {
+      mockPull.mockRejectedValue(new ModelPullError({ reasonCode: 'auth' }));
+      mount();
+      await act(async () => syncButton());
+      const error = renderer.root.findByType('ContentStateError' as never);
+      const title = 'settings.provider.account.errors.authorization';
+      expect(error.props.title).toBe(title);
+      act(() => error.props.primaryAction.onPress());
+      expect(renderer.root.findByType('ConfigPanel' as never).props.inlineError).toBe(title);
+    } finally {
+      mockProvider = original;
+    }
   });
 
   test('directs an unconfigured provider to credentials without pulling models', () => {

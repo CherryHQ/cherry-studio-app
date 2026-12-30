@@ -3084,7 +3084,7 @@
   "settings.provider.account.errors.authorization": "A sua sessão expirou. Inicie sessão novamente.",
   "settings.provider.account.errors.callback": "Esta ligação de início de sessão expirou ou não corresponde a este pedido. Inicie o processo novamente.",
   "settings.provider.account.errors.cancelled": "O início de sessão foi cancelado.",
-  "settings.provider.account.errors.configuration": "Não é possível iniciar sessão com esta configuração da aplicação. Utilize uma chave API ou contacte o suporte.",
+  "settings.provider.account.errors.configuration": "Não é possível iniciar sessão com esta configuração. Verifique as definições do fornecedor ou contacte o suporte.",
   "settings.provider.account.errors.discovery": "Não foi encontrado nenhum serviço de início de sessão neste URL do emissor. Verifique o URL e tente novamente.",
   "settings.provider.account.errors.network": "Não foi possível contactar o fornecedor. Verifique a ligação e tente novamente.",
   "settings.provider.account.errors.no-keys": "O fornecedor não devolveu nenhuma chave API. Crie uma chave na sua conta e inicie sessão novamente.",

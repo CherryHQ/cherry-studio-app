@@ -3111,7 +3111,7 @@
   "settings.provider.account.errors.authorization": "Срок действия входа истёк. Войдите снова.",
   "settings.provider.account.errors.callback": "Эта ссылка для входа устарела или не соответствует запросу. Начните вход заново.",
   "settings.provider.account.errors.cancelled": "Вход отменён.",
-  "settings.provider.account.errors.configuration": "Вход недоступен при текущей конфигурации приложения. Используйте API-ключ или обратитесь в службу поддержки.",
+  "settings.provider.account.errors.configuration": "Вход недоступен при текущей конфигурации. Проверьте настройки провайдера или обратитесь в службу поддержки.",
   "settings.provider.account.errors.discovery": "По этому URL издателя служба входа не найдена. Проверьте URL и повторите попытку.",
   "settings.provider.account.errors.network": "Не удалось связаться с провайдером. Проверьте подключение и повторите попытку.",
   "settings.provider.account.errors.no-keys": "Провайдер не вернул API-ключи. Создайте ключ в своём аккаунте и войдите снова.",

@@ -3057,7 +3057,7 @@
   "settings.provider.account.errors.authorization": "Your sign-in has expired. Sign in again.",
   "settings.provider.account.errors.callback": "This sign-in link has expired or does not match. Please start sign-in again.",
   "settings.provider.account.errors.cancelled": "Sign-in was cancelled.",
-  "settings.provider.account.errors.configuration": "Sign-in is unavailable with this app configuration. Use an API key or contact support.",
+  "settings.provider.account.errors.configuration": "Sign-in is unavailable with this configuration. Check the provider settings or contact support.",
   "settings.provider.account.errors.discovery": "No sign-in service was found at this issuer URL. Check the URL and retry.",
   "settings.provider.account.errors.network": "Could not reach the provider. Check your connection and retry.",
   "settings.provider.account.errors.no-keys": "The provider did not return any API keys. Create a key in your account, then sign in again.",

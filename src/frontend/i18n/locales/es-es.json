@@ -3084,7 +3084,7 @@
   "settings.provider.account.errors.authorization": "La sesión ha caducado. Inicia sesión de nuevo.",
   "settings.provider.account.errors.callback": "Este enlace de inicio de sesión ha caducado o no corresponde a esta solicitud. Inicia el proceso de nuevo.",
   "settings.provider.account.errors.cancelled": "Se ha cancelado el inicio de sesión.",
-  "settings.provider.account.errors.configuration": "No se puede iniciar sesión con esta configuración de la aplicación. Usa una clave API o contacta con el soporte.",
+  "settings.provider.account.errors.configuration": "No se puede iniciar sesión con esta configuración. Comprueba la configuración del proveedor o contacta con el soporte.",
   "settings.provider.account.errors.discovery": "No se encontró ningún servicio de inicio de sesión en esta URL del emisor. Comprueba la URL y vuelve a intentarlo.",
   "settings.provider.account.errors.network": "No se ha podido conectar con el proveedor. Comprueba la conexión e inténtalo de nuevo.",
   "settings.provider.account.errors.no-keys": "El proveedor no ha devuelto ninguna clave API. Crea una clave en tu cuenta y vuelve a iniciar sesión.",

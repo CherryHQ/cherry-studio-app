@@ -3084,7 +3084,7 @@
   "settings.provider.account.errors.authorization": "Accesso scaduto. Accedi di nuovo.",
   "settings.provider.account.errors.callback": "Il link di accesso è scaduto o non corrisponde. Riavvia l’accesso.",
   "settings.provider.account.errors.cancelled": "Accesso annullato.",
-  "settings.provider.account.errors.configuration": "Accesso non disponibile con questa configurazione dell’app. Usa una chiave API o contatta l’assistenza.",
+  "settings.provider.account.errors.configuration": "Accesso non disponibile con questa configurazione. Controlla le impostazioni del provider o contatta l’assistenza.",
   "settings.provider.account.errors.discovery": "Nessun servizio di accesso trovato a questo URL dell’emittente. Controlla l’URL e riprova.",
   "settings.provider.account.errors.network": "Provider non raggiungibile. Controlla la connessione e riprova.",
   "settings.provider.account.errors.no-keys": "Il provider non ha restituito chiavi API. Crea una chiave nel tuo account e accedi di nuovo.",
