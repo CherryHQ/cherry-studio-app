@@ -76,6 +76,8 @@ export interface SystemIntegrationNativeModule {
     options: {
       /** Header-line label: the notice's device, or a connection's state. */
       subText?: string;
+      /** Post a muted alert on the results channel. Older clients keep the silent progress channel. */
+      silentAttentionChannel?: string;
       /** Keep an already-alerted terminal notification on the attention channel during silent updates. */
       preserveAttention?: boolean;
       /** A standing PC connection notice; it shows no post time. */
@@ -93,5 +95,6 @@ export interface SystemIntegrationNativeModule {
   drainBackgroundTaskActions?(): Promise<{ token: string; actionId: string; text?: string }[]>;
   dismissBackgroundTaskNotification?(id: number): Promise<void>;
   dismissCompletedBackgroundTaskNotification?(key: string): Promise<void>;
+  dismissAllBackgroundTaskNotifications?(): Promise<void>;
   clearBackgroundTaskNotifications?(): Promise<void>;
 }

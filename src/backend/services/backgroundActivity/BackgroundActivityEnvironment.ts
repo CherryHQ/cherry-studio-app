@@ -13,7 +13,10 @@ import {
   ServicePhase,
 } from '@/backend/core/lifecycle';
 import type { BackgroundActivityActionResponse } from '@/shared/backgroundActivity/actions';
-import type { ForegroundActivityAttention } from '@/shared/backgroundActivity/attention';
+import type {
+  ForegroundActivityAttention,
+  GetTaskNotificationMode,
+} from '@/shared/backgroundActivity/attention';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 import type { PaintingActivityProps } from '@/shared/backgroundActivity/painting';
 import { loggerService } from '@/shared/core/logger/LoggerService';
@@ -37,8 +40,9 @@ export type BackgroundActivityEnvironmentConfig = {
   subscribePresentationEnabled?: (listener: () => void) => () => void;
   onForegroundAttention?: (attention: ForegroundActivityAttention) => void;
   paintingPresenter: BackgroundActivityPresenter<PaintingActivityProps>;
-  /** Whether finishing chat replies may raise a system notification. */
-  isReplyCompletionNotificationEnabled: () => boolean;
+  getNotificationMode: GetTaskNotificationMode;
+  isAndroidBackgroundServiceEnabled?: () => boolean;
+  subscribeAndroidSettings?: (listener: () => void) => () => void;
   /** iOS completion and decision notices; absent means the platform owns another channel. */
   replyNotifications?: ReplyCompletionNotifier;
   /** Persistent desktop connection notices; absent where connections stay page-scoped. */
@@ -52,7 +56,7 @@ export type BackgroundActivityEnvironmentConfig = {
 const defaultConfig = (): BackgroundActivityEnvironmentConfig => ({
   assistantPresenter: noopBackgroundActivityPresenter(),
   getColorScheme: () => 'light',
-  isReplyCompletionNotificationEnabled: () => false,
+  getNotificationMode: () => 'off',
   paintingPresenter: noopBackgroundActivityPresenter(),
   translate: (key) => key,
 });
@@ -141,8 +145,13 @@ export class BackgroundActivityEnvironment extends BaseService {
   subscribeVisibleTask = (listener: (deepLinkUrl: string | undefined) => void): (() => void) =>
     (this.config.subscribeVisibleTask ?? noSubscription)(listener);
 
-  isReplyCompletionNotificationEnabled = (): boolean =>
-    this.config.isReplyCompletionNotificationEnabled();
+  getNotificationMode: GetTaskNotificationMode = (phase) => this.config.getNotificationMode(phase);
+
+  isAndroidBackgroundServiceEnabled = (): boolean =>
+    this.config.isAndroidBackgroundServiceEnabled?.() ?? false;
+
+  subscribeAndroidSettings = (listener: () => void): (() => void) =>
+    this.config.subscribeAndroidSettings?.(listener) ?? noSubscription();
 
   get replyNotifications(): ReplyCompletionNotifier | undefined {
     return this.config.replyNotifications;

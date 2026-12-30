@@ -172,8 +172,9 @@ test('native task identities survive restart and cold acknowledgement only remov
   expect(notifications).toContain(
     'it.id == id && it.notification.extras?.getBoolean("terminal") == true',
   );
+  expect(notifications).toContain('includeCompleted: Boolean = false');
   expect(notifications).toMatch(
-    /val extras = entry\.notification\.extras\s*if \(extras\?\.getString\("owner"\) == OWNER &&\s*!extras\.getBoolean\("terminal"\)\)/,
+    /val extras = entry\.notification\.extras\s*if \(extras\?\.getString\("owner"\) == OWNER &&\s*\(includeCompleted \|\| !extras\.getBoolean\("terminal"\)\)\)/,
   );
 });
 
@@ -203,7 +204,11 @@ test('silent terminal updates retain only an explicitly requested, active termin
   expect(show).toContain(
     'val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention',
   );
-  expect(show).toContain('if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL');
+  expect(show).toContain(
+    'if (alert || silentAttentionChannel != null || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL',
+  );
+  expect(show).toContain('if (channelId == ATTENTION_CHANNEL) NotificationManager.IMPORTANCE_HIGH');
+  expect(show).toContain('.setSilent(!alert).setOnlyAlertOnce(!alert)');
   expect(show).toMatch(/if \(!preserveAttention\) \{\s*manager\.createNotificationChannel\(/);
   expect(show.match(/manager\.createNotificationChannel\(/g)).toHaveLength(1);
   expect(show).toMatch(

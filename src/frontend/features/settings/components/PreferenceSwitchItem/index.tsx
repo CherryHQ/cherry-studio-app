@@ -17,6 +17,7 @@ type BooleanPreferenceKey = {
 export function PreferenceSwitchItem({
   preferenceKey,
   labelKey,
+  descriptionKey,
   failedKey,
   options,
   testID,
@@ -24,6 +25,7 @@ export function PreferenceSwitchItem({
 }: SectionItemPressProps & {
   preferenceKey: BooleanPreferenceKey;
   labelKey: TextKey;
+  descriptionKey?: TextKey;
   failedKey: TextKey;
   options?: PreferenceUpdateOptions;
   testID?: string;
@@ -32,6 +34,8 @@ export function PreferenceSwitchItem({
   const { toast } = useToast();
   const [value, setValue] = usePreference(preferenceKey);
   const [isSaving, setIsSaving] = useState(false);
+  const label = t(labelKey);
+  const description = descriptionKey ? t(descriptionKey) : undefined;
   const change = async (next: boolean) => {
     setIsSaving(true);
     try {
@@ -45,8 +49,11 @@ export function PreferenceSwitchItem({
   return (
     <Section.SwitchItem
       {...pressProps}
+      accessibilityLabel={label}
+      accessibilityHint={description}
+      description={description}
       disabled={isSaving}
-      label={t(labelKey)}
+      label={label}
       onValueChange={(next) => void change(next)}
       testID={testID}
       value={value}

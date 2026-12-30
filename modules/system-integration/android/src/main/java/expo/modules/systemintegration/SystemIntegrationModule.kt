@@ -34,6 +34,7 @@ class SystemIntegrationModule : Module() {
     AsyncFunction("drainBackgroundTaskActions") { BackgroundTaskActions.drain(context) }
     AsyncFunction("dismissBackgroundTaskNotification") { id: Int -> BackgroundExecution.dismiss(context, id) }
     AsyncFunction("dismissCompletedBackgroundTaskNotification") { key: String -> BackgroundExecution.dismissCompleted(context, key) }
+    AsyncFunction("dismissAllBackgroundTaskNotifications") { BackgroundExecution.clearOrphans(context, includeCompleted = true) }
     AsyncFunction("clearBackgroundTaskNotifications") { BackgroundExecution.clearOrphans(context) }
   }
 }
