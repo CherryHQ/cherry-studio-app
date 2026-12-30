@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import {
+  appendFileSync,
   constants,
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,11 +28,24 @@ const { datadisk } = bundledBoot(await loadKernelModule(bundledKernelUrl));
 // Keep the producer-only SDK, generated seed and build tools outside the app dependency graph.
 const work = mkdtempSync(join(tmpdir(), 'cherry-workspace-'));
 try {
+  // The pinned SDK uses these helpers to send its sparse snapshot to a worker.
+  // Expose them from the same module instance as createKernel (the page map
+  // lives in a WeakMap). Never modify the verified inputs in the producer cache.
+  const bundled = join(work, 'sdk');
+  cpSync(sdk, bundled, { recursive: true });
+  appendFileSync(
+    join(bundled, '_chunks/core.mjs'),
+    '\nexport { sentSnapshot, receivedSnapshot };\n',
+  );
+  appendFileSync(
+    join(bundled, 'web.mjs'),
+    '\nexport { sentSnapshot, receivedSnapshot } from "./_chunks/core.mjs";\n',
+  );
   writeFileSync(join(work, 'disk.bin'), gunzipSync(datadisk));
   writeFileSync(
     join(work, 'entry.mjs'),
     [
-      'import * as sdk from ' + JSON.stringify(join(sdk, 'web.mjs')) + ';',
+      "import * as sdk from './sdk/web.mjs';",
       'import {installWorkspaceHost} from ' + JSON.stringify(join(guest, 'host.js')) + ';',
       "import seed from './disk.bin';",
       'installWorkspaceHost(sdk,()=>seed);',

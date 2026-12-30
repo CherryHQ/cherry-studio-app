@@ -1164,6 +1164,53 @@ test('a stopped workflow joins project teardown and cannot start a queued job', 
   expect(await projects.available(signal)).toBe(false);
 });
 
+test.each(['npm', 'pip'] as const)(
+  'a matching %s install keeps the in-flight preload',
+  async (manager) => {
+    jest.useFakeTimers();
+    const { create, execute } = setup();
+    const runtime = create('engine-1', true, true, true, true);
+    const ready = Promise.withResolvers<void>();
+    try {
+      await runtime.install({ catalog, plugins: [manager === 'npm' ? node : python] }, signal);
+      execute.mockImplementationOnce(async (_, __, wait) => {
+        await ready.promise;
+        wait.throwIfAborted();
+        return { stdout: '', stderr: '', exitCode: 0 };
+      });
+      await jest.advanceTimersByTimeAsync(1600);
+      const install = runtime.execute(null, { kind: 'install', manager, packages: ['x'] }, signal);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute.mock.calls[0][2].aborted).toBe(false);
+      ready.resolve();
+      await expect(install).resolves.toMatchObject({ exitCode: 0 });
+      expect(execute.mock.calls.map(([, job]) => job.kind)).toEqual(['snapshot', 'install']);
+    } finally {
+      ready.resolve();
+      await runtime.dispose();
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('adding Python to a Node project prepares pip first and then rebuilds npm', async () => {
+  jest.useFakeTimers();
+  const { create, execute } = setup();
+  const runtime = create('engine-1', true, true, true, true);
+  try {
+    await runtime.install(selection, signal);
+    await runtime.execute(null, { kind: 'run', argv: ['pwd'] }, signal);
+    await runtime.install({ catalog, plugins: [node, python] }, signal);
+    await jest.advanceTimersByTimeAsync(3100);
+    expect(
+      execute.mock.calls.map(([, job]) => (job.kind === 'snapshot' ? job.manager : job.kind)),
+    ).toEqual(['run', 'extend', 'pip', 'npm']);
+  } finally {
+    await runtime.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test('prewarm runs after publication, yields to a real command and is never started after disposal', async () => {
   jest.useFakeTimers();
   try {

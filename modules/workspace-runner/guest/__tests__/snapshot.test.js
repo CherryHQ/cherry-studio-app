@@ -29,8 +29,65 @@ function fixture() {
     signal: new AbortController().signal,
     memory: { availableMiB: 400 },
   };
-  return { machine, options, cache, disk, sdk };
+  return { machine, options, cache, disk, sdk, saved };
 }
+
+test('native storage uses the sparse SDK buffer directly and restores its page map', async () => {
+  const { machine, options, cache, disk, sdk, saved } = fixture();
+  const pages = Uint8Array.of(1, 0, 1);
+  const memory = new Uint8Array(3 * 65536);
+  memory[0] = 42;
+  memory[memory.length - 1] = 99;
+  Object.assign(saved, { memory, version: 1, input: Uint8Array.of(255) });
+  sdk.sentSnapshot = (state) => ({ ...state, usedChunks: pages });
+  sdk.receivedSnapshot = jest.fn((state) => state);
+  await saveWorkspace(sdk, machine, options);
+  const [meta, buffer, map] = cache.save.mock.calls[0];
+  expect(buffer).toBe(memory.buffer);
+  expect(map).toBe('101');
+  expect(sdk.encodeSnapshot).not.toHaveBeenCalled();
+  expect(machine.lifecycle.snapshotBytes).toBe(2 * 65536);
+  cache.info = () => meta;
+  cache.load.mockImplementation((target, mask) => {
+    expect(mask).toBe(map);
+    const bytes = new Uint8Array(target);
+    bytes.set(memory.subarray(0, 65536));
+    bytes.set(memory.subarray(2 * 65536), 2 * 65536);
+    return true;
+  });
+  const create = jest.fn(async () => {
+    throw new Error('stop before dispatch');
+  });
+  await expect(restoreWorkspace(sdk, options, disk, { memoryMiB: 256 }, create)).rejects.toThrow(
+    'stop before dispatch',
+  );
+  expect(sdk.receivedSnapshot.mock.calls[0][0].usedChunks).toEqual(pages);
+  const state = create.mock.calls[0][0];
+  expect(Buffer.from(state.memory).equals(Buffer.from(memory))).toBe(true);
+  expect(state.input).toEqual(saved.input);
+  expect(sdk.decodeSnapshot).not.toHaveBeenCalled();
+});
+
+test.each(['10', '1x1', '000'])(
+  'rejects an inconsistent sparse map %s before allocation',
+  async (pages) => {
+    const { machine, options, cache, disk, sdk } = fixture();
+    await saveWorkspace(sdk, machine, options);
+    const header = JSON.parse(cache.save.mock.calls[0][0]);
+    cache.info = () =>
+      JSON.stringify({
+        ...header,
+        memory: 3 * 65536,
+        bytes: 2 * 65536,
+        state: { version: 1 },
+        pages,
+      });
+    await expect(restoreWorkspace(sdk, options, disk, { memoryMiB: 256 })).rejects.toThrow(
+      'Invalid snapshot page map',
+    );
+    expect(cache.load).not.toHaveBeenCalled();
+  },
+);
 
 test.each([
   { key: 'other' },

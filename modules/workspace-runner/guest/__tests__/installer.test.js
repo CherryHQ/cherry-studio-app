@@ -83,6 +83,7 @@ test.each(['npm', 'pip'])(
       ['other'],
     ]);
     expect(requests[1]).toContain(registry);
+    expect(requests[1].includes('--no-compile')).toBe(manager === 'pip');
     expect(requests[1]).toContain(
       '/data/dependencies/' + folderKey + (manager === 'pip' ? '/python' : ''),
     );

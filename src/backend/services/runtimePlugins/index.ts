@@ -144,7 +144,7 @@ export function createRuntimePlugins(
   };
   const bindings = createProjectBindings(root, defaultBase);
   let idle: ReturnType<typeof setTimeout> | undefined;
-  let preloading: AbortController | undefined;
+  let preloading: { manager: 'npm' | 'pip'; controller: AbortController } | undefined;
 
   // The writer covers the library transaction as well as the disk. Never ask
   // the VM to seal an unpublished journal or keep an old job's project handles.
@@ -158,7 +158,7 @@ export function createRuntimePlugins(
       if (lifetime.signal.aborted) return;
       if (pending.size) return scheduleSnapshot(tools);
       const controller = new AbortController();
-      if (manager) preloading = controller;
+      if (manager) preloading = { manager, controller };
       void run(controller.signal, async (signal) => {
         const release = await writer.acquire(signal);
         try {
@@ -199,14 +199,16 @@ export function createRuntimePlugins(
             loggerService.withContext('RuntimePlugins').warn('Linux cache preparation skipped');
         })
         .finally(() => {
-          if (preloading === controller) preloading = undefined;
+          if (preloading?.controller === controller) preloading = undefined;
         });
     }, 1500);
   }
 
-  function foreground() {
+  function foreground(manager?: 'npm' | 'pip') {
     clearTimeout(idle);
-    preloading?.abort();
+    // A matching install is already next in the writer queue. Let it inherit
+    // the unbound worker instead of killing it and loading every module again.
+    if (preloading && preloading.manager !== manager) preloading.controller.abort();
   }
 
   function run<T>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -477,7 +479,9 @@ export function createRuntimePlugins(
           await extend(project, installation, selected, additions, signal);
         }
         await bindings.select(selected, signal);
-        scheduleSnapshot(selected.plugins);
+        // A disk extension invalidates both workers. Warm the tool the user just
+        // added before rebuilding the previously installed ones.
+        scheduleSnapshot([...additions, ...binding.applied.plugins]);
         return installation.key;
       }
       const current = await readInstallation(directory, key, signal);
@@ -606,7 +610,7 @@ export function createRuntimePlugins(
         if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
           throw new RuntimePluginError('invalid');
         const job = parsed.data;
-        foreground();
+        foreground(job.kind === 'install' ? job.manager : undefined);
         const release = await writer.acquire(linked);
         try {
           const binding = await bindings.resolve(folderId, engine.sharedLinux === true);

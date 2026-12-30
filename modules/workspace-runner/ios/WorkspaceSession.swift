@@ -391,13 +391,13 @@ final class WorkspaceSession {
             context.jsGlobalContextRef == self.attached?.jsGlobalContextRef else { return "" }
       return (try? snapshot.info(open: self.file)) ?? ""
     }
-    let load: @convention(block) (JSValue) -> Bool = { [weak self] value in
+    let load: @convention(block) (JSValue, String) -> Bool = { [weak self] value, pages in
       guard let self, let snapshot = self.snapshot, let bytes = self.snapshotBuffer(value) else { return false }
-      return (try? snapshot.load(bytes)) == true
+      return (try? snapshot.load(bytes, pages: pages)) == true
     }
-    let save: @convention(block) (String, JSValue) -> Bool = { [weak self] metadata, value in
+    let save: @convention(block) (String, JSValue, String) -> Bool = { [weak self] metadata, value, pages in
       guard let self, let snapshot = self.snapshot, let bytes = self.snapshotBuffer(value) else { return false }
-      return (try? snapshot.save(metadata, bytes, open: self.file)) == true
+      return (try? snapshot.save(metadata, bytes, pages: pages, open: self.file)) == true
     }
     let headroom: @convention(block) () -> Double = { Double(os_proc_available_memory()) }
     js.setObject(headroom, forKeyedSubscript: "workspaceSnapshotHeadroom" as NSString)

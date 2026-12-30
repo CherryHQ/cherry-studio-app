@@ -16,6 +16,7 @@ import java.util.zip.GZIPOutputStream;
 
 /** Cache only. Keep compressed data and engine buffers off the React Native bridge. */
 final class WorkspaceSnapshot implements AutoCloseable {
+  private static final int CHUNK = 65536;
   private final File target;
   private final File pending;
   private FileInputStream source;
@@ -38,16 +39,34 @@ final class WorkspaceSnapshot implements AutoCloseable {
     }
   }
 
-  boolean load(ByteBuffer buffer) {
+  // An empty map denotes a contiguous SDK encoding. Otherwise the transfer
+  // walks only live chunks in the engine's sparse buffer, in address order.
+  private static void transfer(ByteBuffer buffer, String pages, DataInputStream in,
+                               DataOutputStream out) throws IOException {
+    if (!pages.isEmpty() && pages.length() * (long) CHUNK != buffer.remaining())
+      throw new IOException("Invalid snapshot page map");
+    byte[] block = new byte[CHUNK];
+    for (int index = 0; buffer.hasRemaining(); index++) {
+      if (Thread.currentThread().isInterrupted()) throw new IOException("Interrupted");
+      if (!pages.isEmpty() && pages.charAt(index) == '0') {
+        buffer.position(buffer.position() + CHUNK);
+        continue;
+      }
+      int size = Math.min(CHUNK, buffer.remaining());
+      if (in != null) {
+        in.readFully(block, 0, size);
+        buffer.put(block, 0, size);
+      } else {
+        buffer.get(block, 0, size);
+        out.write(block, 0, size);
+      }
+    }
+  }
+
+  boolean load(ByteBuffer buffer, String pages) {
     if (input == null) return false;
     try {
-      byte[] block = new byte[65536];
-      while (buffer.hasRemaining()) {
-        if (Thread.currentThread().isInterrupted()) return false;
-        int size = input.read(block, 0, Math.min(block.length, buffer.remaining()));
-        if (size <= 0) return false;
-        buffer.put(block, 0, size);
-      }
+      transfer(buffer, pages, input, null);
       // Reading through EOF verifies the gzip checksum over both header and bytes.
       return input.read() == -1;
     } catch (IOException ignored) {
@@ -55,7 +74,7 @@ final class WorkspaceSnapshot implements AutoCloseable {
     }
   }
 
-  boolean save(String metadata, ByteBuffer buffer) {
+  boolean save(String metadata, ByteBuffer buffer, String pages) {
     try {
       Files.deleteIfExists(pending.toPath());
       if (!pending.createNewFile()) return false;
@@ -63,13 +82,7 @@ final class WorkspaceSnapshot implements AutoCloseable {
            GZIPOutputStream gzip = new GZIPOutputStream(new BufferedOutputStream(file, 65536), 65536);
            DataOutputStream output = new DataOutputStream(gzip)) {
         output.writeUTF(metadata);
-        byte[] block = new byte[65536];
-        while (buffer.hasRemaining()) {
-          if (Thread.currentThread().isInterrupted()) return false;
-          int size = Math.min(block.length, buffer.remaining());
-          buffer.get(block, 0, size);
-          output.write(block, 0, size);
-        }
+        transfer(buffer, pages, null, output);
         gzip.finish();
         gzip.flush();
         file.getFD().sync();

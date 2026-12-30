@@ -28,29 +28,44 @@ final class WorkspaceSnapshot {
     return String(data: data, encoding: .utf8)
   }
 
-  func load(_ bytes: UnsafeMutableRawBufferPointer) throws -> Bool {
+  // Empty maps are contiguous SDK encodings. Never touch the holes in a
+  // sparse snapshot, including when loading into a new zero-filled buffer.
+  private func forEachChunk(_ bytes: UnsafeMutableRawBufferPointer, pages: String,
+                            _ transfer: (UnsafeMutableRawBufferPointer) throws -> Void) throws {
+    let size = 65536
+    let map = Array(pages.utf8)
+    guard map.isEmpty || map.count * size == bytes.count else { throw WorkspaceError.invalid }
+    for start in stride(from: 0, to: bytes.count, by: size) {
+      guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
+      if !map.isEmpty && map[start / size] == UInt8(ascii: "0") { continue }
+      try autoreleasepool {
+        try transfer(UnsafeMutableRawBufferPointer(rebasing: bytes[start..<min(start + size, bytes.count)]))
+      }
+    }
+  }
+
+  func load(_ bytes: UnsafeMutableRawBufferPointer, pages: String) throws -> Bool {
     guard let input, let expected = try input.read(upToCount: 32), expected.count == 32 else { return false }
     let filter = try InputFilter<Data>(.decompress, using: .lz4) { try input.read(upToCount: $0) }
     var hash = SHA256()
     hash.update(data: header)
-    var offset = 0
-    while offset < bytes.count {
-      try autoreleasepool {
-        guard !Thread.current.isCancelled,
-              let data = try filter.readData(ofLength: min(256 * 1024, bytes.count - offset)),
+    try forEachChunk(bytes, pages: pages) { chunk in
+      var offset = 0
+      while offset < chunk.count {
+        guard let data = try filter.readData(ofLength: chunk.count - offset),
               !data.isEmpty else { throw WorkspaceError.invalid }
         hash.update(data: data)
-        data.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: bytes[offset...]))
+        data.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: chunk[offset...]))
         offset += data.count
       }
     }
     return Data(hash.finalize()) == expected
   }
 
-  func save(_ metadata: String, _ bytes: UnsafeMutableRawBufferPointer,
+  func save(_ metadata: String, _ bytes: UnsafeMutableRawBufferPointer, pages: String,
             open: (URL, Bool) throws -> FileHandle) throws -> Bool {
     let data = Data(metadata.utf8)
-    guard data.count <= 65536, let base = bytes.baseAddress else { return false }
+    guard data.count <= 65536 else { return false }
     let handle = try open(pending, true)
     defer { try? handle.close() }
     try handle.truncate(atOffset: 0)
@@ -63,10 +78,9 @@ final class WorkspaceSnapshot {
     let filter = try OutputFilter(.compress, using: .lz4) { chunk in
       if let chunk { try handle.write(contentsOf: chunk) }
     }
-    for offset in stride(from: 0, to: bytes.count, by: 256 * 1024) {
-      guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
-      let chunk = Data(bytesNoCopy: base.advanced(by: offset), count: min(256 * 1024, bytes.count - offset),
-                       deallocator: .none)
+    try forEachChunk(bytes, pages: pages) { part in
+      guard let base = part.baseAddress else { throw WorkspaceError.invalid }
+      let chunk = Data(bytesNoCopy: base, count: part.count, deallocator: .none)
       hash.update(data: chunk)
       try filter.write(chunk)
     }

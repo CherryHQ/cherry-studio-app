@@ -1,6 +1,52 @@
 import { reconnectInstallers } from './installer.js';
 
 const MiB = 1024 * 1024;
+const chunkSize = 65536;
+
+// Use the SDK's worker transfer map. Reading every byte to find zeroes would
+// fault the free pages into physical memory on iOS. Java ByteBuffer cannot
+// address a whole 2 GiB guest, so keep the SDK codec for large/shared buffers.
+function snapshotImage(sdk, snapshot) {
+  const { memory, input, usedChunks, ...state } = sdk.sentSnapshot?.(snapshot) ?? snapshot;
+  if (
+    usedChunks &&
+    memory.buffer instanceof ArrayBuffer &&
+    memory.byteLength === memory.buffer.byteLength &&
+    memory.byteLength < 2 ** 31 &&
+    usedChunks.length * chunkSize === memory.byteLength
+  ) {
+    const pages = usedChunks.join('');
+    const bytes = pages.replaceAll('0', '').length * chunkSize;
+    return { buffer: memory.buffer, bytes, pages, state: { ...state, input: [...input] } };
+  }
+  const data = sdk.encodeSnapshot(snapshot);
+  return { buffer: data.buffer, bytes: data.byteLength, pages: '' };
+}
+
+function loadImage(sdk, cache, saved) {
+  const { pages, state, bytes, memory } = saved;
+  if (!pages) {
+    const encoded = new Uint8Array(bytes);
+    if (!cache.load(encoded.buffer, '')) throw new Error('Incomplete workspace snapshot');
+    return sdk.decodeSnapshot(encoded);
+  }
+  if (
+    typeof pages !== 'string' ||
+    pages.length * chunkSize !== memory ||
+    !/^[01]+$/.test(pages) ||
+    pages.replaceAll('0', '').length * chunkSize !== bytes ||
+    state.version !== 1
+  )
+    throw new Error('Invalid snapshot page map');
+  const data = new Uint8Array(memory);
+  if (!cache.load(data.buffer, pages)) throw new Error('Incomplete workspace snapshot');
+  return sdk.receivedSnapshot({
+    ...state,
+    input: Uint8Array.from(state.input),
+    memory: data,
+    usedChunks: Uint8Array.from(pages, Number),
+  });
+}
 
 // The committed disk and the profile own the environment. A snapshot is only
 // an acceleration of that exact state. Check the small header before allocating.
@@ -28,9 +74,7 @@ export async function restoreWorkspace(sdk, options, disk, settings, create, pro
       saved.bytes * 3 > available
     )
       return;
-    const encoded = new Uint8Array(saved.bytes);
-    if (!cache.load(encoded.buffer)) throw new Error('Incomplete workspace snapshot');
-    const restore = sdk.decodeSnapshot(encoded);
+    const restore = loadImage(sdk, cache, saved);
     if (restore.memory.byteLength !== saved.memory) throw new Error('Different guest memory');
     vm = await create(restore);
     // This SDK copies memory into Wasm but keeps its restore options for the VM lifetime.
@@ -74,20 +118,23 @@ export async function saveWorkspace(sdk, machine, options) {
         const used = snapshot.memory.byteLength - snapshot.freeBytes;
         if (headroom ? headroom() < used + 128 * MiB : used * 2 > options.memory.availableMiB * MiB)
           throw new Error('Low memory');
-        const data = sdk.encodeSnapshot(snapshot);
+        const { buffer, bytes, pages, state } = snapshotImage(sdk, snapshot);
         const length = store.finish();
         const meta = JSON.stringify({
           key: options.cache.key,
           length,
           gen: machine.disk.snapshotState().gen,
           memory: snapshot.memory.byteLength,
-          bytes: data.byteLength,
+          bytes,
+          pages,
+          state,
           workers,
           baseline: machine.baseline,
         });
-        if (!options.cache.save(meta, data.buffer)) throw new Error('Snapshot storage unavailable');
+        if (!options.cache.save(meta, buffer, pages))
+          throw new Error('Snapshot storage unavailable');
         machine.savedLength = length;
-        lifecycle.snapshotBytes = data.byteLength;
+        lifecycle.snapshotBytes = bytes;
       },
       hold: () => 'continue',
     });

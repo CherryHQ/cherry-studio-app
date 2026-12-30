@@ -5,7 +5,8 @@ const fs = require('node:fs')
 const modules = require('node:module')
 const cli = fs.realpathSync(process.argv[1])
 if (cli !== '/usr/lib/node_modules/npm/bin/npm-cli.js') process.exit(1)
-modules.enableCompileCache?.()
+// The resident worker and its snapshot retain the loaded modules. Generating
+// a second cache under /tmp costs CPU on first use and disappears on reboot.
 const load = modules.createRequire(cli)
 if (!load('../package.json').version.startsWith('11.')) process.exit(1)
 load('graceful-fs').gracefulify(fs)
@@ -252,6 +253,8 @@ export async function runInstaller(vm, machine, job, root, options) {
           '--target',
           root + '/python',
           '--upgrade',
+          // Let Python compile just the modules a project imports.
+          '--no-compile',
           '--index-url',
           registry,
           '--',

@@ -35,8 +35,11 @@ still prevents reuse.
 
 The Alpine npm 11 worker loads npm's private CLI implementation once, constructs a new
 command per action and clears network agents between actions. Only this worker limits
-V8 tiering on the emulated CPU. The isolated Python parent
-preloads pip and forks a fresh child to run each CLI invocation. Check both integrations
+V8 tiering on the emulated CPU. Its loaded modules survive in the snapshot, so it
+does not request an extra temporary compile cache. The isolated Python parent
+preloads pip and forks a fresh child to run each CLI invocation. Named installs use
+`--no-compile` so Python compiles modules as projects import them. Direct shell
+commands retain the tools' normal defaults. Check both integrations
 when updating tool packages. If a worker cannot initialize, use the regular CLI only
 before sending any packages. A lost response after dispatch cannot trigger a retry.
 
@@ -112,14 +115,21 @@ signing, the platform bridge, native network access or platform process isolatio
 ## Idle recovery
 
 After tool installation, the backend can preload npm and pip in sequence on the
-normal execution profile. Foreground work interrupts speculative preload. A
+normal execution profile. After an extension the newly added tools go first.
+A matching install waits for the in-flight preload under the same writer.
+Other foreground work interrupts speculative preload. A
 successful action with a dirty journal and live installer requests a coalesced
 idle checkpoint under the same writer, after library publication. No timer
 runs in the paused guest. The installer uses a detachable raw terminal, with
 stderr on an unlinked descriptor and a fresh response delimiter per request.
 
-The host seals the exact journal generation while Linux is paused, encodes the
-SDK snapshot and continues running. Native writes a compressed private candidate
+The host seals the exact journal generation while Linux is paused. The producer
+exports the pinned SDK's worker helpers `sentSnapshot` and `receivedSnapshot`
+from the same module as the kernel. Native streams only the 64 KiB chunks marked
+live in that map. This avoids a second large encoded buffer and preserves holes
+on restore. Shared buffers, buffers of 2 GiB or more and snapshots without a map
+use the SDK's contiguous encoding. Check the worker helpers and chunk size on
+SDK upgrades. Native writes a compressed private candidate
 and publishes it only after the corresponding committed cursor. The candidate
 can contain guest memory and never goes through the React Native bridge.
 On a cold request the host checks identity, cursor, disk generation and headroom
