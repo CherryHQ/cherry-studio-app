@@ -321,6 +321,56 @@ test('publishes transcription progress for its file and caller without reviving 
 });
 
 describe('engine choice', () => {
+  test('only system speech can be selected automatically, even with a downloaded voice', async () => {
+    const system = speechEngine();
+    const mili = speechEngine();
+    const chibi = speechEngine();
+    const kitten = speechEngine();
+    const cloud = speechEngine();
+    const runtime = setup({
+      speech: {
+        system: system.engine,
+        mili: mili.engine,
+        chibi: chibi.engine,
+        kitten: kitten.engine,
+        deepseek: cloud.engine,
+      },
+    });
+    await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBe('system');
+    jest.mocked(system.engine.status).mockResolvedValue('unsupported');
+    await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBeNull();
+    expect(mili.engine.status).not.toHaveBeenCalled();
+    expect(chibi.engine.status).not.toHaveBeenCalled();
+    expect(kitten.engine.status).not.toHaveBeenCalled();
+    expect(cloud.engine.status).not.toHaveBeenCalled();
+    await runtime.dispose();
+  });
+
+  test('a missing saved voice blocks reading but allows audition of a different installed voice', async () => {
+    const system = speechEngine();
+    const cloud = speechEngine();
+    const mili = speechEngine();
+    jest
+      .mocked(mili.engine.status)
+      .mockImplementation(async (_signal, voiceId): Promise<VoiceEngineStatus> =>
+        voiceId === 'linxi' ? 'ready' : 'needs-model',
+      );
+    jest.mocked(mili.engine.speak).mockResolvedValue(undefined);
+    const runtime = setup({
+      speech: { system: system.engine, mili: mili.engine, deepseek: cloud.engine },
+      selected: { speech: 'mili' },
+    });
+    const { module } = runtime;
+    await expect(module.speak('早上好。')).rejects.toMatchObject({ code: 'model-not-downloaded' });
+    await module.speak('你好。', { preview: { engine: 'mili', voiceId: 'linxi' } });
+    expect(mili.engine.speak).toHaveBeenCalledWith(expect.objectContaining({ voiceId: 'linxi' }));
+    await expect(module.speak('再见。')).rejects.toMatchObject({ code: 'model-not-downloaded' });
+    expect(mili.engine.speak).toHaveBeenCalledTimes(1);
+    expect(system.engine.speak).not.toHaveBeenCalled();
+    expect(cloud.engine.speak).not.toHaveBeenCalled();
+    await runtime.dispose();
+  });
+
   test('offline voice needs a downloaded model and never falls back to a network-capable system service', async () => {
     const local = dictationEngine('needs-model');
     const system = dictationEngine();

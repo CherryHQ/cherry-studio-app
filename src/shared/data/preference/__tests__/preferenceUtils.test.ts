@@ -99,6 +99,9 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
   expect(getDefaultValue('feature.voice.speech_engine')).toBeNull();
   expect(getDefaultValue('feature.voice.background_reading')).toBe(false);
   expect(getDefaultValue('feature.voice.system_voice')).toBe('');
+  expect(getDefaultValue('feature.voice.mili_voice')).toBe('suqing');
+  expect(getDefaultValue('feature.voice.chibi_voice')).toBe('yamato');
+  expect(getDefaultValue('feature.voice.kitten_voice')).toBe('eleanor');
   expect(getDefaultValue('feature.voice.transcription_engine')).toBe('sensevoice');
   expect(getDefaultValue('feature.voice.transcription_language')).toBeNull();
   // Engine support and system voices are facts of this device, not of a restored backup.
@@ -109,6 +112,9 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
       'feature.voice.background_reading',
       'feature.voice.transcription_engine',
       'feature.voice.system_voice',
+      'feature.voice.mili_voice',
+      'feature.voice.chibi_voice',
+      'feature.voice.kitten_voice',
     ]),
   );
 });

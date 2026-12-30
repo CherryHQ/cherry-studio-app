@@ -1,0 +1,460 @@
+import * as FileSystem from 'expo-file-system/legacy';
+
+import { downloadFile, FileDownloadError } from '@/backend/services/download';
+import { hashLocalFile } from '@/backend/services/file/hash';
+import type { NetworkRegion } from '@/backend/services/region';
+
+import { getVoiceInput } from '../../../../../modules/voice-input';
+import { prepareKittenSpeech } from '../kittenSpeech';
+import { createOfflineSpeech } from '../offlineSpeech';
+import {
+  CHIBI_ASSETS,
+  CHIBI_DIRECTORY,
+  KITTEN_ASSETS,
+  KITTEN_DIRECTORY,
+  MILI_DIRECTORY,
+  MILI_YOMI,
+  miliVoiceAsset,
+} from '../speechAssets';
+import { createSpeechModels } from '../speechModels';
+import { playWaveSpeech } from '../waveSpeech';
+
+jest.mock('../../../../../modules/voice-input', () => ({ getVoiceInput: jest.fn() }));
+jest.mock('expo-file-system/legacy', () => ({ getInfoAsync: jest.fn(), deleteAsync: jest.fn() }));
+jest.mock('@/backend/services/download', () => ({
+  ...jest.requireActual('@/backend/services/download'),
+  downloadFile: jest.fn(),
+}));
+jest.mock('@/backend/services/file/hash', () => ({ hashLocalFile: jest.fn() }));
+jest.mock('../kittenSpeech', () => ({ prepareKittenSpeech: jest.fn() }));
+jest.mock('../waveSpeech', () => ({ playWaveSpeech: jest.fn() }));
+
+const root = `file:///Voice%20Models/${MILI_DIRECTORY}/`;
+const shared = root + MILI_YOMI.name;
+const signal = new AbortController().signal;
+
+function setup(getRegion: () => Promise<NetworkRegion> = async () => 'GLOBAL') {
+  const files = new Map<string, { size: number; digest: string }>();
+  const native = {
+    modelDirectory: async () => 'file:///Voice%20Models/',
+    openChibiSpeech: jest.fn(async () => {}),
+    synthesizeChibiSpeech: jest.fn(async (_text: string) => new Uint8Array([1])),
+    openKittenSpeech: jest.fn(async () => {}),
+    synthesizeKittenSpeech: jest.fn(async () => new Uint8Array([0, 0])),
+    closeOfflineSpeech: jest.fn(async () => {}),
+  };
+  jest.mocked(getVoiceInput).mockReturnValue(native as unknown as ReturnType<typeof getVoiceInput>);
+  jest.mocked(FileSystem.getInfoAsync).mockImplementation(async (uri) => {
+    const file = files.get(uri);
+    return file
+      ? { exists: true, isDirectory: false, uri, modificationTime: 1, size: file.size }
+      : { exists: false, isDirectory: false, uri };
+  });
+  jest.mocked(FileSystem.deleteAsync).mockImplementation(async (uri) => {
+    for (const path of files.keys()) if (path.startsWith(uri)) files.delete(path);
+  });
+  jest.mocked(hashLocalFile).mockImplementation(async (uri) => files.get(uri)!.digest);
+  jest.mocked(downloadFile).mockImplementation(async ({ destination, bytes, sha256 }) => {
+    files.set(destination, { size: bytes!, digest: sha256! });
+    return destination;
+  });
+  jest.mocked(playWaveSpeech).mockImplementation(async (request, chunks, _source, synthesize) => {
+    for (const chunk of chunks) await synthesize(chunk, request.signal);
+  });
+  const models = createSpeechModels(getRegion);
+  const engine = createOfflineSpeech('mili', models, async () => 'suqing');
+  return { files, native, models, engine };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+});
+
+test('availability never initiates a download, and older clients cannot select offline reading', async () => {
+  const getRegion = jest.fn(async (): Promise<NetworkRegion> => 'CN');
+  const { engine } = setup(getRegion);
+  await expect(engine.status(signal)).resolves.toBe('needs-model');
+  expect((await engine.listVoices('en-US', signal)).map((v) => v.downloaded)).toEqual([
+    false,
+    false,
+    false,
+  ]);
+  jest.mocked(getVoiceInput).mockReturnValue(null);
+  await expect(engine.status(signal)).resolves.toBe('unsupported');
+  await expect(engine.listVoices('zh-CN', signal)).resolves.toEqual([]);
+  expect(downloadFile).not.toHaveBeenCalled();
+  expect(getRegion).not.toHaveBeenCalled();
+});
+
+test.each(['CN', 'GLOBAL'] as const)(
+  'the %s download pins both the shared model and each voice',
+  async (region) => {
+    const getRegion = jest.fn(async () => region);
+    const { models } = setup(getRegion);
+    const host = region === 'CN' ? 'https://hf-mirror.com' : 'https://huggingface.co';
+    for (const id of ['suqing', 'linxi', 'luchuan'] as const) {
+      jest.mocked(downloadFile).mockClear();
+      await models.modules[id].download();
+      expect(downloadFile).toHaveBeenCalledTimes(2);
+      for (const file of [MILI_YOMI, miliVoiceAsset(id)]) {
+        expect(downloadFile).toHaveBeenCalledWith(
+          expect.objectContaining({
+            url: host + new URL(file.url).pathname,
+            destination: root + file.name,
+            bytes: file.bytes,
+            maxBytes: file.bytes,
+            sha256: file.sha256,
+          }),
+        );
+      }
+    }
+    expect(getRegion).toHaveBeenCalledTimes(3);
+  },
+);
+
+test('an unavailable domestic mirror is skipped for the rest of the package', async () => {
+  const { models } = setup(async () => 'CN');
+  jest.mocked(downloadFile).mockRejectedValueOnce(new FileDownloadError('download', 503));
+  await models.modules.linxi.download();
+  expect(
+    jest
+      .mocked(downloadFile)
+      .mock.calls.map(([{ url, destination }]) => [new URL(url).host, destination]),
+  ).toEqual([
+    ['hf-mirror.com', shared],
+    ['hf-cdn.sufy.com', shared],
+    ['hf-cdn.sufy.com', root + miliVoiceAsset('linxi').name],
+  ]);
+});
+
+test('only the failed file moves to the original source after both mirrors fail', async () => {
+  const { models } = setup(async () => 'CN');
+  const voice = miliVoiceAsset('luchuan');
+  jest
+    .mocked(downloadFile)
+    .mockResolvedValueOnce(shared)
+    .mockRejectedValueOnce(new FileDownloadError('download', 404))
+    .mockRejectedValueOnce(new FileDownloadError('download'));
+  await models.modules.luchuan.download();
+  const attempts = jest.mocked(downloadFile).mock.calls.map(([options]) => options);
+  expect(attempts.map((attempt) => new URL(attempt.url).host)).toEqual([
+    'hf-mirror.com',
+    'hf-mirror.com',
+    'hf-cdn.sufy.com',
+    'huggingface.co',
+  ]);
+  for (const attempt of attempts.slice(1)) {
+    expect(attempt).toMatchObject({
+      destination: root + voice.name,
+      sha256: voice.sha256,
+      bytes: voice.bytes,
+      maxBytes: voice.bytes,
+    });
+  }
+  expect(attempts.at(-1)?.url).toBe(voice.url);
+});
+
+test.each([
+  new FileDownloadError('verification'),
+  new FileDownloadError('download', undefined, 'disk-space'),
+  new FileDownloadError('download', undefined, 'oversized'),
+])('a local or integrity failure never switches mirrors (%s)', async (error) => {
+  const { models } = setup(async () => 'CN');
+  jest.mocked(downloadFile).mockRejectedValueOnce(error);
+  await expect(models.modules.suqing.download()).rejects.toBe(error);
+  expect(downloadFile).toHaveBeenCalledTimes(1);
+});
+
+test('cancelling an in-flight transfer cannot start a fallback', async () => {
+  const { models } = setup(async () => 'CN');
+  let notify!: () => void;
+  const started = new Promise<void>((resolve) => {
+    notify = resolve;
+  });
+  jest.mocked(downloadFile).mockImplementationOnce(
+    ({ signal }) =>
+      new Promise<string>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new FileDownloadError('download')), {
+          once: true,
+        });
+        notify();
+      }),
+  );
+  const model = models.modules.suqing;
+  const download = model.download();
+  await started;
+  await model.cancel();
+  await download;
+  expect(downloadFile).toHaveBeenCalledTimes(1);
+  expect(model.getState().status).toBe('not-downloaded');
+});
+
+test('sibling downloads share a pinned path, and removal checks other installed voices on disk after restart', async () => {
+  const { models, files } = setup();
+  await Promise.all([models.modules.suqing.download(), models.modules.linxi.download()]);
+  expect(files.size).toBe(3);
+  expect([...files.keys()]).toEqual([
+    shared,
+    root + miliVoiceAsset('suqing').name,
+    root + miliVoiceAsset('linxi').name,
+  ]);
+  for (const asset of [MILI_YOMI, miliVoiceAsset('suqing'), miliVoiceAsset('linxi')]) {
+    expect(downloadFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: asset.url,
+        bytes: asset.bytes,
+        maxBytes: asset.bytes,
+        sha256: asset.sha256,
+        destination: root + asset.name,
+      }),
+    );
+  }
+  await models.dispose();
+  const restarted = createSpeechModels(async () => 'GLOBAL');
+  await restarted.modules.suqing.remove();
+  expect(files.has(shared)).toBe(true);
+  await expect(restarted.get('linxi').isReady(signal)).resolves.toBe(true);
+  await expect(restarted.get('suqing').isReady(signal)).resolves.toBe(false);
+  expect(restarted.modules.suqing.getState().receivedBytes).toBe(MILI_YOMI.bytes);
+  await restarted.modules.linxi.remove();
+  expect(files.size).toBe(0);
+});
+
+test('a saved voice reads after restart without fetching files or changing other voices', async () => {
+  const { models, native } = setup(async () => 'CN');
+  await models.modules.suqing.download();
+  await models.dispose();
+  jest.mocked(downloadFile).mockClear();
+  const getRegion = jest.fn(async (): Promise<NetworkRegion> => 'GLOBAL');
+  const restarted = createSpeechModels(getRegion);
+  const speech = createOfflineSpeech('mili', restarted, async () => 'suqing');
+  await expect(speech.status(signal)).resolves.toBe('ready');
+  const request = { text: '你好，世界。', language: 'zh-CN', signal } as const;
+  await speech.speak(request);
+  expect(playWaveSpeech).toHaveBeenCalledWith(
+    request,
+    [request.text],
+    'mili',
+    expect.any(Function),
+  );
+  expect(native.synthesizeChibiSpeech).toHaveBeenCalledWith(request.text, 'suqing');
+  expect(native.closeOfflineSpeech).toHaveBeenCalledTimes(1);
+  expect(downloadFile).not.toHaveBeenCalled();
+  expect(getRegion).not.toHaveBeenCalled();
+  await restarted.modules.suqing.remove();
+});
+
+test('a failed first download drops orphaned data and a corrupt shared model blocks native use', async () => {
+  const { models, files } = setup();
+  jest
+    .mocked(downloadFile)
+    .mockImplementationOnce(async () => {
+      files.set(shared, { size: MILI_YOMI.bytes, digest: MILI_YOMI.sha256 });
+      return shared;
+    })
+    .mockRejectedValueOnce(new FileDownloadError('verification'));
+  await expect(models.modules.luchuan.download()).rejects.toMatchObject({ code: 'verification' });
+  expect(files.size).toBe(0);
+  await models.modules.luchuan.download();
+  files.get(shared)!.digest = 'corrupt';
+  await models.dispose();
+  const restarted = createSpeechModels(async () => 'GLOBAL');
+  await expect(restarted.get('luchuan').isReady(signal)).resolves.toBe(false);
+  await expect(restarted.get('luchuan').acquire(signal)).rejects.toMatchObject({
+    code: 'model-not-downloaded',
+  });
+});
+
+test('preview selects only the requested installed voice, reuses it across chunks and releases on failure', async () => {
+  const { engine, models, native } = setup();
+  await models.modules.linxi.download();
+  await expect(engine.status(signal)).resolves.toBe('needs-model');
+  await expect(engine.status(signal, 'linxi')).resolves.toBe('ready');
+  native.synthesizeChibiSpeech
+    .mockResolvedValueOnce(new Uint8Array([1]))
+    .mockRejectedValueOnce(new Error('failed'));
+  await expect(
+    engine.speak({ text: '早'.repeat(65), voiceId: 'linxi', language: 'zh-CN', signal }),
+  ).rejects.toMatchObject({ code: 'failed' });
+  expect(native.openChibiSpeech).toHaveBeenCalledTimes(1);
+  expect(native.openChibiSpeech).toHaveBeenCalledWith(
+    `/Voice Models/${MILI_DIRECTORY}/${miliVoiceAsset('linxi').name}`,
+    `/Voice Models/${MILI_DIRECTORY}/${MILI_YOMI.name}`,
+    null,
+  );
+  expect(native.synthesizeChibiSpeech.mock.calls.map(([text]) => text.length)).toEqual([60, 5]);
+  expect(native.closeOfflineSpeech).toHaveBeenCalledTimes(1);
+  await models.modules.linxi.remove();
+});
+
+test('stop waits for native synthesis before releasing the voice for deletion', async () => {
+  const { engine, models, native } = setup();
+  await models.modules.suqing.download();
+  const controller = new AbortController();
+  let done!: (value: Uint8Array) => void;
+  const audio = new Promise<Uint8Array>((resolve) => {
+    done = resolve;
+  });
+  let notify!: () => void;
+  const started = new Promise<void>((resolve) => {
+    notify = resolve;
+  });
+  native.synthesizeChibiSpeech.mockImplementationOnce(() => {
+    notify();
+    return audio;
+  });
+  const reading = engine.speak({
+    text: '播报天气。',
+    language: 'zh-CN',
+    signal: controller.signal,
+  });
+  await started;
+  controller.abort();
+  await expect(models.modules.suqing.remove()).rejects.toMatchObject({ code: 'busy' });
+  expect(native.closeOfflineSpeech).not.toHaveBeenCalled();
+  done(new Uint8Array([2]));
+  await expect(reading).rejects.toBe(controller.signal.reason);
+  expect(native.closeOfflineSpeech).toHaveBeenCalledTimes(1);
+  await models.modules.suqing.remove();
+});
+
+test('one Japanese download serves both voices and uses the raw Sufy dictionary on fallback', async () => {
+  const { models, native } = setup(async () => 'CN');
+  const speech = createOfflineSpeech('chibi', models, async () => 'yamato');
+  await expect(speech.status(signal)).resolves.toBe('needs-model');
+  expect(downloadFile).not.toHaveBeenCalled();
+  jest.mocked(downloadFile).mockRejectedValueOnce(new FileDownloadError('download', 503));
+  await models.modules.chibi.download();
+  const attempts = jest.mocked(downloadFile).mock.calls.map(([{ url }]) => url);
+  expect(attempts).toEqual([
+    CHIBI_ASSETS.voice.url.replace('huggingface.co', 'hf-mirror.com'),
+    CHIBI_ASSETS.voice.url.replace('huggingface.co', 'hf-cdn.sufy.com'),
+    CHIBI_ASSETS.yomi.url.replace('huggingface.co', 'hf-cdn.sufy.com'),
+    CHIBI_ASSETS.words.url
+      .replace('huggingface.co', 'hf-cdn.sufy.com')
+      .replace('/resolve/', '/raw/'),
+  ]);
+  expect(await speech.listVoices('en-US', signal)).toMatchObject([
+    { id: 'yamato', language: 'ja-JP', downloaded: true },
+    { id: 'mio', language: 'ja-JP', downloaded: true },
+  ]);
+  const request = {
+    text: 'おはようございます。',
+    voiceId: 'mio',
+    language: 'ja-JP',
+    signal,
+  } as const;
+  await speech.speak(request);
+  const path = `/Voice Models/${CHIBI_DIRECTORY}/`;
+  expect(native.openChibiSpeech).toHaveBeenCalledWith(
+    path + CHIBI_ASSETS.voice.name,
+    path + CHIBI_ASSETS.yomi.name,
+    path + CHIBI_ASSETS.words.name,
+  );
+  expect(native.synthesizeChibiSpeech).toHaveBeenCalledWith(request.text, 'mio');
+  expect(native.closeOfflineSpeech).toHaveBeenCalledTimes(1);
+  await expect(speech.speak({ ...request, voiceId: 'frank' })).rejects.toMatchObject({
+    code: 'invalid-voice',
+  });
+  expect(downloadFile).toHaveBeenCalledTimes(4);
+});
+
+test('English uses pinned ModelScope files and keeps its four voices after deleting Japanese offline', async () => {
+  const { models } = setup(async () => 'CN');
+  await models.modules.kitten.download();
+  const urls = jest.mocked(downloadFile).mock.calls.map(([{ url }]) => url);
+  expect(urls).toHaveLength(4);
+  expect(
+    urls.every((url) =>
+      url.startsWith(
+        'https://www.modelscope.cn/models/KittenML/kitten-tts-2-pico/resolve/df909c3a9a04318ebb9698a31ea7719d8e6b0b30/',
+      ),
+    ),
+  ).toBe(true);
+  expect(urls).toContainEqual(expect.stringMatching(/\/g2p\/cmu_misaki_us\.json$/));
+  await models.modules.chibi.download();
+  await models.dispose();
+  jest.mocked(downloadFile).mockClear();
+  const region = jest.fn(async (): Promise<NetworkRegion> => 'GLOBAL');
+  const restarted = createSpeechModels(region);
+  await restarted.modules.chibi.remove();
+  const english = createOfflineSpeech('kitten', restarted, async () => 'edith');
+  await expect(restarted.get('chibi').isReady(signal)).resolves.toBe(false);
+  await expect(english.status(signal)).resolves.toBe('ready');
+  expect(await english.listVoices('zh-CN', signal)).toMatchObject(
+    ['eleanor', 'edith', 'otis', 'frank'].map((id) => ({
+      id,
+      language: 'en-US',
+      downloaded: true,
+    })),
+  );
+  await restarted.modules.kitten.remove();
+  await expect(english.status(signal)).resolves.toBe('needs-model');
+  expect(downloadFile).not.toHaveBeenCalled();
+  expect(region).not.toHaveBeenCalled();
+});
+
+test('English retries the same revision of each origin without changing expected hashes', async () => {
+  const { models } = setup(async () => 'CN');
+  jest
+    .mocked(downloadFile)
+    .mockRejectedValueOnce(new FileDownloadError('download', 503))
+    .mockRejectedValueOnce(new FileDownloadError('download', 404));
+  await models.modules.kitten.download();
+  const attempts = jest.mocked(downloadFile).mock.calls.map(([options]) => options);
+  expect(attempts[1]?.url).toBe(KITTEN_ASSETS.model.url.replace('huggingface.co', 'hf-mirror.com'));
+  for (const attempt of attempts.slice(0, 3)) {
+    expect(attempt).toMatchObject({
+      bytes: KITTEN_ASSETS.model.bytes,
+      sha256: KITTEN_ASSETS.model.sha256,
+    });
+  }
+  expect(attempts.slice(2).map(({ url }) => url)).toEqual(
+    Object.values(KITTEN_ASSETS).map((asset) => asset.url),
+  );
+});
+
+test('global downloads use original files for both language packs', async () => {
+  const { models } = setup();
+  await models.modules.chibi.download();
+  await models.modules.kitten.download();
+  expect(jest.mocked(downloadFile).mock.calls.map(([{ url }]) => url)).toEqual(
+    [...Object.values(CHIBI_ASSETS), ...Object.values(KITTEN_ASSETS)].map((asset) => asset.url),
+  );
+});
+
+test('English requires the runtime and releases the installed pack after a failed native call', async () => {
+  const { models, native } = setup();
+  const english = createOfflineSpeech('kitten', models, async () => 'otis');
+  jest.mocked(getVoiceInput).mockReturnValueOnce({
+    ...native,
+    openKittenSpeech: undefined,
+    synthesizeKittenSpeech: undefined,
+  } as unknown as ReturnType<typeof getVoiceInput>);
+  await expect(english.status(signal)).resolves.toBe('unsupported');
+  expect(downloadFile).not.toHaveBeenCalled();
+  await models.modules.kitten.download();
+  const request = { text: 'Hello', language: 'en-US', signal } as const;
+  const tokens = new Uint8Array([0, 50, 10, 0]);
+  const style = new Uint8Array(1024);
+  jest
+    .mocked(prepareKittenSpeech)
+    .mockImplementationOnce(async (_uri, _voice, _request, synthesize) => ({
+      chunks: ['h'],
+      synthesize: async () => new Uint8Array(await synthesize(tokens, style)),
+    }));
+  native.synthesizeKittenSpeech.mockRejectedValueOnce(new Error('inference'));
+  await expect(english.speak(request)).rejects.toMatchObject({ code: 'failed' });
+  expect(prepareKittenSpeech).toHaveBeenCalledWith(
+    `file:///Voice%20Models/${KITTEN_DIRECTORY}/`,
+    'otis',
+    request,
+    expect.any(Function),
+  );
+  expect(native.openKittenSpeech).toHaveBeenCalledWith(
+    `/Voice Models/${KITTEN_DIRECTORY}/${KITTEN_ASSETS.model.name}`,
+  );
+  expect(native.synthesizeKittenSpeech).toHaveBeenCalledWith(tokens, style);
+  expect(native.closeOfflineSpeech).toHaveBeenCalledTimes(1);
+  await models.modules.kitten.remove();
+});
