@@ -94,8 +94,11 @@ phase. Both waiting states retain their pending decisions and execution leases.
 
 On iOS, enabled decision reminders can raise a local notification independently of Live Activities
 and completion alerts. A user-started round can request permission once when at least one notification
-category is enabled. Foreground decisions use the in-app attention channel. The currently visible
-session suppresses that message. Background alerts contain
+category is enabled. With all categories off, the first-use background audio prompt can appear
+without waiting for notification permission. Turning off **Approvals and questions** removes
+delivered decision reminders and their actions while keeping other results and pending requests.
+Foreground decisions use the in-app attention channel. The currently visible session suppresses
+that message. Background alerts contain
 the session title and a translated waiting label; actionable single questions also include their prompt.
 The ongoing Live Activity remains available. Resolving or retiring a request clears its alert;
 generation checks suppress obsolete queued delivery. Tapping the alert opens the exact local or

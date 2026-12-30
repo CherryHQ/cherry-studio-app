@@ -38,7 +38,11 @@ const getNotificationMode = jest.fn<
   ReturnType<GetTaskNotificationMode>,
   Parameters<GetTaskNotificationMode>
 >();
-const environment = { hasProgressActivity, getNotificationMode };
+const environment = {
+  hasProgressActivity,
+  hasEnabledReplyNotifications: () => true,
+  getNotificationMode,
+};
 
 function setAppState(state: AppStateStatus): void {
   Object.defineProperty(AppState, 'currentState', { configurable: true, value: state });
@@ -109,7 +113,11 @@ describe('createReplyCompletionNotifier', () => {
 
   it('does not request permission or issue foreground or background attention when disabled', async () => {
     const onForegroundAttention = jest.fn();
-    const notifier = createReplyCompletionNotifier({ ...environment, onForegroundAttention });
+    const notifier = createReplyCompletionNotifier({
+      ...environment,
+      hasEnabledReplyNotifications: () => false,
+      onForegroundAttention,
+    });
     getNotificationMode.mockReturnValue('off');
     const decision = { ...event(), phase: 'awaiting-answer' as const, isCurrent: () => true };
     setAppState('active');
@@ -144,10 +152,8 @@ describe('createReplyCompletionNotifier', () => {
     expect(dismissals).toHaveBeenCalledWith(notices.mock.lastCall?.[0].identifier);
   });
 
-  it('dismisses only Cherry task notifications, including deliveries from an earlier process', async () => {
-    const notifier = createReplyCompletionNotifier(environment);
-    getNotificationMode.mockReturnValue('off');
-    const delivered = (identifier: string, data: Record<string, unknown>) => ({
+  function delivered(identifier: string, data: Record<string, unknown>) {
+    return {
       date: 0,
       request: {
         identifier,
@@ -166,16 +172,46 @@ describe('createReplyCompletionNotifier', () => {
           threadIdentifier: null,
         },
       },
-    });
-    jest
-      .mocked(getPresentedNotificationsAsync)
-      .mockResolvedValueOnce([
-        delivered('old-task', { owner: 'cherry-background-activity' }),
-        delivered('other', {}),
+    };
+  }
+
+  it.each(['master', 'decisions'] as const)(
+    'clears only the notices covered by the disabled %s switch',
+    async (setting) => {
+      const notifier = createReplyCompletionNotifier(environment);
+      getNotificationMode.mockImplementation((phase) =>
+        setting === 'master' || phase === 'awaiting-answer' || phase === 'awaiting-approval'
+          ? 'off'
+          : 'sound',
+      );
+      jest.mocked(getPresentedNotificationsAsync).mockResolvedValueOnce([
+        delivered('old-task', { owner: 'cherry-background-activity', terminal: true }),
+        delivered('decision', {
+          owner: 'cherry-background-activity',
+          attention: true,
+          actionToken: 'token',
+        }),
+        delivered('other', { attention: true }),
       ]);
-    await notifier.dismissAll();
-    expect(dismissals).toHaveBeenCalledTimes(1);
-    expect(dismissals).toHaveBeenCalledWith('old-task');
+      await notifier.dismissDisabledNotifications();
+      expect(dismissals.mock.calls).toEqual(
+        setting === 'master' ? [['old-task'], ['decision']] : [['decision']],
+      );
+    },
+  );
+
+  it('keeps decisions re-enabled while the system lists delivered notifications', async () => {
+    const notifier = createReplyCompletionNotifier(environment);
+    getNotificationMode.mockImplementation((phase) =>
+      phase === 'awaiting-answer' ? 'off' : 'sound',
+    );
+    jest.mocked(getPresentedNotificationsAsync).mockImplementationOnce(async () => {
+      getNotificationMode.mockReturnValue('sound');
+      return [delivered('decision', { owner: 'cherry-background-activity', attention: true })];
+    });
+    await notifier.dismissDisabledNotifications();
+    expect(getPresentedNotificationsAsync).toHaveBeenCalledTimes(1);
+    expect(dismissals).not.toHaveBeenCalled();
   });
 
   it('registers background approval and text reply controls with their request token', async () => {

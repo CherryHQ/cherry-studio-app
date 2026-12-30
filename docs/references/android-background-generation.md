@@ -77,7 +77,9 @@ SystemIntegration builds notifications with the same IDs because Expo's schedule
 identifiers do not expose the service's numeric Android identity. This is a notification bridge,
 not another service or execution owner. Progress is silent. Disabled categories withdraw the task
 card, including when it previously anchored the service. Enabled decisions and failures can alert
-once per phase. Completions respect event-time visibility. **Notification sound** mutes delivery
+once per phase. **Reply completed** controls chat only. Painting results follow **Task notifications**
+and **Notification sound**, and both task types respect **Task failed**. Completions respect
+event-time visibility. **Notification sound** mutes delivery
 on the results channel while keeping the notification and its controls. Foreground attention uses
 the existing toast event when the task is not visible. Metadata changes update
 content without repeating an alert. Delivery failure logs once and does not retain the lease.

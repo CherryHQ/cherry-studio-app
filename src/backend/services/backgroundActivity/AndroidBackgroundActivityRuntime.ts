@@ -43,8 +43,13 @@ const logger = loggerService.withContext('AndroidBackgroundActivity');
 // subsequent run. It holds no ApplicationHost or business-task references.
 const holdBackgroundExecution = () => new Promise<void>(() => {});
 
-type ActivityProps = BackgroundReplyActivityProps | PaintingActivityProps;
+type ActivityPropsByKind = {
+  reply: BackgroundReplyActivityProps;
+  painting: PaintingActivityProps;
+};
+type ActivityProps = ActivityPropsByKind[keyof ActivityPropsByKind];
 type ActivityRecord = {
+  kind: keyof ActivityPropsByKind;
   attention?: string;
   cancelled?: boolean;
   deepLinkUrl?: string;
@@ -304,7 +309,9 @@ export class AndroidBackgroundActivityRuntime
     };
   }
 
-  createPresenter<Props extends ActivityProps>(): BackgroundActivityPresenter<Props> {
+  createPresenter<Kind extends keyof ActivityPropsByKind>(
+    kind: Kind,
+  ): BackgroundActivityPresenter<ActivityPropsByKind[Kind]> {
     return {
       // A notification represents a task the execution runtime already admitted,
       // whether or not the user can see the app, and a queued task can join an
@@ -316,6 +323,7 @@ export class AndroidBackgroundActivityRuntime
       start: (props, deepLinkUrl) => {
         this.ensureNativeLoaded();
         const record: ActivityRecord = {
+          kind,
           deepLinkUrl,
           id:
             this.native?.getBackgroundTaskNotificationId?.(
@@ -554,6 +562,13 @@ export class AndroidBackgroundActivityRuntime
     };
   }
 
+  private getActivityNotificationMode({ kind, props }: ActivityRecord) {
+    // The reply completion switch only applies to chat. Painting failures still use the failure switch.
+    if (kind === 'painting' && props.phase === 'completed')
+      return this.environment.getNotificationMode();
+    return this.environment.getNotificationMode(props.phase);
+  }
+
   private runningContent(): ServiceContent {
     if (this.environment.getNotificationMode() === 'off') return this.genericServiceContent();
     const connection = this.connections[0];
@@ -566,8 +581,7 @@ export class AndroidBackgroundActivityRuntime
         linkingURI: connection.url,
       };
     const records = [...this.activities].filter(
-      (record) =>
-        !record.cancelled && this.environment.getNotificationMode(record.props.phase) !== 'off',
+      (record) => !record.cancelled && this.getActivityNotificationMode(record) !== 'off',
     );
     const first = records.find(({ props }) => !isTerminal(props.phase)) ?? records[0];
     if (first) return this.serviceContent(first);
@@ -594,7 +608,7 @@ export class AndroidBackgroundActivityRuntime
     if (
       this.interrupting ||
       !this.environment.isAndroidBackgroundServiceEnabled() ||
-      this.environment.getNotificationMode(record.props.phase) === 'off' ||
+      this.getActivityNotificationMode(record) === 'off' ||
       !this.background?.isRunning() ||
       this.lastServiceContent?.notificationId !== record.id
     )
@@ -683,7 +697,7 @@ export class AndroidBackgroundActivityRuntime
     if (this.disposed || record.cancelled || record.latestProps !== record.props) return;
     const { props } = record;
     const phase = props.phase;
-    const mode = this.environment.getNotificationMode(phase);
+    const mode = this.getActivityNotificationMode(record);
     if (mode === 'off') {
       if (record.lastDelivered !== undefined) {
         await this.native?.dismissBackgroundTaskNotification?.(record.id);

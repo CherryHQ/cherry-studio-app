@@ -22,7 +22,12 @@ import { PreferenceSwitchItem } from '../components/PreferenceSwitchItem';
 const NOTIFICATION_OPTIONS = [
   ['chat.notification_sound.enabled', 'settings.notifications.sound'],
   ['chat.completion_notifications.enabled', 'settings.notifications.completion.title'],
-  ['chat.decision_notifications.enabled', 'settings.notifications.decisions'],
+  // A failed write must not withdraw a pending decision from Notification Center.
+  [
+    'chat.decision_notifications.enabled',
+    'settings.notifications.decisions',
+    { optimistic: false },
+  ],
   ['chat.failure_notifications.enabled', 'settings.notifications.failure'],
 ] as const;
 
@@ -117,11 +122,12 @@ export function NotificationSettingsScreen() {
           value={notificationsEnabled}
         />
         {notificationsEnabled
-          ? NOTIFICATION_OPTIONS.map(([preferenceKey, labelKey]) => (
+          ? NOTIFICATION_OPTIONS.map(([preferenceKey, labelKey, options]) => (
               <PreferenceSwitchItem
                 key={preferenceKey}
                 preferenceKey={preferenceKey}
                 labelKey={labelKey}
+                options={options}
                 failedKey="settings.notifications.saveFailed"
               />
             ))

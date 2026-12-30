@@ -213,7 +213,7 @@ test('a failed service start leaves work running unprotected and retries after t
   } as notifications.NotificationPermissionsStatus);
   native.start.mockRejectedValueOnce(new Error('Native service admission failed'));
   const interrupted = jest.fn();
-  const surface = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('preparing'));
+  const surface = runtime.createPresenter('reply').start(props('preparing'));
   runtime.acquire('chat', interrupted);
   await flush();
   expect(running).toBe(false);
@@ -231,7 +231,7 @@ test('a failed service start leaves work running unprotected and retries after t
 
 test('a late wake lock refusal keeps the task alive and retries protection on foreground entry', async () => {
   const interrupted = jest.fn();
-  const surface = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('preparing'));
+  const surface = runtime.createPresenter('reply').start(props('preparing'));
   runtime.acquire('chat', interrupted);
   await flush();
   running = false;
@@ -405,7 +405,7 @@ test('returning retries a failed permission request without repeatedly prompting
 
 test('shares the library service across concurrent tasks and stops on the last release', async () => {
   runtime
-    .createPresenter<BackgroundReplyActivityProps>()
+    .createPresenter('reply')
     .start(props('responding'), 'cherrystudio:///?agentId=a&sessionId=s');
   const chat = runtime.acquire('chat');
   const painting = runtime.acquire('painting');
@@ -437,7 +437,7 @@ test('shares the library service across concurrent tasks and stops on the last r
 test('work admitted while hidden runs unprotected until the app returns, then continues in background', async () => {
   setAppState('background');
   const interrupted = jest.fn();
-  const surface = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('preparing'));
+  const surface = runtime.createPresenter('reply').start(props('preparing'));
   runtime.acquire('chat', interrupted);
   await flush();
   expect(native.start).not.toHaveBeenCalled();
@@ -457,9 +457,7 @@ test('keeps only the required generic service notification when notifications ar
   getNotificationMode.mockReturnValue('off');
   const interrupted = jest.fn();
   runtime.acquire('chat', interrupted);
-  const surface = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), 'private-url');
+  const surface = runtime.createPresenter('reply').start(props('responding'), 'private-url');
   await runtime.setRemoteConnections([connectionNotification]);
   await surface.update(props('awaiting-approval'));
   setAppState('background');
@@ -481,7 +479,7 @@ test('keeps only the required generic service notification when notifications ar
 
 test('moves running work to the generic service notification before clearing old results', async () => {
   runtime.acquire('chat');
-  runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'), 'private-url');
+  runtime.createPresenter('reply').start(props('responding'), 'private-url');
   await runtime.setRemoteConnections([connectionNotification]);
   expect(mockTaskNotifications.size).toBe(2);
   getNotificationMode.mockReturnValue('off');
@@ -500,9 +498,7 @@ test('moves running work to the generic service notification before clearing old
 
 test('stops and restarts protection without cancelling the task or silencing alerts', async () => {
   const interrupted = jest.fn();
-  const surface = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'));
+  const surface = runtime.createPresenter('reply').start(props('responding'));
   runtime.acquire('chat', interrupted);
   await flush();
   isAndroidBackgroundServiceEnabled.mockReturnValue(false);
@@ -527,9 +523,7 @@ test('stops and restarts protection without cancelling the task or silencing ale
 test('delivers muted decisions and results without another service or audible updates', async () => {
   getNotificationMode.mockReturnValue('silent');
   isAndroidBackgroundServiceEnabled.mockReturnValue(false);
-  const surface = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'));
+  const surface = runtime.createPresenter('reply').start(props('responding'));
   runtime.acquire('chat');
   await flush();
   setAppState('background');
@@ -550,9 +544,7 @@ test.each(['completed', 'failed', 'awaiting-approval', 'awaiting-answer'] as con
   'a disabled %s notification cannot leak through the service notification',
   async (phase) => {
     getNotificationMode.mockImplementation((current) => (current === phase ? 'off' : 'sound'));
-    const surface = runtime
-      .createPresenter<BackgroundReplyActivityProps>()
-      .start(props('responding'), 'session');
+    const surface = runtime.createPresenter('reply').start(props('responding'), 'session');
     runtime.acquire('chat');
     await flush();
     setAppState('background');
@@ -566,6 +558,38 @@ test.each(['completed', 'failed', 'awaiting-approval', 'awaiting-answer'] as con
       native.updateNotification.mock.calls.some(([content]) => content.taskDesc === phase),
     ).toBe(false);
     expect(native.stop).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['sound', 'silent', 'off'] as const)(
+  'painting completion follows the task notification mode (%s) with reply completion off',
+  async (mode) => {
+    getNotificationMode.mockImplementation((phase) => (phase === 'completed' ? 'off' : mode));
+    const painting = {
+      title: 'Painting',
+      detail: 'Generating',
+      compactIcon: 'paintbrush',
+      icon: 'paintbrush',
+      startedAtEpochMs: 1000,
+    } as const;
+    const surface = runtime.createPresenter('painting').start({ ...painting, phase: 'generating' });
+    runtime.acquire('painting');
+    await flush();
+    setAppState('background');
+    await surface.end('default', { ...painting, phase: 'completed', detail: 'Done' });
+
+    if (mode === 'off') {
+      expect(mockTaskNative.showBackgroundTaskNotification).not.toHaveBeenCalled();
+      expect(native.updateNotification).toHaveBeenLastCalledWith(
+        expect.objectContaining({ notificationId: 92901 }),
+      );
+      return;
+    }
+    expect([...mockTaskNotifications.values()]).toEqual([{ title: 'Painting', ongoing: false }]);
+    expect(mockTaskNative.showBackgroundTaskNotification.mock.lastCall?.[5]).toBe(mode === 'sound');
+    expect(native.updateNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ taskTitle: 'Painting', taskOngoing: false }),
+    );
   },
 );
 
@@ -792,9 +816,7 @@ test('a new foreground task survives cancellation draining after native service 
 
 test('one notification identity survives approval, completion, and the next turn', async () => {
   const url = 'cherrystudio:///?sessionId=s';
-  const first = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), url);
+  const first = runtime.createPresenter('reply').start(props('responding'), url);
   const lease = runtime.acquire('chat');
   await flush();
   setAppState('background');
@@ -804,7 +826,7 @@ test('one notification identity survives approval, completion, and the next turn
   lease.release();
   await flush();
   const next = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
+    .createPresenter('reply')
     .start({ ...props('preparing'), title: 'Next turn' }, url);
   runtime.acquire('next-turn');
   await flush();
@@ -822,11 +844,9 @@ test('one notification identity survives approval, completion, and the next turn
 
 test('concurrent conversations share execution and each retain one notification', async () => {
   const first = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
+    .createPresenter('reply')
     .start(props('responding'), 'cherrystudio:///?sessionId=first');
-  runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), 'cherrystudio:///?sessionId=second');
+  runtime.createPresenter('reply').start(props('responding'), 'cherrystudio:///?sessionId=second');
   runtime.acquire('tasks');
   await flush();
   expect(native.start).toHaveBeenCalledTimes(1);
@@ -845,11 +865,9 @@ test('concurrent conversations share execution and each retain one notification'
 
 test('a finished anchor settles in place before service ownership moves to a survivor', async () => {
   const first = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
+    .createPresenter('reply')
     .start(props('responding'), 'cherrystudio:///?sessionId=first');
-  runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), 'cherrystudio:///?sessionId=second');
+  runtime.createPresenter('reply').start(props('responding'), 'cherrystudio:///?sessionId=second');
   runtime.acquire('tasks');
   await flush();
   const firstId = mockTaskIds.get('cherrystudio:///?sessionId=first');
@@ -867,14 +885,10 @@ test('a finished anchor settles in place before service ownership moves to a sur
 
 test('late operations from a superseded generation cannot overwrite its successor', async () => {
   const url = 'cherrystudio:///?sessionId=s';
-  const old = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), url);
+  const old = runtime.createPresenter('reply').start(props('responding'), url);
   runtime.acquire('old');
   await flush();
-  runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start({ ...props('thinking'), title: 'New generation' }, url);
+  runtime.createPresenter('reply').start({ ...props('thinking'), title: 'New generation' }, url);
   await old.end('default', props('failed'));
   await old.dismiss();
   await flush();
@@ -882,7 +896,7 @@ test('late operations from a superseded generation cannot overwrite its successo
 });
 
 test('foreground completions stay silent and disabling completion notices does not suppress failures', async () => {
-  const first = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'));
+  const first = runtime.createPresenter('reply').start(props('responding'));
   runtime.acquire('chat');
   await first.update(props('completed'));
   setAppState('background');
@@ -891,12 +905,12 @@ test('foreground completions stay silent and disabling completion notices does n
     false,
   );
   getNotificationMode.mockImplementation((phase) => (phase === 'completed' ? 'off' : 'sound'));
-  const second = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'));
+  const second = runtime.createPresenter('reply').start(props('responding'));
   await second.update(props('completed'));
   expect(mockTaskNative.showBackgroundTaskNotification.mock.calls.some((call) => call[5])).toBe(
     false,
   );
-  const failed = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'));
+  const failed = runtime.createPresenter('reply').start(props('responding'));
   await failed.update(props('failed'));
   expect(
     mockTaskNative.showBackgroundTaskNotification.mock.calls.filter((call) => call[5]),
@@ -904,7 +918,7 @@ test('foreground completions stay silent and disabling completion notices does n
 });
 
 test('finishing a session does not redeliver the completion posted by an urgent update', async () => {
-  const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+  const presenter = runtime.createPresenter('reply');
   const manager = new BackgroundActivityManager(runtime, {
     presenters: [presenter],
     getColorScheme: () => 'light',
@@ -940,9 +954,7 @@ test('finishing a session does not redeliver the completion posted by an urgent 
 });
 
 test('ending a failed task with a finish timestamp does not redeliver its notification', async () => {
-  const surface = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'));
+  const surface = runtime.createPresenter('reply').start(props('responding'));
   runtime.acquire('chat');
   await flush();
   setAppState('background');
@@ -958,9 +970,7 @@ test('ending a failed task with a finish timestamp does not redeliver its notifi
 
 test('a completed task title update is silent and asks to retain the attention channel', async () => {
   const url = 'cherrystudio:///?sessionId=s';
-  const surface = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), url);
+  const surface = runtime.createPresenter('reply').start(props('responding'), url);
   runtime.acquire('chat');
   await flush();
   setAppState('background');
@@ -986,7 +996,7 @@ test.each(['new surface', 'reused surface'] as const)(
   'a silent terminal update on the next turn does not retain the previous attention channel (%s)',
   async (surfaceKind) => {
     const url = 'cherrystudio:///?sessionId=s';
-    const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+    const presenter = runtime.createPresenter('reply');
     const first = presenter.start(props('responding'), url);
     runtime.acquire('chat');
     await flush();
@@ -1014,9 +1024,7 @@ test.each(['new surface', 'reused surface'] as const)(
 );
 
 test('ending a task retries a rejected terminal notification with its alert', async () => {
-  const surface = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'));
+  const surface = runtime.createPresenter('reply').start(props('responding'));
   runtime.acquire('chat');
   await flush();
   setAppState('background');
@@ -1037,9 +1045,7 @@ test('ending a task retries a rejected terminal notification with its alert', as
 test.each(['failed', 'awaiting-approval'] as const)(
   'retrying a rejected %s notification does not repeat foreground attention',
   async (phase) => {
-    const surface = runtime
-      .createPresenter<BackgroundReplyActivityProps>()
-      .start(props('responding'));
+    const surface = runtime.createPresenter('reply').start(props('responding'));
     runtime.acquire('chat');
     await flush();
     const delivery = mockTaskNative.showBackgroundTaskNotification;
@@ -1066,7 +1072,7 @@ test('notification submission settles before final delivery resolves', async () 
         submit = resolve;
       }),
   );
-  const surface = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('completed'));
+  const surface = runtime.createPresenter('reply').start(props('completed'));
   let settled = false;
   const delivery = surface.end('default', props('completed')).then(() => {
     settled = true;
@@ -1135,9 +1141,7 @@ test('a connection stays foreground after a remote task completes and keeps its 
   const connectionLease = runtime.acquire('remote.connection');
   await delivery;
   const connectionId = mockTaskIds.get(connectionNotification.key)!;
-  const task = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), 'task');
+  const task = runtime.createPresenter('reply').start(props('responding'), 'task');
   const taskLease = runtime.acquire('remote.chat');
   await flush();
   await task.end('default', props('completed'));
@@ -1186,9 +1190,7 @@ test('disconnecting a remote connection transfers protection to local work witho
   const connectionLease = runtime.acquire('remote.connection');
   await runtime.setRemoteConnections([connectionNotification]);
   const connectionId = mockTaskIds.get(connectionNotification.key)!;
-  const local = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
-    .start(props('responding'), 'local');
+  const local = runtime.createPresenter('reply').start(props('responding'), 'local');
   const interrupted = jest.fn();
   const localLease = runtime.acquire('local.chat', interrupted);
   await flush();
@@ -1229,7 +1231,7 @@ test('PC connection status follows its unfinished sessions and returns to connec
   runtime.acquire('remote.connection');
   await runtime.setRemoteConnections([connectionNotification]);
   const id = mockTaskIds.get(connectionNotification.key)!;
-  const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+  const presenter = runtime.createPresenter('reply');
   const first = presenter.start(
     props('preparing'),
     'cherrystudio-dev://remote?connectionId=pc&sessionId=first',
@@ -1269,7 +1271,7 @@ test('local and other PC sessions do not change a connection status; cancellatio
   runtime.acquire('remote.connection');
   await runtime.setRemoteConnections([connectionNotification]);
   const id = mockTaskIds.get(connectionNotification.key)!;
-  const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+  const presenter = runtime.createPresenter('reply');
   presenter.start(props('responding'), 'cherrystudio-dev:///?sessionId=local');
   presenter.start(
     props('responding'),
@@ -1291,7 +1293,7 @@ test('local and other PC sessions do not change a connection status; cancellatio
 });
 
 test('task notices mark whether the task runs on the PC or on this phone', async () => {
-  const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+  const presenter = runtime.createPresenter('reply');
   presenter.start(props('responding'), 'cherrystudio-dev:///?sessionId=local');
   presenter.start(
     props('responding'),
@@ -1310,7 +1312,7 @@ test('task notices mark whether the task runs on the PC or on this phone', async
 
 test('alerts once per request, including consecutive questions without an intervening running phase', async () => {
   const activity = runtime
-    .createPresenter<BackgroundReplyActivityProps>()
+    .createPresenter('reply')
     .start(props('responding'), 'cherrystudio:///?sessionId=s');
   runtime.acquire('chat');
   await flush();

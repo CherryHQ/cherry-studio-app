@@ -58,6 +58,7 @@ export type ReplyAttentionNotificationEvent = {
 
 export type ReplyCompletionNotificationEnvironment = {
   hasProgressActivity(): boolean;
+  hasEnabledReplyNotifications(): boolean;
   getNotificationMode: GetTaskNotificationMode;
   onForegroundAttention?: (attention: ForegroundActivityAttention) => void;
 };
@@ -74,7 +75,7 @@ export type ReplyCompletionNotificationEnvironment = {
  */
 export function createReplyCompletionNotifier(
   environment: ReplyCompletionNotificationEnvironment,
-): ReplyCompletionNotifier & { dismissAll(): Promise<void> } {
+): ReplyCompletionNotifier & { dismissDisabledNotifications(): Promise<void> } {
   let notifications: Notifications | undefined;
   let permissionRequested = false;
 
@@ -98,11 +99,7 @@ export function createReplyCompletionNotifier(
   };
 
   const requestPermissionOnce = async (isCurrent: () => boolean): Promise<void> => {
-    const canRequest = () =>
-      isCurrent() &&
-      (environment.getNotificationMode('completed') !== 'off' ||
-        environment.getNotificationMode('failed') !== 'off' ||
-        environment.getNotificationMode('awaiting-answer') !== 'off');
+    const canRequest = () => isCurrent() && environment.hasEnabledReplyNotifications();
     if (permissionRequested || !isForeground() || !canRequest()) return;
     permissionRequested = true;
     try {
@@ -130,14 +127,23 @@ export function createReplyCompletionNotifier(
   const attentionId = (deepLinkUrl: string): string =>
     `cherry-attention-${encodeURIComponent(deepLinkUrl)}`;
 
-  const dismissAll = async (): Promise<void> => {
+  const dismissDisabledNotifications = async (): Promise<void> => {
+    if (environment.getNotificationMode('awaiting-answer') !== 'off') return;
     try {
       const center = loadNotifications();
       const delivered = await center.getPresentedNotificationsAsync();
-      if (environment.getNotificationMode() !== 'off') return;
+      // Preferences can change again while the system enumerates delivered notifications.
+      const shouldDismissAll = environment.getNotificationMode() === 'off';
+      if (!shouldDismissAll && environment.getNotificationMode('awaiting-answer') !== 'off') return;
       await Promise.all(
         delivered
-          .filter(({ request }) => request.content.data?.owner === BACKGROUND_NOTIFICATION_OWNER)
+          .filter(({ request }) => {
+            const data = request.content.data;
+            return (
+              data?.owner === BACKGROUND_NOTIFICATION_OWNER &&
+              (shouldDismissAll || data.attention === true)
+            );
+          })
           .map(({ request }) => center.dismissNotificationAsync(request.identifier)),
       );
     } catch (error) {
@@ -274,7 +280,7 @@ export function createReplyCompletionNotifier(
   };
 
   return {
-    dismissAll,
+    dismissDisabledNotifications,
     requestPermissionOnce,
     notifyTurnFinished,
     dismissDestination,

@@ -6,9 +6,17 @@ import { useRouter } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
-import { usePreference, useBackgroundExecutionStatus } from '@/frontend/data/hooks';
+import {
+  usePreference,
+  useBackgroundExecutionStatus,
+  useMultiplePreferences,
+} from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
 import { getAppState, observeAppLifecycle } from '@/frontend/utils/appLifecycle';
+import {
+  hasEnabledReplyNotifications,
+  REPLY_NOTIFICATION_PREFERENCES,
+} from '@/shared/backgroundActivity/attention';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 
 import {
@@ -25,7 +33,9 @@ export function BackgroundActivityBridge() {
   const { t } = useI18n();
   const router = useRouter();
   const status = useBackgroundExecutionStatus();
-  const [notificationsEnabled] = usePreference('chat.notifications.enabled');
+  const [notifications] = useMultiplePreferences(REPLY_NOTIFICATION_PREFERENCES);
+  const shouldWaitForPermission =
+    Platform.OS === 'ios' ? hasEnabledReplyNotifications(notifications) : notifications.enabled;
   const [hasSeenGuidance, setHasSeenGuidance] = usePreference('app.background_run_guidance.seen');
   const [audioConsent, setAudioConsent] = usePreference('app.background_audio.consent');
   const hasShownGuidance = useRef(false);
@@ -46,8 +56,9 @@ export function BackgroundActivityBridge() {
     let cancelled = false;
     const showGuidance = () => {
       if (getAppState() !== 'active') return;
-      // With task notifications off there is no permission sheet to wait for.
-      const permissionCheck = notificationsEnabled ? getPermissionsAsync() : Promise.resolve(null);
+      const permissionCheck = shouldWaitForPermission
+        ? getPermissionsAsync()
+        : Promise.resolve(null);
       void permissionCheck
         .then((permission) => {
           // Let the native permission sheet settle before presenting guidance.
@@ -101,7 +112,7 @@ export function BackgroundActivityBridge() {
     alert,
     audioConsent,
     hasSeenGuidance,
-    notificationsEnabled,
+    shouldWaitForPermission,
     router,
     setAudioConsent,
     setHasSeenGuidance,

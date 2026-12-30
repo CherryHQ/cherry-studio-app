@@ -238,23 +238,30 @@ test('Android exposes independent service protection and never shows the iOS aud
   expect(mockRequestNotificationPermission).not.toHaveBeenCalled();
 });
 
-test('leaves the committed value visible and reports a failed write', async () => {
-  saved.set(preferenceKey, true);
+test.each([
+  [preferenceKey, titleKey, 'backgroundRun.saveFailed'],
+  [
+    'chat.decision_notifications.enabled',
+    'settings.notifications.decisions',
+    'settings.notifications.saveFailed',
+  ],
+] as const)('leaves %s unchanged on a failed write', async (key, label, failure) => {
+  saved.set(key, true);
   render('ios', '26.0');
-  const row = continuedProcessingSwitches()[0]!;
+  const row = renderer.root.findByProps({ label });
   const write = Promise.withResolvers<void>();
   setPreference.mockReturnValueOnce(write.promise);
 
   act(() => row.props.onValueChange(false));
-  expect(setPreference).toHaveBeenLastCalledWith(preferenceKey, false, { optimistic: false });
+  expect(setPreference).toHaveBeenLastCalledWith(key, false, { optimistic: false });
   expect(row.props.value).toBe(true);
   expect(mockShowToast).not.toHaveBeenCalled();
 
   await act(async () => write.reject(new Error('Write failed')));
-  expect(saved.get(preferenceKey)).toBe(true);
+  expect(saved.get(key)).toBe(true);
   expect(row.props.value).toBe(true);
   expect(mockShowToast).toHaveBeenCalledWith({
-    label: 'backgroundRun.saveFailed',
+    label: failure,
     variant: 'danger',
   });
 });
