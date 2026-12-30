@@ -5,16 +5,13 @@ import type { AgentSummary, WorkspaceSummary } from '@/frontend/appShell/convers
 import {
   getRemoteAgentControlCapabilities,
   type RemoteConversationSnapshot,
+  resolveRemoteComposerEffortState,
+  resolveRemoteComposerModelState,
   type useConversationDraft,
   type useRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
-
-import {
-  resolveRemoteComposerEffortState,
-  resolveRemoteComposerModelState,
-} from './remoteControlsPresentation';
 
 type ScopedFlag = { scopeKey: string; active: boolean };
 type ScopedEffort = { scopeKey: string; controlId: string; value: string };

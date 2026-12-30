@@ -3,8 +3,6 @@ import { ContentStack, StateRegion } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { Keyboard } from 'react-native';
 
-import type { AgentRef } from '@/frontend/appShell/conversation';
-import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
 import { SearchRow } from '@/frontend/components/InlineSearch/SearchRow';
 import {
   buildModelPickerListItems,
@@ -14,12 +12,14 @@ import {
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteModelOption, RemoteModelSelection } from '@/shared/contracts/remoteAgent';
 
+import type { AgentRef } from '../../contracts';
 import { getRemoteModelPickerBadges } from '../remoteControlsPresentation';
 import {
   isRemoteNativeModel,
   remoteModelChoiceKey,
   resolveRemoteModelAvatarProps,
 } from '../remoteModelDisplay';
+import { useRemoteModels } from '../useRemoteModelCatalog';
 
 export function RemoteModelPicker({
   agent,

@@ -1,11 +1,3 @@
-import type { AgentSummary } from '@/frontend/appShell/conversation';
-import {
-  type ConversationDraft,
-  getRemoteAgentControlCapabilities,
-  type RemoteConversationSnapshot,
-  normalizeRemoteEffortOptions,
-  resolveRemoteEffortSelection,
-} from '@/frontend/appShell/conversation/remote';
 import type { ModelPickerBadge } from '@/frontend/components/ModelPicker';
 import type { TextKey, Translate } from '@/frontend/i18n';
 import {
@@ -22,6 +14,13 @@ import {
   type RemoteSessionControls,
 } from '@/shared/contracts/remoteAgent';
 
+import type { AgentSummary } from '../contracts';
+import type { ConversationDraft, RemoteConversationSnapshot } from './remoteContracts';
+import {
+  getRemoteAgentControlCapabilities,
+  normalizeRemoteEffortOptions,
+  resolveRemoteEffortSelection,
+} from './remoteControls';
 import type { RemoteModelDisplayIdentity } from './remoteModelDisplay';
 
 const EFFORT_LABEL_KEYS: Readonly<Record<string, TextKey>> = {

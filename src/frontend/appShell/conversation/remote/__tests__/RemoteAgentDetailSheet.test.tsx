@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { AgentRef, AgentSummary } from '@/frontend/appShell/conversation';
-import { useRemoteAgentDetail } from '@/frontend/appShell/conversation/remote';
 import type { RemoteAgentDetail, RemoteModelOption } from '@/shared/contracts/remoteAgent';
 
+import type { AgentRef, AgentSummary } from '../../contracts';
 import { RemoteAgentDetailSheet } from '../RemoteAgentDetailSheet';
+import { useRemoteAgentDetail } from '../useRemoteAgentDetail';
 
 const mockAlertConfirm = jest.fn();
 const mockToastShow = jest.fn();
@@ -29,8 +29,7 @@ jest.mock('../RemoteModelPicker', () => ({
     return React.createElement('RemoteModelPickerMock', props);
   },
 }));
-jest.mock('@/frontend/appShell/conversation/remote', () => ({
-  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControls'),
+jest.mock('../useRemoteAgentDetail', () => ({
   useRemoteAgentDetail: jest.fn(),
 }));
 jest.mock('@cherrystudio/ui/layout', () => ({

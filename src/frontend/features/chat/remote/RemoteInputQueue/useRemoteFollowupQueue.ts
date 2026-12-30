@@ -1,5 +1,5 @@
-import { useToast } from '@cherrystudio/ui/components';
-import { useCallback, useState } from 'react';
+import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   type RemoteFollowupActions,
@@ -12,26 +12,42 @@ type BusyFollowupItem = { id: string; kind: 'submit' | 'remove' };
 
 /**
  * Co-located controller hook for `RemoteInputQueue`: owns queue expand/preview state,
- * in-flight mutation locking, steer/withdraw/take-back/reorder orchestration, and error toasts.
+ * in-flight mutation locking, steer/withdraw/take-back/reorder orchestration, draft-conflict
+ * confirmation, and error toasts.
  */
 export function useRemoteFollowupQueue({
   sessionId,
   activeExecutionId,
   summary,
   actions,
+  hasComposerDraft,
   onTakeBack,
 }: {
   sessionId?: string;
   activeExecutionId?: string;
   summary?: RemoteFollowupSummary;
   actions?: RemoteFollowupActions;
+  hasComposerDraft?: () => boolean;
   onTakeBack?: (text: string) => void;
 }) {
   const { t } = useI18n();
+  const { alert } = useAlert();
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(true);
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [previewSessionId, setPreviewSessionId] = useState(sessionId);
+  if (previewSessionId !== sessionId) {
+    setPreviewSessionId(sessionId);
+    setPreviewId(null);
+  }
   const [busyItem, setBusyItem] = useState<BusyFollowupItem | null>(null);
+  const latestRef = useRef({ mounted: true, sessionId });
+  useLayoutEffect(() => {
+    latestRef.current = { mounted: true, sessionId };
+    return () => {
+      latestRef.current.mounted = false;
+    };
+  }, [sessionId]);
 
   const visible = Boolean(sessionId && summary && summary.count > 0 && actions);
   const query = useRemoteFollowups(sessionId, summary?.revision, visible);
@@ -70,6 +86,7 @@ export function useRemoteFollowupQueue({
   const handleWithdraw = useCallback(
     async (item: RemoteFollowupItem, takeBack = false) => {
       if (!actions || busyItem) return;
+      const targetSessionId = sessionId;
       setBusyItem({ id: item.followupId, kind: 'remove' });
       try {
         const result = await actions.withdraw.execute({
@@ -78,15 +95,40 @@ export function useRemoteFollowupQueue({
         });
         if (result.state !== 'applied') notifyFailure();
         else {
-          setPreviewId((current) => (current === item.followupId ? null : current));
-          if (takeBack && item.text && item.attachments.length === 0) onTakeBack?.(item.text);
+          if (latestRef.current.mounted && latestRef.current.sessionId === targetSessionId) {
+            setPreviewId((current) => (current === item.followupId ? null : current));
+            if (takeBack && item.text && item.attachments.length === 0) onTakeBack?.(item.text);
+          }
           void query.refetch();
         }
       } finally {
         setBusyItem(null);
       }
     },
-    [actions, busyItem, notifyFailure, onTakeBack, query],
+    [actions, busyItem, notifyFailure, onTakeBack, query, sessionId],
+  );
+
+  const handleTakeBack = useCallback(
+    (item: RemoteFollowupItem) => {
+      if (!actions || busyItem) return;
+      const targetSessionId = sessionId;
+      if (hasComposerDraft?.()) {
+        alert.confirm({
+          title: t('chat.queue.draftConflict'),
+          confirmLabel: t('chat.queue.replaceDraft'),
+          cancelLabel: t('chat.queue.cancelTakeBack'),
+          role: 'destructive',
+          onConfirm: () => {
+            if (latestRef.current.mounted && latestRef.current.sessionId === targetSessionId) {
+              void handleWithdraw(item, true);
+            }
+          },
+        });
+        return;
+      }
+      void handleWithdraw(item, true);
+    },
+    [actions, alert, busyItem, handleWithdraw, hasComposerDraft, sessionId, t],
   );
 
   const handlePromoteToTop = useCallback(
@@ -122,19 +164,22 @@ export function useRemoteFollowupQueue({
   const openPreview = useCallback((id: string) => setPreviewId(id), []);
   const closePreview = useCallback(() => setPreviewId(null), []);
 
-  const canTakeBackPreview = Boolean(
-    onTakeBack && previewItem && previewItem.text.trim() && previewItem.attachments.length === 0,
+  const canTakeBackItem = useCallback(
+    (item: RemoteFollowupItem) =>
+      Boolean(onTakeBack && item.text.trim() && item.attachments.length === 0),
+    [onTakeBack],
   );
 
   return {
     busyItem,
     canSteer,
-    canTakeBackPreview,
+    canTakeBackItem,
     closePreview,
     count: items.length || summary?.count || 0,
     expanded,
     handleItemSubmit,
     handleSteer,
+    handleTakeBack,
     handleWithdraw,
     items,
     openPreview,

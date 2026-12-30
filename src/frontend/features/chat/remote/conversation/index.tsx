@@ -21,6 +21,7 @@ import {
 import {
   type RemoteConversationSnapshot,
   type RemoteConversationSource,
+  RemoteAgentDetailSheet,
   remoteDraftKey,
   useConversation,
   useRemoteAgentAvatarUri,
@@ -40,7 +41,6 @@ import { AgentAvatar } from '@/frontend/components/Avatar';
 import { useI18n } from '@/frontend/i18n';
 
 import { ChatScreenFrame } from '../../components/ChatScreenFrame';
-import { RemoteAgentDetailSheet } from '../RemoteAgentDetailSheet';
 import { RemoteConversationBody, useRemoteConversation } from '../RemoteConversationBody';
 import { useRemoteChatNavigation } from '../useRemoteChatNavigation';
 import { useRemoteHeaderController } from './useRemoteHeaderController';

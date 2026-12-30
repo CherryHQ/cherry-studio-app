@@ -365,4 +365,24 @@ describe('ChatSourceProvider', () => {
     expect(snapshot.source).toBe('remote');
     expect(mockReplace).not.toHaveBeenCalled();
   });
+
+  test('openRemote preserves the previous local session and navigates to the desktop agent', () => {
+    mockConnections = [{ id: 'pc1', status: 'paired' }];
+    navigate('/', { sessionId: 'local-1' });
+    render();
+
+    act(() => snapshot.openRemote({ connectionId: 'pc1', agentId: 'desktop-agent-1' }));
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/remote',
+      params: expect.objectContaining({ connectionId: 'pc1', agentId: 'desktop-agent-1' }),
+    });
+
+    navigate('/remote', { connectionId: 'pc1', agentId: 'desktop-agent-1' });
+    rerender();
+    act(() => snapshot.selectDevice());
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/',
+      params: expect.objectContaining({ sessionId: 'local-1' }),
+    });
+  });
 });

@@ -18,8 +18,11 @@ import {
 } from '@/frontend/appShell/conversation';
 import {
   type DraftId,
+  getRemoteEffortLabel,
   type RemoteDraftHandoff,
   type RemoteConversationSnapshot,
+  RemoteModelPicker,
+  resolveRemoteModelAvatarProps,
   restoreRemoteInput,
   type useConversationDraft,
   useRemoteDraftAttachmentRecovery,
@@ -50,10 +53,7 @@ import {
 import { toAgentInputParts } from '../../components/ChatInput/utils/agentInputParts';
 import { ConversationActionError, conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from '../RemoteComposerMenu';
-import { getRemoteEffortLabel } from '../remoteControlsPresentation';
 import { RemoteInputQueue } from '../RemoteInputQueue';
-import { resolveRemoteModelAvatarProps } from '../remoteModelDisplay';
-import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 import { useRemoteComposerControls } from '../useRemoteComposerControls';
 
@@ -141,7 +141,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   const attachments = useComposerAttachments();
   const hasContent = useComposerHasSendableContent();
   const files = useBackendModule('file');
-  const { setDraft, addAttachments } = useComposerActions();
+  const { getState, setAttachments, setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
   const [choosingModel, setChoosingModel] = useState(false);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
@@ -309,7 +309,14 @@ export const RemoteComposer = memo(function RemoteComposer({
         <RemoteInputQueue
           actions={followupActions}
           activeExecutionId={activeExecutionId}
-          onTakeBack={(text) => setDraft((current) => [text, current].filter(Boolean).join('\n'))}
+          hasComposerDraft={() => {
+            const current = getState();
+            return current.draft.length > 0 || current.attachments.length > 0;
+          }}
+          onTakeBack={(text) => {
+            setDraft(text);
+            setAttachments([]);
+          }}
           sessionId={sessionId}
           summary={followupsSummary}
         />

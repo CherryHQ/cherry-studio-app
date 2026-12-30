@@ -6,6 +6,7 @@ import type { RemoteFollowupItem, RemoteFollowupSummary } from '@/shared/contrac
 
 import { RemoteInputQueue } from '../RemoteInputQueue';
 
+const mockAlertConfirm = jest.fn();
 const mockToastShow = jest.fn();
 const mockRefetch = jest.fn();
 let mockFollowupState: {
@@ -14,6 +15,7 @@ let mockFollowupState: {
   refetch: jest.Mock;
 };
 
+jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -33,6 +35,7 @@ jest.mock('@cherrystudio/ui/layout', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = require('react');
   return {
+    useAlert: () => ({ alert: { confirm: mockAlertConfirm } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
     Button: ({
       children,
@@ -230,5 +233,52 @@ describe('RemoteInputQueue', () => {
       expectedOrder: ['f-text', 'f-att'],
       order: ['f-att', 'f-text'],
     });
+  });
+
+  it('asks for confirmation before replacing an existing composer draft on take-back', async () => {
+    const actions = makeActions();
+    const onTakeBack = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <RemoteInputQueue
+          actions={actions}
+          activeExecutionId="exec-1"
+          hasComposerDraft={() => true}
+          onTakeBack={onTakeBack}
+          sessionId="sess-1"
+          summary={baseSummary}
+        />,
+      );
+    });
+
+    const items = renderer.root.findAllByType('InputQueueItem' as never);
+    act(() => {
+      items[0]!.props.preview.onPress();
+    });
+    const takeBackBtn = renderer.root.find(
+      (node) => node.type === 'Button' && node.props.testID === 'remote-queue-take-back',
+    );
+    await act(async () => {
+      takeBackBtn.props.onPress();
+    });
+
+    expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
+    expect(mockAlertConfirm.mock.calls[0][0]).toMatchObject({
+      title: 'chat.queue.draftConflict',
+      confirmLabel: 'chat.queue.replaceDraft',
+      cancelLabel: 'chat.queue.cancelTakeBack',
+      role: 'destructive',
+    });
+    expect(actions.withdraw.execute).not.toHaveBeenCalled();
+
+    await act(async () => {
+      mockAlertConfirm.mock.calls[0][0].onConfirm();
+    });
+    expect(actions.withdraw.execute).toHaveBeenCalledWith({
+      followupId: 'f-text',
+      expectedRevision: '1',
+    });
+    expect(onTakeBack).toHaveBeenCalledWith('Follow up with tests');
   });
 });

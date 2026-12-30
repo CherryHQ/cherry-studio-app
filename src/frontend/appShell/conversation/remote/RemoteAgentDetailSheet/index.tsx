@@ -8,7 +8,6 @@ import {
 } from '@cherrystudio/ui/components';
 import { Inline, StateRegion, avatarMetrics } from '@cherrystudio/ui/layout';
 
-import type { AgentSummary } from '@/frontend/appShell/conversation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useI18n } from '@/frontend/i18n';
@@ -18,6 +17,8 @@ import type {
   RemoteServiceTier,
 } from '@/shared/contracts/remoteAgent';
 
+import { AgentCapabilitySections } from '../../AgentCapabilitySections';
+import type { AgentSummary } from '../../contracts';
 import { resolveRemoteModelAvatarProps } from '../remoteModelDisplay';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { useRemoteAgentDetailController } from './useRemoteAgentDetailController';
@@ -266,53 +267,23 @@ export function RemoteAgentDetailSheet({
             </Section>
           ) : null}
 
-          {detail.skills?.length ? (
-            <Section title={t('skills.title')}>
-              {detail.skills.map((skill) => (
-                <Section.Item
-                  key={skill.id}
-                  label={skill.name}
-                  trailing={
-                    <Typography.Compact align="right" tone={skill.enabled ? 'default' : 'muted'}>
-                      {t(skill.enabled ? 'teamAgent.enabled' : 'teamAgent.disabled')}
-                    </Typography.Compact>
-                  }
-                />
-              ))}
-            </Section>
-          ) : null}
-
-          {detail.mcps?.length ? (
-            <Section title="MCP">
-              {detail.mcps.map((server) => (
-                <Section.Item
-                  key={server.id}
-                  label={server.name}
-                  trailing={
-                    <Typography.Compact align="right" tone={server.enabled ? 'default' : 'muted'}>
-                      {t(server.enabled ? 'teamAgent.enabled' : 'teamAgent.disabled')}
-                    </Typography.Compact>
-                  }
-                />
-              ))}
-            </Section>
-          ) : null}
-
-          {detail.knowledgeBases?.length ? (
-            <Section title={t('remoteAgent.detail.knowledgeBases')}>
-              {detail.knowledgeBases.map((kb) => (
-                <Section.Item
-                  key={kb.id}
-                  label={kb.name}
-                  trailing={
-                    <Typography.Compact align="right" tone={kb.enabled ? 'default' : 'muted'}>
-                      {t(kb.enabled ? 'teamAgent.enabled' : 'teamAgent.disabled')}
-                    </Typography.Compact>
-                  }
-                />
-              ))}
-            </Section>
-          ) : null}
+          <AgentCapabilitySections
+            skills={detail.skills?.map((skill) => ({
+              key: skill.id,
+              name: skill.name,
+              enabled: skill.enabled,
+            }))}
+            mcps={detail.mcps?.map((server) => ({
+              key: server.id,
+              name: server.name,
+              enabled: server.enabled,
+            }))}
+            knowledgeBases={detail.knowledgeBases?.map((kb) => ({
+              key: kb.id,
+              name: kb.name,
+              enabled: kb.enabled,
+            }))}
+          />
 
           <Profile.Note>
             {t(

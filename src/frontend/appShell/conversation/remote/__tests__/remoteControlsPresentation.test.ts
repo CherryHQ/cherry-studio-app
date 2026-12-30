@@ -1,5 +1,3 @@
-import type { AgentRef, AgentSummary } from '@/frontend/appShell/conversation';
-import type { RemoteConversationSnapshot } from '@/frontend/appShell/conversation/remote';
 import type { Translate } from '@/frontend/i18n';
 import type {
   RemoteModelOption,
@@ -7,6 +5,8 @@ import type {
   RemoteSessionControls,
 } from '@/shared/contracts/remoteAgent';
 
+import type { AgentRef, AgentSummary } from '../../contracts';
+import type { RemoteConversationSnapshot } from '../remoteContracts';
 import {
   dedupeRemotePermissionOptions,
   getRemoteEffortLabel,

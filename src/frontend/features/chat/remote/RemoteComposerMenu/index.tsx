@@ -14,12 +14,14 @@ import { type RefObject, useRef } from 'react';
 import { type ViewInstance } from 'react-native';
 
 import type { useConversationWorkspaces, WorkspaceSummary } from '@/frontend/appShell/conversation';
-import { isFullAccessPermissionMode } from '@/frontend/appShell/conversation/remote';
+import {
+  isFullAccessPermissionMode,
+  useConfirmRemoteRiskAction,
+} from '@/frontend/appShell/conversation/remote';
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteSessionConfigOption } from '@/shared/contracts/remoteAgent';
 
 import { ChatToolsMenu } from '../../components/ChatToolsMenu';
-import { useConfirmRemoteRiskAction } from '../useConfirmRemoteRiskAction';
 
 export const REMOTE_MAX_ATTACHMENTS = 8;
 

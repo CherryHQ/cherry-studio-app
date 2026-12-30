@@ -52,3 +52,12 @@ export {
 export { restoreRemoteInput } from './restoreRemoteInput';
 export { useRemoteDraftPromotion } from './useRemoteDraftPromotion';
 export { useRemoteDraftAttachmentRecovery } from './useRemoteDraftAttachmentRecovery';
+export { RemoteAgentDetailSheet, type RemoteAgentDetailSheetProps } from './RemoteAgentDetailSheet';
+export { RemoteModelPicker } from './RemoteModelPicker';
+export { resolveRemoteModelAvatarProps } from './remoteModelDisplay';
+export {
+  getRemoteEffortLabel,
+  resolveRemoteComposerEffortState,
+  resolveRemoteComposerModelState,
+} from './remoteControlsPresentation';
+export { useConfirmRemoteRiskAction } from './useConfirmRemoteRiskAction';

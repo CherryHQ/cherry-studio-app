@@ -1,4 +1,4 @@
-import { BottomSheet, Button, InputQueue, Typography } from '@cherrystudio/ui/components';
+import { InputQueue, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 
@@ -6,6 +6,7 @@ import type { RemoteFollowupActions } from '@/frontend/appShell/conversation/rem
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteFollowupSummary } from '@/shared/contracts/remoteAgent';
 
+import { QueuedInputPreviewSheet } from '../../components/ChatInput/components/QueuedInputPreviewSheet';
 import { useRemoteFollowupQueue } from './useRemoteFollowupQueue';
 
 export type RemoteInputQueueProps = {
@@ -13,32 +14,33 @@ export type RemoteInputQueueProps = {
   activeExecutionId?: string;
   summary?: RemoteFollowupSummary;
   actions?: RemoteFollowupActions;
+  hasComposerDraft?: () => boolean;
   onTakeBack?: (text: string) => void;
 };
 
 /**
- * In-flight follow-up queue for desktop sessions (`#30711`), reusing CherryUI `InputQueue` and
- * matching local `QueuedInputPreview` layout and actions.
+ * In-flight follow-up queue for desktop sessions (`#30711`), reusing CherryUI `InputQueue` and the
+ * shared `QueuedInputPreviewSheet` shell from local chat.
  */
 export const RemoteInputQueue = memo(function RemoteInputQueue({
   sessionId,
   activeExecutionId,
   summary,
   actions,
+  hasComposerDraft,
   onTakeBack,
 }: RemoteInputQueueProps) {
   const { t } = useI18n();
   const queue = useRemoteFollowupQueue({
     actions,
     activeExecutionId,
+    hasComposerDraft,
     onTakeBack,
     sessionId,
     summary,
   });
 
   if (!queue.visible || !summary) return null;
-
-  const { previewItem } = queue;
 
   return (
     <>
@@ -80,68 +82,44 @@ export const RemoteInputQueue = memo(function RemoteInputQueue({
         })}
       </InputQueue>
 
-      <BottomSheet
-        closeAction={{ accessibilityLabel: t('common.close') }}
-        footer={
-          previewItem ? (
-            <ContentStack gap="compact">
-              {queue.canTakeBackPreview ? (
-                <Button
-                  accessibilityLabel={t('chat.queue.takeBack')}
-                  disabled={queue.previewBusy}
-                  loading={queue.previewBusy}
-                  onPress={() => void queue.handleWithdraw(previewItem, true)}
-                  testID="remote-queue-take-back"
-                >
-                  {t('chat.queue.takeBack')}
-                </Button>
-              ) : queue.canSteer ? (
-                <Button
-                  accessibilityLabel={t('chat.queue.steer')}
-                  disabled={queue.previewBusy}
-                  loading={queue.previewBusy}
-                  onPress={() => void queue.handleSteer(previewItem)}
-                  testID="remote-queue-preview-steer"
-                >
-                  {t('chat.queue.steer')}
-                </Button>
-              ) : null}
-              <Button
-                accessibilityLabel={t('common.remove')}
-                disabled={queue.previewBusy}
-                onPress={() => void queue.handleWithdraw(previewItem)}
-                testID="remote-queue-detail-remove"
-                variant="ghost"
-              >
-                {t('common.remove')}
-              </Button>
-            </ContentStack>
-          ) : undefined
-        }
+      <QueuedInputPreviewSheet
+        item={queue.previewItem}
         onClose={queue.closePreview}
-        open={Boolean(previewItem)}
+        onRemove={(item) => void queue.handleWithdraw(item)}
+        pending={queue.previewBusy}
         presentation="overlay"
-        size="large"
-        testID="remote-queue-preview-sheet"
-        title={t('chat.queue.preview')}
-      >
-        {previewItem ? (
-          <InputQueue.Preview>
-            {previewItem.text.trim() ? (
-              <Typography.Body selectable>{previewItem.text}</Typography.Body>
-            ) : null}
-            {previewItem.attachments.length > 0 ? (
+        primaryAction={(item) =>
+          queue.canTakeBackItem(item)
+            ? {
+                label: t('chat.queue.takeBack'),
+                onPress: () => queue.handleTakeBack(item),
+                testID: 'remote-queue-take-back',
+              }
+            : queue.canSteer
+              ? {
+                  label: t('chat.queue.steer'),
+                  onPress: () => void queue.handleSteer(item),
+                  testID: 'remote-queue-preview-steer',
+                }
+              : undefined
+        }
+        removeTestID="remote-queue-detail-remove"
+        renderContent={(item) => (
+          <>
+            {item.text.trim() ? <Typography.Body selectable>{item.text}</Typography.Body> : null}
+            {item.attachments.length > 0 ? (
               <ContentStack gap="compact">
-                {previewItem.attachments.map((attachment) => (
+                {item.attachments.map((attachment) => (
                   <Typography.Description key={attachment.attachmentId}>
                     {attachment.filename}
                   </Typography.Description>
                 ))}
               </ContentStack>
             ) : null}
-          </InputQueue.Preview>
-        ) : null}
-      </BottomSheet>
+          </>
+        )}
+        testID="remote-queue-preview-sheet"
+      />
     </>
   );
 });

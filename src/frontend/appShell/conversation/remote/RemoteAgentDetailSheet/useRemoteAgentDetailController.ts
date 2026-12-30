@@ -2,12 +2,6 @@ import { useToast } from '@cherrystudio/ui/components';
 import { useCallback, useMemo, useState } from 'react';
 import { Keyboard } from 'react-native';
 
-import type { AgentSummary } from '@/frontend/appShell/conversation';
-import {
-  getRemoteAgentControlCapabilities,
-  isFullAccessPermissionMode,
-  useRemoteAgentDetail,
-} from '@/frontend/appShell/conversation/remote';
 import { useI18n } from '@/frontend/i18n';
 import {
   REMOTE_SERVICE_TIERS,
@@ -18,6 +12,8 @@ import {
   type RemoteServiceTier,
 } from '@/shared/contracts/remoteAgent';
 
+import type { AgentSummary } from '../../contracts';
+import { getRemoteAgentControlCapabilities, isFullAccessPermissionMode } from '../remoteControls';
 import {
   dedupeRemotePermissionOptions,
   getRemotePermissionModeDescription,
@@ -27,6 +23,7 @@ import {
   getRemoteServiceTierLabel,
 } from '../remoteControlsPresentation';
 import { useConfirmRemoteRiskAction } from '../useConfirmRemoteRiskAction';
+import { useRemoteAgentDetail } from '../useRemoteAgentDetail';
 
 export type RemoteAgentDetailSubSheet = 'model' | 'permission' | 'effort' | 'serviceTier' | null;
 

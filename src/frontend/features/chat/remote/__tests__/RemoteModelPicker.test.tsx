@@ -3,7 +3,8 @@ import { type ComponentProps, type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AgentRef } from '@/frontend/appShell/conversation';
-import { useRemoteModels } from '@/frontend/appShell/conversation/remote';
+import { RemoteModelPicker } from '@/frontend/appShell/conversation/remote';
+import { useRemoteModels } from '@/frontend/appShell/conversation/remote/useRemoteModelCatalog';
 import {
   ComposerModelPillButton,
   ComposerSurface,
@@ -17,7 +18,6 @@ import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import { conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposer } from '../RemoteComposer';
-import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
 const mockText = createComposerValue('');
@@ -57,9 +57,14 @@ jest.mock('@/frontend/appShell/navigation', () => ({
 }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
 jest.mock('@/frontend/data/hooks', () => ({ useAutoLoadNextPage: () => undefined }));
+jest.mock('@/frontend/appShell/conversation/remote/useRemoteModelCatalog', () => ({
+  useRemoteModels: jest.fn(),
+}));
 jest.mock('@/frontend/appShell/conversation/remote', () => ({
   ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControls'),
-  useRemoteModels: jest.fn(),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControlsPresentation'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteModelDisplay'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/RemoteModelPicker'),
   useRemoteDraftAttachmentRecovery: () => undefined,
   useRemoteDraftPromotion: () => undefined,
 }));

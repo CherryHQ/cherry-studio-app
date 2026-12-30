@@ -28,6 +28,7 @@ jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/appShell/conversation/remote', () => ({
   ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControls'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/useConfirmRemoteRiskAction'),
 }));
 
 jest.mock('@test/cherry-ui/tactile-pressable', () =>
