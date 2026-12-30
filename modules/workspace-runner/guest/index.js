@@ -186,9 +186,13 @@ fi
 
 /** Each successful run has a durable boundary, even when the next command reuses Linux. */
 export async function withWorkspace(sdk, options, task, session) {
+  const resumed = !!session?.current;
   const machine = session?.current ?? (await boot(sdk, options));
   const { vm, disk, store } = machine;
-  if (session) session.current = undefined;
+  if (session) {
+    session.current = undefined;
+    machine.lifecycle = { kernel: resumed ? 'resumed' : 'started' };
+  }
   let result;
   function checkpoint() {
     const length = store.finish();
@@ -214,11 +218,19 @@ export async function withWorkspace(sdk, options, task, session) {
       machine.baseline = await guestProcesses(vm, options.signal);
     }
     result = await task(vm, session ? machine : undefined);
-    const reusable =
-      session &&
-      result.exitCode === 0 &&
-      machine.baseline !== null &&
-      (await guestProcesses(vm, options.signal, machine.installer)) === machine.baseline;
+    let reusable = false;
+    if (session) {
+      const lifecycle = machine.lifecycle;
+      if (result.exitCode !== 0) lifecycle.release = 'exit';
+      else if (machine.baseline === null) lifecycle.release = 'baseline';
+      else {
+        const current = await guestProcesses(vm, options.signal, machine.installer);
+        if (current === null) lifecycle.release = 'probe';
+        else if (current !== machine.baseline) lifecycle.release = 'processes';
+        else reusable = true;
+      }
+      result.lifecycle = lifecycle;
+    }
     // Linux must write its file pages before CowDisk drains pending saves. vm.sync()
     // requests a second guest sync and can time out waiting for a new block flush.
     options.report?.('checkpoint');

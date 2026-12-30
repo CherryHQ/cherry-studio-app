@@ -100,7 +100,11 @@ test.each(['ios', 'android'])(
     });
     const job = { project: installation.key, kind: 'run' as const, argv: ['id'] };
     const result = { exitCode: 0, stdout: 'ok', stderr: '' };
-    const success = { ...result, hotspots: '44,55' };
+    const success = {
+      ...result,
+      hotspots: '44,55',
+      lifecycle: { kernel: 'started', restart: 'memory' } as const,
+    };
     execute.mockResolvedValueOnce(success);
     const first = getRuntimeDevice()!;
     expect(await first.engine.execute(installation, job, signal)).toEqual(result);

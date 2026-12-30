@@ -76,18 +76,20 @@ class WorkspaceRunnerModule : Module() {
   private var active: String? = null
   private var worker: Thread? = null
   private var activeEngine: WorkspaceV8? = null
+  // Accessed only on the serial engine executor.
+  private var lastRelease: String? = null
   private var cancelledBeforeStart: String? = null
   private var disposed = false
 
   @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
   private val memoryCallbacks = object : ComponentCallbacks2 {
     override fun onConfigurationChanged(newConfig: Configuration) {}
-    override fun onLowMemory() = releaseWorkspace()
+    override fun onLowMemory() = releaseWorkspace("memory")
     override fun onTrimMemory(level: Int) {
       when {
         level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ->
-          releaseWorkspace()
-        level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> releaseWorkspace(onlyIfLow = true)
+          releaseWorkspace("memory")
+        level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> releaseWorkspace("memory", onlyIfLow = true)
       }
     }
   }
@@ -150,17 +152,18 @@ class WorkspaceRunnerModule : Module() {
   private fun lowMemory(): Boolean = memoryInfo(application)?.lowMemory ?: true
 
   // Queue release behind the current commit and ahead of the next dispatch. Never close V8 on the UI thread.
-  private fun releaseWorkspace(onlyIfLow: Boolean = false) {
+  private fun releaseWorkspace(reason: String = "explicit", onlyIfLow: Boolean = false) {
     synchronized(lock) {
       if (disposed || (active == null && activeEngine == null)) return
       executor.execute {
-        if (!onlyIfLow || lowMemory()) discardEngine()
+        if (!onlyIfLow || lowMemory()) discardEngine(reason)
       }
     }
   }
 
-  private fun discardEngine() {
+  private fun discardEngine(reason: String? = null) {
     val engine = synchronized(lock) { activeEngine.also { activeEngine = null } }
+    if (engine != null) lastRelease = reason
     runCatching { engine?.close() }.onFailure { Log.w("WorkspaceRunner", "Failed to close workspace engine") }
   }
 
@@ -184,7 +187,10 @@ class WorkspaceRunnerModule : Module() {
             worker = Thread.currentThread()
           }
           val channel = Channel(context)
-          val engine = synchronized(lock) { activeEngine } ?: WorkspaceV8().also {
+          val retained = synchronized(lock) { activeEngine }
+          val restart = if (retained != null) "checkpoint" else lastRelease
+          lastRelease = null
+          val engine = retained ?: WorkspaceV8().also {
             synchronized(lock) { activeEngine = it }
           }
           WorkspaceFiles(channel.root, channel.bundledRoot, channel.hosts, context.filesDir.canonicalFile) { hash ->
@@ -192,6 +198,10 @@ class WorkspaceRunnerModule : Module() {
           }.use { files ->
             val value = files.run(engine, mode, JSONObject(installation), operation?.let { JSONObject(it) })
             reusable = files.canResume()
+            val lifecycle = (value as? JSONObject)?.optJSONObject("lifecycle")
+            if (restart != null && lifecycle != null && lifecycle.optString("kernel") == "started") {
+              lifecycle.put("restart", restart)
+            }
             toBridge(value)
           }
         }
@@ -200,7 +210,8 @@ class WorkspaceRunnerModule : Module() {
           active = null
           Thread.interrupted() || disposed
         }
-        if (result.isFailure || !reusable || interrupted || lowMemory()) discardEngine()
+        if (result.isFailure || !reusable || interrupted) discardEngine()
+        else if (lowMemory()) discardEngine("memory")
         result.fold({ promise.resolve(it) }, {
           promise.reject("ERR_WORKSPACE_OPERATION", "Workspace operation failed", null)
         })

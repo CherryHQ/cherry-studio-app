@@ -340,6 +340,7 @@ test('root commands and package installs share one online kernel and commit sepa
   scope.workspaceStart(request);
   const first = await result();
   expect(first).toMatchObject({ reusable: true, environmentVersion: 1 });
+  expect(first.result.lifecycle).toEqual({ kernel: 'started' });
   expect(exec).toHaveBeenCalledWith(
     '/bin/sh',
     ['-ec', expect.stringMatching(/\/bin\/busybox sync\n[\s\S]*drop_caches/)],
@@ -358,6 +359,7 @@ test('root commands and package installs share one online kernel and commit sepa
     scope.workspaceResume({ ...request, projectLength: first.length, operation: install }),
   ).toBe(true);
   const next = await result();
+  expect(next.result.lifecycle).toEqual({ kernel: 'resumed' });
   expect(next.length).toBeGreaterThan(first.length);
   expect(scope.workspaceResume({ ...request, projectLength: next.length })).toBe(true);
   expect((await result()).reusable).toBe(true);
@@ -480,7 +482,7 @@ test('a published binary is a fresh source on the next call and a partial update
   expect(sources.get(1)).toEqual(Uint8Array.of(0, 255, 128, 10));
 });
 
-test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
+test.each(['exit', 'interrupted', 'orphan', 'probe', 'sync', 'legacy'])(
   '%s never leaves an eligible instance behind',
   async (reason) => {
     const { scope, request, result, steps, vm } = hostFixture();
@@ -494,6 +496,8 @@ test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
         child = reason === 'orphan';
       }
       if (program === '/bin/busybox' && child) return { exitCode: 0, stdout: 'console and orphan' };
+      if (program === '/bin/busybox' && reason === 'probe' && steps.includes('node'))
+        return { exitCode: 1 };
       if (program === '/bin/sh' && reason === 'sync') return { exitCode: 1 };
       return run(program);
     };
@@ -505,6 +509,9 @@ test.each(['exit', 'interrupted', 'orphan', 'sync', 'legacy'])(
       expect(outcome.message).toContain(reason === 'sync' ? 'disk checkpoint' : 'command');
       expect(outcome.message).not.toContain('cancelled');
     } else assert.equal(outcome.result.exitCode, reason === 'exit' ? 5 : 0);
+    if (reason === 'exit' || reason === 'orphan' || reason === 'probe') {
+      expect(outcome.result.lifecycle.release).toBe(reason === 'orphan' ? 'processes' : reason);
+    }
     assert.ok(steps.includes('stop'));
     assert.throws(() => scope.workspaceResume(request), /No idle/);
   },

@@ -1,3 +1,4 @@
+import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -20,6 +21,8 @@ import {
   type RuntimeRelease,
   type RuntimeTarget,
 } from '../catalog';
+
+const logger = loggerService.withContext('WorkspaceRunner');
 
 export type Installation = {
   key: string;
@@ -203,10 +206,12 @@ export function getRuntimeDevice() {
           // The OS can evict this file between stat and read.
         }
       }
-      const { hotspots, ...result } = await invoke(signal, (id) => {
+      const { hotspots, lifecycle, ...result } = await invoke(signal, (id) => {
         if (!sharedLinux || request.kind === 'extend') return native.execute(id, input, request);
         return native.execute(id, input, { ...request, environmentVersion: 1 });
       });
+      if (lifecycle)
+        logger.info('Linux workspace lifecycle', { ...lifecycle, operation: request.kind });
       if (hotspots && result.exitCode === 0) {
         try {
           await profile().write(hotspots);

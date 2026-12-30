@@ -58,7 +58,10 @@ test.each(['npm', 'pip'])(
   async (manager) => {
     const { proc, requests } = worker();
     const machine = {};
-    const vm = { spawn: jest.fn(async () => proc) };
+    const vm = {
+      spawn: jest.fn(async () => proc),
+      exec: jest.fn(async () => ({ exitCode: 0, stdout: 'tools' })),
+    };
     const job = { ...install, manager };
     const first = new AbortController();
     const run = (op, abort) => executeProject(vm, op, abort, undefined, undefined, machine);
@@ -75,6 +78,7 @@ test.each(['npm', 'pip'])(
       stderr: 'notice',
     });
     expect(vm.spawn).toHaveBeenCalledTimes(1);
+    expect(vm.exec).toHaveBeenCalledTimes(1);
     expect(requests.map((args) => args.slice(args.indexOf('--') + 1))).toEqual([
       job.packages,
       ['other'],
@@ -86,7 +90,39 @@ test.each(['npm', 'pip'])(
   },
 );
 
-test('switching project, source, manager or running user code releases the previous worker first', async () => {
+test.each(['npm', 'pip'])(
+  '%s survives ordinary commands but not a tool replacement',
+  async (manager) => {
+    const machine = {};
+    const first = worker();
+    const next = worker();
+    let stamp = 'original';
+    const vm = {
+      spawn: jest.fn().mockResolvedValueOnce(first.proc).mockResolvedValueOnce(next.proc),
+      exec: jest.fn(async (program) => ({
+        exitCode: 0,
+        stdout: program === '/bin/busybox' ? stamp : 'fresh command',
+      })),
+    };
+    const invoke = (job) => executeProject(vm, job, signal, undefined, undefined, machine);
+    const job = { ...install, manager };
+    const run = { kind: 'run', folderKey, argv: ['sh', '-c', 'pwd'] };
+    await invoke(job);
+    expect((await invoke(run)).stdout).toBe('fresh command');
+    await invoke(run);
+    expect(vm.exec).toHaveBeenCalledTimes(3);
+    await invoke(job);
+    expect(vm.spawn).toHaveBeenCalledTimes(1);
+    expect(first.requests).toHaveLength(2);
+    stamp = 'upgraded';
+    await invoke(run);
+    await invoke(job);
+    expect(first.proc.stopped).toBe(true);
+    expect(next.requests).toHaveLength(1);
+  },
+);
+
+test('switching project, source or manager releases the previous worker first', async () => {
   const machine = {};
   const workers = [];
   const vm = {
@@ -95,7 +131,8 @@ test('switching project, source, manager or running user code releases the previ
       workers.push(next);
       return next;
     },
-    async exec() {
+    async exec(program) {
+      if (program === '/bin/busybox') return { exitCode: 0, stdout: 'tools' };
       expect(machine.installer).toBeUndefined();
       return { exitCode: 0 };
     },
@@ -125,12 +162,15 @@ test.each(['failure', 'lost', 'overflow', 'abort'])(
       out.enqueue(new TextEncoder().encode('\n1' + mark));
       err.enqueue(new TextEncoder().encode('unavailable' + mark));
     });
-    const vm = { exec: jest.fn(), spawn: async () => proc };
+    const vm = {
+      exec: jest.fn(async () => ({ exitCode: 0, stdout: 'tools' })),
+      spawn: async () => proc,
+    };
     const call = executeProject(vm, install, controller.signal, undefined, undefined, {});
     if (reason === 'failure')
       await expect(call).resolves.toMatchObject({ exitCode: 1, stderr: 'unavailable' });
     else await expect(call).rejects.toThrow();
-    expect(vm.exec).not.toHaveBeenCalled();
+    expect(vm.exec.mock.calls.map(([program]) => program)).toEqual(['/bin/busybox']);
     expect(requests).toHaveLength(1);
     if (reason === 'abort') expect(proc.kill).toHaveBeenCalledWith('SIGKILL');
   },
@@ -148,6 +188,6 @@ test('a worker that cannot initialize falls back before it has received a reques
   await executeProject(vm, install, signal, undefined, undefined, machine);
   expect(requests).toHaveLength(0);
   expect(machine.installer).toBeUndefined();
-  expect(vm.exec).toHaveBeenCalledTimes(1);
-  expect(vm.exec.mock.calls[0][1].slice(-3)).toEqual(['--', ...install.packages]);
+  expect(vm.exec).toHaveBeenCalledTimes(2);
+  expect(vm.exec.mock.calls[1][1].slice(-3)).toEqual(['--', ...install.packages]);
 });

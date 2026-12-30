@@ -48,8 +48,8 @@ serve().then(() => process.exit(0), () => process.exit(1))
 // Each child gets normal CLI teardown and cannot mutate the next child's globals.
 const pip = String.raw`
 import json, os, runpy, sys, threading
-from pip._internal.commands import create_command
-create_command("install", isolated=True)
+# Import the common code once. Only the child constructs a configured command.
+import pip._internal.commands.install
 if threading.active_count() != 1:
     sys.exit(1)
 sys.stdout.write("R")
@@ -82,12 +82,42 @@ async function readOutput(reader, mark, limit) {
   return text.slice(0, -mark.length);
 }
 
-async function start(vm, key, manager, options) {
+// A root command can upgrade the tools behind a live interpreter. Recheck their
+// entry points only when returning from user code, never on the command path.
+async function toolStamp(vm, manager, options) {
+  const files =
+    manager === 'npm'
+      ? '"$(command -v node)" "$(command -v npm)" /usr/lib/node_modules/npm/lib/npm.js'
+      : '"$(command -v python3)" /usr/lib/python3.*/site-packages/pip/__main__.py /usr/lib/python3.*/site-packages/pip/_internal/commands/install.py';
+  const stamp = await vm.exec(
+    '/bin/busybox',
+    [
+      'sh',
+      '-ec',
+      '/bin/busybox stat -Lc "%d:%i" .; exec /bin/busybox stat -Lc "%d:%i:%s:%Y:%Z" ' + files,
+    ],
+    options,
+  );
+  return stamp.exitCode === 0 ? stamp.stdout : null;
+}
+
+async function start(vm, key, job, options) {
+  const started = Date.now();
   // Resolve npm through the same PATH as a normal command. The bootstrap only
   // loads npm internals for the Alpine CLI, never a user's replacement.
+  const { manager, folderKey } = job;
+  const stamp = await toolStamp(vm, manager, options);
+  // Avoid tiering up short-lived npm initialization code on an emulated CPU.
+  // The flags apply to this interpreter only, never to project scripts.
   const [program, ...args] =
     manager === 'npm'
-      ? ['/bin/sh', '-ec', 'exec node -e "$1" "$(command -v npm)"', 'sh', npm]
+      ? [
+          '/bin/sh',
+          '-ec',
+          'exec node --max-opt=0 --single-threaded -e "$1" "$(command -v npm)"',
+          'sh',
+          npm,
+        ]
       : ['python3', '-I', '-u', '-c', pip];
   const child = await vm.spawn(program, args, { ...options, pty: false });
   const input = child.stdin.getWriter();
@@ -96,12 +126,14 @@ async function start(vm, key, manager, options) {
   const abort = () => child.kill('SIGKILL');
   return {
     key,
+    folderKey,
+    stamp,
     pid: child.pid,
     async stop() {
       await Promise.all([input.close(), out.cancel(), err.cancel()]);
       await child.ended;
     },
-    async execute(argv, signal, limit, first) {
+    async execute(argv, signal, limit, first, lifecycle) {
       signal.throwIfAborted();
       signal.addEventListener('abort', abort);
       try {
@@ -112,6 +144,7 @@ async function start(vm, key, manager, options) {
             await child.close();
             return;
           }
+          if (lifecycle) lifecycle.readyMs = Date.now() - started;
         }
         // Both pipes carry arbitrary package output. A fresh delimiter separates
         // each response and its status, even across partial reads and newlines.
@@ -164,15 +197,28 @@ export async function runInstaller(vm, machine, job, root, options) {
         ];
   if (machine && vm.spawn) {
     const key = JSON.stringify([manager, folderKey, registry]);
-    const first = machine.installer?.key !== key;
+    const previous = machine.installer;
+    const first =
+      previous?.key !== key ||
+      (previous.checkTools &&
+        (!previous.stamp || previous.stamp !== (await toolStamp(vm, manager, options))));
     if (first) {
-      await machine.installer?.stop();
-      machine.installer = await start(vm, key, manager, options);
+      await previous?.stop();
+      machine.installer = await start(vm, key, job, options);
     }
-    const result = await machine.installer.execute(args, options.signal, options.maxBuffer, first);
+    machine.installer.checkTools = false;
+    if (machine.lifecycle) machine.lifecycle.installer = first ? 'started' : 'reused';
+    const result = await machine.installer.execute(
+      args,
+      options.signal,
+      options.maxBuffer,
+      first,
+      machine.lifecycle,
+    );
     if (result) return result;
     // No request was sent. Never fall back after dispatch, even on a broken pipe.
     machine.installer = undefined;
+    if (machine.lifecycle) machine.lifecycle.installer = 'cli';
     options.signal.throwIfAborted();
   }
   return manager === 'npm'

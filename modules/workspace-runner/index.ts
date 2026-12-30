@@ -61,6 +61,13 @@ export interface NativeWorkspaceRunner {
     operation: WorkspaceOperation & { environmentVersion?: 1 },
   ): Promise<{
     hotspots?: string;
+    lifecycle?: {
+      kernel: 'started' | 'resumed';
+      restart?: 'checkpoint' | 'memory' | 'explicit';
+      release?: 'exit' | 'baseline' | 'probe' | 'processes';
+      installer?: 'started' | 'reused' | 'cli';
+      readyMs?: number;
+    };
     pendingLength?: number;
     compaction?: { slot: number; length: number };
     exitCode: number | null;

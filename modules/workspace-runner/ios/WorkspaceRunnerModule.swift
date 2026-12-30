@@ -30,7 +30,7 @@ public final class WorkspaceRunnerModule: Module {
     OnCreate {
       self.memoryObserver = NotificationCenter.default.addObserver(
         forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
-      ) { [weak self] _ in self?.worker.release() }
+      ) { [weak self] _ in self?.worker.release(reason: "memory") }
     }
     OnDestroy {
       if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
@@ -55,6 +55,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
   private var request: Request?
   private var cancelledBeforeStart: String?
   private var releaseWhenIdle = false
+  private var lastRelease: String?
   private var disposed = false
 
   func cancel(_ id: String) {
@@ -63,7 +64,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
     if request?.id == id { thread?.cancel() } else { cancelledBeforeStart = id }
   }
 
-  func release(dispose: Bool = false) {
+  func release(dispose: Bool = false, reason: String = "explicit") {
     lock.lock()
     defer { lock.unlock() }
     if dispose {
@@ -72,6 +73,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
     }
     if thread != nil {
       releaseWhenIdle = true
+      lastRelease = reason
       lock.signal()
     }
   }
@@ -111,6 +113,8 @@ private final class WorkspaceWorker: @unchecked Sendable {
         return
       }
       let discard = releaseWhenIdle
+      let restart = lastRelease ?? (session?.canResume == true ? "checkpoint" : nil)
+      lastRelease = nil
       lock.unlock()
 
       // A release may race the next dispatch. Never resume the previous realm then.
@@ -119,7 +123,15 @@ private final class WorkspaceWorker: @unchecked Sendable {
         Result { () throws -> Any? in
           if session == nil { session = WorkspaceSession() }
           guard !Thread.current.isCancelled, let session else { throw WorkspaceError.unavailable }
-          return try session.run(job.mode, job.installation, job.operation)
+          let value = try session.run(job.mode, job.installation, job.operation)
+          if let restart, var output = value as? WorkspaceSession.Fields,
+             var lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,
+             lifecycle["kernel"] as? String == "started" {
+            lifecycle["restart"] = restart
+            output["lifecycle"] = lifecycle
+            return output
+          }
+          return value
         }
       }
       lock.lock()
