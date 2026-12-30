@@ -259,7 +259,12 @@ final class WorkspaceSession {
     try journal.seek(toOffset: cursor)
     let kind = operation?["kind"] as? String
     let reuse = mode == "execute" && (kind == "run" || kind == "install")
-    guard !reuse || operation?["environmentVersion"] as? Int == 1 else { throw WorkspaceError.invalid }
+    if reuse {
+      // Expo's [String: Any] bridge delivers JavaScript numbers as Double.
+      guard let version = operation?["environmentVersion"] as? NSNumber,
+            CFGetTypeID(version) != CFBooleanGetTypeID(), Int(exactly: version) == 1
+      else { throw WorkspaceError.invalid }
+    }
     let request: Fields = ["mode": mode, "installation": installation, "operation": operation ?? [:],
                            "systemLength": systemLength, "projectLength": cursor, "reuse": reuse]
     // JavaScriptCore retains the bound callbacks when a warm kernel resumes.
