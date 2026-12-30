@@ -1,3 +1,4 @@
+import { TaskCard } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactElement, type ReactNode, useLayoutEffect, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -56,7 +57,7 @@ const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockToastShow = jest.fn();
 const mockPreviewImage = jest.fn();
 jest.mock('@/frontend/appShell/filePreview', () => ({
-  useInlineImagePreview: () => mockPreviewImage,
+  useInlineImagePreview: () => (url: string) => mockPreviewImage(url),
 }));
 
 jest.mock('@/frontend/hooks/ssh', () => ({
@@ -881,6 +882,26 @@ describe('tool message detail sheets', () => {
     expect(mockPreviewImage).toHaveBeenCalledWith('data:image/png;base64,AAAA');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
+  });
+
+  it('shares one pending preview across images in the same tool result', async () => {
+    await render(
+      <McpToolPart
+        part={makeToolPart({
+          output: {
+            content: [
+              { data: 'AAAA', mimeType: 'image/png', type: 'image' },
+              { data: 'BBBB', mimeType: 'image/png', type: 'image' },
+            ],
+          },
+          toolName: 'mcp__exa__search',
+        })}
+      />,
+    );
+    await act(async () => findByTestID('mcp-tool-part-trigger').props.onPress());
+    const images = renderer!.root.findAllByType(TaskCard.Preview);
+    expect(images).toHaveLength(2);
+    expect(images[0].props.onPress).toBe(images[1].props.onPress);
   });
 
   it('shows the original tool_search error in details', async () => {

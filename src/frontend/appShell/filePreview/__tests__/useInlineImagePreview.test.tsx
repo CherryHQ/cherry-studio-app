@@ -48,7 +48,7 @@ test('ignores other image sources and hands a single preview off across tool she
     act(() => renderer.update(<></>));
     return !signal.aborted;
   });
-  await Promise.all([preview(url), preview(url)]);
+  await Promise.all([preview(url), preview('data:image/png;base64,BBBB')]);
   expect(mockPrepare).toHaveBeenCalledTimes(1);
   expect(mockOpen).toHaveBeenCalledWith(file);
   expect(file.release).not.toHaveBeenCalled();

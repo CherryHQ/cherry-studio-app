@@ -42,11 +42,14 @@ function areMessageListItemsEqual(previous: MessageListItem, next: MessageListIt
   );
 }
 
-export function MessageContentProvider({ children }: PropsWithChildren) {
+export function MessageContentProvider({
+  children,
+  selection,
+}: PropsWithChildren<{ selection?: boolean }>) {
   const previewImage = useInlineImagePreview();
   return (
     <MarkdownStyleProvider>
-      <MarkdownTextConfigProvider onImagePress={previewImage}>
+      <MarkdownTextConfigProvider onImagePress={selection ? undefined : previewImage}>
         {children}
       </MarkdownTextConfigProvider>
     </MarkdownStyleProvider>
@@ -63,17 +66,18 @@ export function MessageList({ renderMessage, ...props }: MessageListProps) {
     [renderMessage],
   );
   return (
-    <TranscriptList
-      {...props}
-      contentProvider={MessageContentProvider}
-      getItemType={getMessageRowType}
-      itemsAreEqual={areMessageListItemsEqual}
-      keyExtractor={messageKeyExtractor}
-      memory={scrollMemory}
-      renderRow={renderRow}
-      scrollToBottomLabel={t('chat.message.scrollToBottom')}
-      shouldRestorePosition={shouldRestoreMessagePosition}
-      testID="chat-message-list"
-    />
+    <MessageContentProvider selection={props.selection}>
+      <TranscriptList
+        {...props}
+        getItemType={getMessageRowType}
+        itemsAreEqual={areMessageListItemsEqual}
+        keyExtractor={messageKeyExtractor}
+        memory={scrollMemory}
+        renderRow={renderRow}
+        scrollToBottomLabel={t('chat.message.scrollToBottom')}
+        shouldRestorePosition={shouldRestoreMessagePosition}
+        testID="chat-message-list"
+      />
+    </MessageContentProvider>
   );
 }

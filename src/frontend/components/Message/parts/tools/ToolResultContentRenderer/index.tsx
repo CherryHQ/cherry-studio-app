@@ -33,6 +33,7 @@ export function ToolResultContentRenderer({
   imageAccessibilityLabel,
   renderResourceLink,
 }: ToolResultContentRendererProps) {
+  const previewImage = useInlineImagePreview();
   const single = contents.length === 1 ? contents[0] : undefined;
   if (single?.kind === 'code' || single?.kind === 'json') {
     return (
@@ -68,6 +69,7 @@ export function ToolResultContentRenderer({
           <ToolResultContentItem
             content={content}
             imageAccessibilityLabel={imageAccessibilityLabel}
+            onImagePress={previewImage}
             renderResourceLink={renderResourceLink}
             key={createContentKey(content, index)}
           />
@@ -80,10 +82,12 @@ export function ToolResultContentRenderer({
 function ToolResultContentItem({
   content,
   imageAccessibilityLabel,
+  onImagePress,
   renderResourceLink,
 }: {
   content: ToolResultContent;
   imageAccessibilityLabel: string;
+  onImagePress: (source: string) => void;
   renderResourceLink?: ToolResultContentRendererProps['renderResourceLink'];
 }) {
   switch (content.kind) {
@@ -94,8 +98,9 @@ function ToolResultContentItem({
       return <CodeContent content={content.content} language={content.language} />;
     case 'image':
       return (
-        <ToolImagePreview
+        <TaskCard.Preview
           accessibilityLabel={imageAccessibilityLabel}
+          onPress={onImagePress}
           source={`data:${content.mimeType};base64,${content.data}`}
         />
       );
@@ -123,23 +128,6 @@ function ToolResultContentItem({
     case 'text':
       return <MessagePart.TextBody value={content.content} />;
   }
-}
-
-function ToolImagePreview({
-  accessibilityLabel,
-  source,
-}: {
-  accessibilityLabel: string;
-  source: string;
-}) {
-  const previewImage = useInlineImagePreview();
-  return (
-    <TaskCard.Preview
-      accessibilityLabel={accessibilityLabel}
-      onPress={previewImage}
-      source={source}
-    />
-  );
 }
 
 function CodeContent({
