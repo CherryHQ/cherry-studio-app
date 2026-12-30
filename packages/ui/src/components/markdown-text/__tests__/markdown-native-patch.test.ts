@@ -125,8 +125,13 @@ describe('native Markdown table interaction patch', () => {
     const scroll = readFileSync(`${segments}/MarkdownHorizontalScrollView.kt`, 'utf8');
     expect(scroll).toContain('canScrollHorizontally(-1) || canScrollHorizontally(1)');
     expect(scroll).toContain('scaledTouchSlop');
-    expect(scroll).toContain('abs(dx) > abs(dy) && canScrollHorizontally(if (dx > 0) -1 else 1)');
-    expect(scroll).toContain('parent?.requestDisallowInterceptTouchEvent(keepGesture)');
+    expect(scroll).toContain('ancestors.firstOrNull { it is HorizontalScrollView }');
+    expect(scroll).toContain('val horizontal = abs(dx) > abs(dy)');
+    expect(scroll).toContain('horizontal && canScrollHorizontally(if (dx > 0) -1 else 1)');
+    // A diagonal vertical swipe must release the page while keeping the pager out.
+    expect(scroll).toMatch(
+      /cancel\.action = MotionEvent\.ACTION_CANCEL\s+super\.dispatchTouchEvent\(cancel\)[\s\S]*?parent\?\.requestDisallowInterceptTouchEvent\(false\)[\s\S]*?if \(!horizontal\) pager\.requestDisallowInterceptTouchEvent\(true\)/,
+    );
   });
 
   test('reserves touches on the Android table grid and releases parent interception before cell dispatch', () => {

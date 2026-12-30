@@ -2127,16 +2127,18 @@ index 604eac2..c87fcf7 100644
        item(ContextMenuPopup.Icon.DOCUMENT, dynamicProps.copyAsMarkdownLabel) { copyFencedMarkdown() }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
 new file mode 100644
-index 0000000..15ba034
+index 0000000..c88824a
 --- /dev/null
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,76 @@
 +package com.swmansion.enriched.markdown.segments
 +
 +import android.content.Context
 +import android.view.MotionEvent
 +import android.view.ViewConfiguration
++import android.view.ViewParent
 +import android.widget.HorizontalScrollView
++import androidx.core.view.ancestors
 +import kotlin.math.abs
 +
 +internal class MarkdownHorizontalScrollView(
@@ -2145,33 +2147,62 @@ index 0000000..15ba034
 +  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 +  private var downX = 0f
 +  private var downY = 0f
-+  private var decidingAxis = false
++  private var pendingPager: ViewParent? = null
++  private var handedOff = false
 +
 +  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-+    when (event.actionMasked) {
-+      MotionEvent.ACTION_DOWN -> {
-+        // Let the grid cancel the drawer first, then protect the first move from the pager.
-+        val handled = super.dispatchTouchEvent(event)
-+        decidingAxis = handled && (canScrollHorizontally(-1) || canScrollHorizontally(1))
-+        if (decidingAxis) {
-+          downX = event.rawX
-+          downY = event.rawY
-+          parent?.requestDisallowInterceptTouchEvent(true)
++    val action = event.actionMasked
++    if (action == MotionEvent.ACTION_DOWN) {
++      // Let the grid cancel the drawer first. Outside a pager, keep native scrolling.
++      val handled = super.dispatchTouchEvent(event)
++      handedOff = false
++      pendingPager =
++        if (handled && (canScrollHorizontally(-1) || canScrollHorizontally(1))) {
++          ancestors.firstOrNull { it is HorizontalScrollView }
++        } else {
++          null
 +        }
-+        return handled
++      if (pendingPager != null) {
++        downX = event.rawX
++        downY = event.rawY
++        parent?.requestDisallowInterceptTouchEvent(true)
 +      }
-+      MotionEvent.ACTION_MOVE -> if (decidingAxis) {
++      return handled
++    }
++
++    if (handedOff) return true
++    val pager = pendingPager ?: return super.dispatchTouchEvent(event)
++    when (action) {
++      MotionEvent.ACTION_MOVE -> {
 +        val dx = event.rawX - downX
 +        val dy = event.rawY - downY
 +        if (maxOf(abs(dx), abs(dy)) > touchSlop) {
-+          // Decide once, before scrolling. Reaching an edge mid-drag must not turn the page.
-+          decidingAxis = false
-+          val keepGesture = abs(dx) > abs(dy) && canScrollHorizontally(if (dx > 0) -1 else 1)
-+          val handled = super.dispatchTouchEvent(event)
-+          parent?.requestDisallowInterceptTouchEvent(keepGesture)
-+          return handled
++          pendingPager = null
++          val horizontal = abs(dx) > abs(dy)
++          if (horizontal && canScrollHorizontally(if (dx > 0) -1 else 1)) {
++            val handled = super.dispatchTouchEvent(event)
++            parent?.requestDisallowInterceptTouchEvent(true)
++            return handled
++          }
++
++          // Cancel the block before it can start scrolling or activate a link on release.
++          handedOff = true
++          val cancel = MotionEvent.obtain(event)
++          cancel.action = MotionEvent.ACTION_CANCEL
++          super.dispatchTouchEvent(cancel)
++          cancel.recycle()
++          parent?.requestDisallowInterceptTouchEvent(false)
++          // A diagonal vertical drag belongs to the page. Only an outward drag can turn it.
++          if (!horizontal) pager.requestDisallowInterceptTouchEvent(true)
++          return true
 +        }
 +      }
++      MotionEvent.ACTION_POINTER_DOWN -> {
++        // Defer multi-touch to Android before a change of pointer can look like a drag.
++        pendingPager = null
++        parent?.requestDisallowInterceptTouchEvent(false)
++      }
++      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pendingPager = null
 +    }
 +    return super.dispatchTouchEvent(event)
 +  }
