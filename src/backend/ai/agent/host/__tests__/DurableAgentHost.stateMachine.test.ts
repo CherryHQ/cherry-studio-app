@@ -318,7 +318,7 @@ async function setup(harness: SqliteStoreHarness) {
       discard: () => {},
       notifyTranscript: () => {},
     },
-    recordDurableUsage: async () => {},
+    recordDurableUsage: async () => true,
     executionLease: () => {
       leases++;
       let released = false;

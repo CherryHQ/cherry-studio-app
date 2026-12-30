@@ -1,6 +1,7 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
@@ -300,7 +301,7 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
         steps.push('persisted');
       },
     },
-    recordDurableUsage: async () => {},
+    recordDurableUsage: async () => true,
     ...overrides,
   };
   const reply = {
@@ -4299,12 +4300,12 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
   test('reopens after Cherry usage delivery temporarily runs out of memory during the Pi drain', async () => {
     const error = new Error('SQLITE_NOMEM');
-    const recordDurableUsage = jest.fn(async () => {}).mockRejectedValueOnce(error);
+    const recordDurableUsage = jest.fn(async () => true).mockRejectedValueOnce(error);
     const state = fixture({ recordDurableUsage });
     const turn = await state.reserve('completed');
-    jest
-      .spyOn(state.conversations, 'drainUsage')
-      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    jest.spyOn(state.conversations, 'drainUsage').mockImplementation(async () => {
+      await state.execution()!.recordUsage(turn.identity, usageReceipt);
+    });
     try {
       await expect(state.host.initialize()).rejects.toBe(error);
       await state.host.resumeSuspended();
@@ -4316,15 +4317,15 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
   });
 
   test('delivers startup usage with session attribution when the answer lookup runs out of memory', async () => {
-    const recordDurableUsage = jest.fn(async () => {});
+    const recordDurableUsage = jest.fn(async () => true);
     const state = fixture({ recordDurableUsage });
     const turn = await state.reserve('completed');
     state.conversations.assistantMessageIdForRequest = jest
       .fn()
       .mockRejectedValue(new Error('Read failed', { cause: new Error('SQLITE_NOMEM') }));
-    jest
-      .spyOn(state.conversations, 'drainUsage')
-      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    jest.spyOn(state.conversations, 'drainUsage').mockImplementation(async () => {
+      await state.execution()!.recordUsage(turn.identity, usageReceipt);
+    });
     try {
       await state.host.initialize();
       expect(state.host.isReady).toBe(true);
@@ -10524,6 +10525,25 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         'pending',
       );
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('a failing post-commit observer cannot undo a recovered text reply', async () => {
+    const state = fixture();
+    const turn = await state.reserve('completed');
+    const observer = jest.fn(() => {
+      throw new Error('Observer unavailable');
+    });
+    const unsubscribe = subscribeDataApiChanges(observer);
+    try {
+      await state.host.initialize();
+      expect(observer).toHaveBeenCalledWith(expect.arrayContaining(['/agent-sessions']));
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'success',
+      );
+    } finally {
+      unsubscribe();
       await state.host.close();
     }
   });

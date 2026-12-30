@@ -137,7 +137,7 @@
     "@cherrystudio/ai-core": "2.6.6",
     "@cherrystudio/ai-runtime": "workspace:*",
     "@cherrystudio/ai-sdk-provider": "0.1.16",
-    "@cherrystudio/analytics-client": "^1.4.0",
+    "@cherrystudio/analytics-client": "2.0.0",
     "@cherrystudio/app-icons": "workspace:*",
     "@cherrystudio/cherry-avatar": "0.2.0",
     "@cherrystudio/design-tokens": "workspace:*",

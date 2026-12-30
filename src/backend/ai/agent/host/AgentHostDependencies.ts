@@ -29,7 +29,10 @@ import {
 import type { PreferenceService } from '@/backend/data/preference';
 import { agentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
 import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
-import { aiUsageRecordService } from '@/backend/data/services/aiUsageRecord';
+import {
+  aiUsageRecordService,
+  type RecordAiInvocationInput,
+} from '@/backend/data/services/aiUsageRecord';
 import { desktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
@@ -205,12 +208,12 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         `/agent-sessions/${sessionId}/messages`,
       ]),
   };
-  readonly recordDurableUsage: NonNullable<MobileAgentHostPorts['recordDurableUsage']> = async (
+  readonly recordDurableUsage: NonNullable<MobileAgentHostPorts['recordDurableUsage']> = (
     _owner,
     report,
     attribution,
   ) => {
-    await aiUsageRecordService.recordInvocation({
+    const input: RecordAiInvocationInput = {
       completedAt: report.completedAt,
       metrics: report.metrics,
       context: {
@@ -223,7 +226,8 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       modality: 'language',
       requestId: report.requestId,
       usage: report.usage,
-    });
+    };
+    return aiUsageRecordService.recordInvocations([input]);
   };
   constructor(
     private readonly store: AgentSessionStore,

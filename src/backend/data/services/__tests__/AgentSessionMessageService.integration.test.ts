@@ -10,6 +10,7 @@ import type { DesktopDispatchResult } from '@/shared/data/types/desktopDispatchT
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { agentSessionMessageService } from '../agentSessionMessage';
+import { analyticsHistory } from '../analyticsHistory';
 import { writeAgentSessionMessagePartsTx } from '../utils/agentSessionMessageParts';
 import { createTestDb, replaceMessageParts, type TestDb } from './_testDb';
 
@@ -33,6 +34,23 @@ describe('AgentSessionMessageService persistence', () => {
   afterEach(async () => {
     await uninstallTestHost();
     sqlite.close();
+  });
+
+  test('recognizes only locally completed top-level replies with non-blank text', async () => {
+    insertMessage(sqlite, { createdAt: 1, id: 'user', role: 'user', text: 'Question' });
+    insertMessage(sqlite, { createdAt: 2, id: 'partial', status: 'streaming', text: 'Partial' });
+    insertMessage(sqlite, { createdAt: 3, id: 'blank', text: '\n\t\u3000' });
+    insertMessage(sqlite, { createdAt: 4, id: 'import', text: 'Imported answer' });
+    sqlite.exec("UPDATE agent_session_message SET stats = NULL WHERE id = 'import'");
+    expect(await analyticsHistory.replyTime(testDb.dbService, 0)).toBeUndefined();
+
+    insertSession(sqlite, 'parent');
+    sqlite.exec("UPDATE agent_session SET owner_session_id = 'parent' WHERE id = 'session-1'");
+    insertMessage(sqlite, { createdAt: 5, id: 'answer', text: 'Answer' });
+    expect(await analyticsHistory.replyTime(testDb.dbService, 0)).toBeUndefined();
+    sqlite.exec("UPDATE agent_session SET owner_session_id = NULL WHERE id = 'session-1'");
+    expect(await analyticsHistory.replyTime(testDb.dbService, 0)).toBe(5);
+    expect(await analyticsHistory.replyTime(testDb.dbService, 6)).toBeUndefined();
   });
 
   test('reads only the selected branch and lists the alternatives at each branch point', async () => {
