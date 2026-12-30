@@ -33,6 +33,7 @@ final class WorkspaceSnapshot {
     let filter = try InputFilter<Data>(.decompress, using: .lz4) { try input.read(upToCount: $0) }
     var hash = SHA256()
     hash.update(data: header)
+    let zero = Data(count: 16384)
     var offset = 0
     while offset < bytes.count {
       try autoreleasepool {
@@ -40,7 +41,18 @@ final class WorkspaceSnapshot {
               let data = try filter.readData(ofLength: min(256 * 1024, bytes.count - offset)),
               !data.isEmpty else { throw WorkspaceError.invalid }
         hash.update(data: data)
-        data.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: bytes[offset...]))
+        // JS supplies a fresh zeroed buffer. Leave free guest pages uncommitted.
+        data.withUnsafeBytes { (source: UnsafeRawBufferPointer) in
+          zero.withUnsafeBytes { (zeros: UnsafeRawBufferPointer) in
+            for start in stride(from: 0, to: source.count, by: zeros.count) {
+              let size = min(zeros.count, source.count - start)
+              let page = source.baseAddress!.advanced(by: start)
+              if memcmp(page, zeros.baseAddress!, size) != 0 {
+                bytes.baseAddress!.advanced(by: offset + start).copyMemory(from: page, byteCount: size)
+              }
+            }
+          }
+        }
         offset += data.count
       }
     }

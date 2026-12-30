@@ -75,6 +75,8 @@ export function createOverlay(system, project, systemDigest) {
       return { keys, initialized: true, gen: generation };
     },
     async getBlocks(keys) {
+      const pending = project.whenActive?.();
+      if (pending) await pending;
       const result = new Map();
       for (let i = 0; i < keys.length;) {
         const key = keys[i];
@@ -102,6 +104,8 @@ export function createOverlay(system, project, systemDigest) {
       return result;
     },
     async save(puts, deletes, meta) {
+      const pending = project.whenActive?.();
+      if (pending) await pending;
       // Keep the existing block map visible until the entire batch has been written.
       // Cloning it on every flush scales with installed disk size instead of dirty bytes.
       const data = puts.filter(([, bytes]) => bytes.length).sort(([a], [b]) => a - b);

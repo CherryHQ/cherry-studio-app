@@ -67,3 +67,21 @@ test('corrupt bytes abort restore before creating a guest or dispatching any wor
   );
   expect(create).not.toHaveBeenCalled();
 });
+
+test('a native memory stream fits the used pages even after a cold tier change', async () => {
+  const { machine, options, cache, disk, sdk } = fixture();
+  cache.direct = true;
+  await saveWorkspace(sdk, machine, options);
+  const [meta, memory] = cache.save.mock.calls[0];
+  expect(memory.byteLength).toBe(65536);
+  expect(sdk.encodeSnapshot.mock.calls[0][0].memory.byteLength).toBe(0);
+  cache.info = () => meta;
+  const create = jest.fn(async (restore) => {
+    expect(restore.memory.buffer).toBe(cache.load.mock.calls[0][0]);
+    throw new Error('test reached attach');
+  });
+  await expect(restoreWorkspace(sdk, options, disk, { memoryMiB: 0 }, create)).rejects.toThrow(
+    'test reached attach',
+  );
+  expect(create).toHaveBeenCalledTimes(1);
+});

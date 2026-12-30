@@ -382,7 +382,7 @@ test('an idle disk has no job handles and resumes with the next job’s handles 
   };
   const output = await runGuest(sdk, () => null, {}, first, request, controller.signal, session);
   expect(output.reusable).toBe(true);
-  await expect(vm.store.getBlocks([7])).rejects.toThrow('idle');
+  const latePage = vm.store.getBlocks([7]);
   controller.abort();
   const next = { ...first, read: () => new Uint8Array(4096).fill(42) };
   vm.exec = async (name) => {
@@ -399,6 +399,7 @@ test('an idle disk has no job handles and resumes with the next job’s handles 
     session,
   );
   expect(second.reusable).toBe(true);
+  expect((await latePage).get(7)[0]).toBe(42);
 });
 
 test('a mismatched checkpoint never starts work or reuses an installer extension or foreign environment', async () => {

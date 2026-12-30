@@ -401,7 +401,7 @@ final class WorkspaceSession {
     }
     js.setObject(info, forKeyedSubscript: "workspaceSnapshotInfo" as NSString)
     js.setObject(load, forKeyedSubscript: "workspaceLoadSnapshot" as NSString)
-    js.setObject(save, forKeyedSubscript: "workspaceSaveSnapshot" as NSString)
+    js.setObject(save, forKeyedSubscript: "workspaceSaveSnapshotMemory" as NSString)
     js.setObject(sourceSize, forKeyedSubscript: "workspaceSourceSize" as NSString)
     js.setObject(resize, forKeyedSubscript: "workspaceResize" as NSString)
     js.setObject(stage, forKeyedSubscript: "workspaceStage" as NSString)

@@ -13,6 +13,10 @@ export async function restoreWorkspace(sdk, options, disk, settings, create, pro
     const raw = cache.info();
     if (!raw) return;
     const saved = JSON.parse(raw);
+    const available = options.memory.availableMiB * MiB;
+    // A warning can move an iPhone down one cold-boot tier even after the
+    // resident kernel is gone. Budget the nonzero pages and the restored VM.
+    const direct = cache.direct === true;
     if (
       saved.key !== cache.key ||
       saved.length !== options.project.length ||
@@ -21,13 +25,15 @@ export async function restoreWorkspace(sdk, options, disk, settings, create, pro
       saved.bytes <= 0 ||
       !Number.isSafeInteger(saved.memory) ||
       saved.memory <= 0 ||
-      saved.memory > settings.memoryMiB * MiB ||
-      saved.bytes * 3 > options.memory.availableMiB * MiB
+      saved.memory > (direct ? available : settings.memoryMiB * MiB) ||
+      saved.bytes * 3 > available ||
+      (direct && (!Array.isArray(saved.header) || saved.bytes > saved.memory))
     )
       return;
-    const encoded = new Uint8Array(saved.bytes);
-    if (!cache.load(encoded.buffer)) throw new Error('Incomplete workspace snapshot');
-    const restore = sdk.decodeSnapshot(encoded);
+    const data = new Uint8Array(direct ? saved.memory : saved.bytes);
+    if (!cache.load(data.buffer)) throw new Error('Incomplete workspace snapshot');
+    const restore = sdk.decodeSnapshot(direct ? Uint8Array.from(saved.header) : data);
+    if (direct) restore.memory = data;
     if (restore.memory.byteLength !== saved.memory) throw new Error('Different guest memory');
     vm = await create(restore);
     // This SDK copies memory into Wasm but keeps its restore options for the VM lifetime.
@@ -66,20 +72,28 @@ export async function saveWorkspace(sdk, machine, options) {
           throw new Error('Missing detachable session');
         const used = snapshot.memory.byteLength - snapshot.freeBytes;
         if (used * 2 > options.memory.availableMiB * MiB) throw new Error('Low memory');
-        const data = sdk.encodeSnapshot(snapshot);
+        // iOS can compress directly from the SDK's sparse copy. Encode only
+        // the machine state there, avoiding another full set of used pages.
+        const direct = options.cache.direct;
+        const data = direct ? snapshot.memory : sdk.encodeSnapshot(snapshot);
+        const header = direct
+          ? Array.from(sdk.encodeSnapshot({ ...snapshot, memory: new Uint8Array() }))
+          : undefined;
+        const bytes = direct ? used : data.byteLength;
         const length = store.finish();
         const meta = JSON.stringify({
           key: options.cache.key,
           length,
           gen: machine.disk.snapshotState().gen,
           memory: snapshot.memory.byteLength,
-          bytes: data.byteLength,
+          bytes,
+          header,
           workers,
           baseline: machine.baseline,
         });
         if (!options.cache.save(meta, data.buffer)) throw new Error('Snapshot storage unavailable');
         machine.savedLength = length;
-        lifecycle.snapshotBytes = data.byteLength;
+        lifecycle.snapshotBytes = bytes;
       },
       hold: () => 'continue',
     });

@@ -19,7 +19,15 @@ function diskAccess(session) {
   function write(offset, bytes) {
     if (!active().write(offset, bytes.buffer)) throw new Error('Workspace image write failed');
   }
-  return { reader, write };
+  // A guest can page in code in the microtasks between a checkpoint and
+  // the next call. Wait for new verified handles, never retain the old ones.
+  function whenActive() {
+    if (session.active) return;
+    return (session.waiting ??= new Promise((resolve) => {
+      session.wake = resolve;
+    }));
+  }
+  return { reader, write, whenActive };
 }
 
 /**
@@ -37,7 +45,8 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
   if (!installing && !systemLength) throw new Error('Missing installed image');
   if (online && !network) throw new Error('Unavailable package transport');
   const binding = session ?? {};
-  const { reader, write } = diskAccess(binding);
+  const { reader, write, whenActive } = diskAccess(binding);
+  const readRoot = reader('root');
   if (saving && !operation.manager && !session?.current) {
     return {
       length: projectLength,
@@ -56,7 +65,14 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     kernelDigest: mode === 'execute' ? installation.kernel.sha256 : undefined,
     hotspots: installation.hotspots,
     seed,
-    rootfs: { identity: rootfs.sha256, size: rootfs.bytes, read: reader('root') },
+    rootfs: {
+      identity: rootfs.sha256,
+      size: rootfs.bytes,
+      read(offset, length) {
+        const pending = whenActive();
+        return pending ? pending.then(() => readRoot(offset, length)) : readRoot(offset, length);
+      },
+    },
     memory: installation.memory,
     offlineMemoryMiB: installing || extending ? 128 : 80,
     // Commands and installs share one kernel. Compress cold pages during npm/pip bursts
@@ -64,7 +80,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     zram: online,
     net: online ? network : undefined,
     system: installing ? null : { length: systemLength, read: reader('system') },
-    project: { length: projectLength, read: reader('project'), write },
+    project: { length: projectLength, read: reader('project'), write, whenActive },
   };
   if (mode === 'execute' && (operation.compact || operation.mount?.deferCommit)) {
     options.compact = (store, result) => {
@@ -90,6 +106,8 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
     };
   }
   binding.active = { handles, signal };
+  binding.wake?.();
+  binding.waiting = binding.wake = undefined;
   const response = await withWorkspace(
     sdk,
     options,

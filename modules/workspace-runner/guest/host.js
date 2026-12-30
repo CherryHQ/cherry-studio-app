@@ -52,7 +52,8 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
     snapshot: {
       info: scope.workspaceSnapshotInfo,
       load: scope.workspaceLoadSnapshot,
-      save: scope.workspaceSaveSnapshot,
+      direct: !!scope.workspaceSaveSnapshotMemory,
+      save: scope.workspaceSaveSnapshotMemory ?? scope.workspaceSaveSnapshot,
     },
     read: scope.workspaceRead,
     sourceSize: scope.workspaceSourceSize,
