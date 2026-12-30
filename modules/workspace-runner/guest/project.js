@@ -1,4 +1,5 @@
 import { mountDirectory } from './directory.js';
+import { runInstaller } from './installer.js';
 
 const shared = '/data/project';
 
@@ -39,7 +40,7 @@ async function bindVolumes(vm, root, names, signal, release) {
 }
 
 /** One foreground operation. Never interpret a package name or a file as a shell fragment. */
-export async function executeProject(vm, job, signal, handles, report = () => {}) {
+export async function executeProject(vm, job, signal, handles, report = () => {}, machine) {
   const root = dependencyRoot(job.folderKey);
   const project = job.mount && !job.mount.detached;
   const options = {
@@ -57,43 +58,13 @@ export async function executeProject(vm, job, signal, handles, report = () => {}
   if (job.kind === 'install') {
     report('install');
     if (job.mount) throw new Error('Invalid installer context');
-    if (job.manager === 'npm') {
-      return vm.exec(
-        'npm',
-        [
-          'install',
-          ...(root === shared ? [] : ['--prefix', root]),
-          '--registry',
-          job.registry,
-          '--no-audit',
-          '--no-fund',
-          '--',
-          ...job.packages,
-        ],
-        options,
-      );
-    }
-    if (job.manager !== 'pip') throw new Error('Invalid installer');
-    return vm.exec(
-      'python3',
-      [
-        '-m',
-        'pip',
-        '--isolated',
-        '--disable-pip-version-check',
-        'install',
-        '--target',
-        root + '/python',
-        '--upgrade',
-        '--index-url',
-        job.registry,
-        '--',
-        ...job.packages,
-      ],
-      options,
-    );
+    return runInstaller(vm, machine, job, root, options);
   }
   if (job.kind !== 'run' || job.files?.length) throw new Error('Invalid operation');
+  if (machine?.installer) {
+    await machine.installer.stop();
+    machine.installer = undefined;
+  }
   const [program, ...args] = job.argv;
   if (!job.mount) {
     report('command');

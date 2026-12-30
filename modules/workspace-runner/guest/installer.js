@@ -1,0 +1,181 @@
+// Only the named-package shortcuts use these workers. Load the bundled CLI before
+// accepting the first request. An incompatible tool can still use its normal CLI.
+const npm = String.raw`
+const fs = require('node:fs')
+const modules = require('node:module')
+const cli = fs.realpathSync(process.argv[1])
+if (cli !== '/usr/lib/node_modules/npm/bin/npm-cli.js') process.exit(1)
+modules.enableCompileCache?.()
+const load = modules.createRequire(cli)
+if (!load('../package.json').version.startsWith('11.')) process.exit(1)
+load('graceful-fs').gracefulify(fs)
+const Npm = load('../lib/npm.js')
+const { cache } = load('@npmcli/agent')
+if (!cache?.agent?.values || !cache.clear || !Npm.prototype.unload) process.exit(1)
+const env = { ...process.env }
+
+async function serve() {
+  const lines = require('node:readline').createInterface({ input: process.stdin })
+  process.stdout.write('R')
+  for await (const line of lines) {
+    const [mark, argv] = JSON.parse(line)
+    const command = new Npm({ argv })
+    let status = 0
+    try {
+      const request = await command.load()
+      if (request.command !== 'install') throw Error('Invalid npm operation')
+      await command.exec(request.command, request.args)
+      status = process.exitCode || 0
+    } catch (error) {
+      console.error(error.message)
+      status = Number.isInteger(error.exitCode) && error.exitCode > 0 ? error.exitCode : 1
+    } finally {
+      command.unload()
+      for (const agent of cache.agent.values()) agent.destroy()
+      cache.clear()
+      for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name]
+      Object.assign(process.env, env)
+    }
+    process.stderr.write(mark)
+    process.stdout.write('\n' + status + mark)
+    if (status) break
+  }
+}
+serve().then(() => process.exit(0), () => process.exit(1))
+`;
+
+// The single-threaded parent never calls pip.main or imports the installed project.
+// Each child gets normal CLI teardown and cannot mutate the next child's globals.
+const pip = String.raw`
+import json, os, runpy, sys, threading
+from pip._internal.commands import create_command
+create_command("install", isolated=True)
+if threading.active_count() != 1:
+    sys.exit(1)
+sys.stdout.write("R")
+for line in sys.stdin:
+    mark, argv = json.loads(line)
+    pid = os.fork()
+    if not pid:
+        os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+        sys.argv = ["pip", *argv]
+        runpy.run_module("pip", run_name="__main__", alter_sys=True)
+        sys.exit(0)
+    status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    sys.stderr.write(mark)
+    sys.stdout.write("\n" + str(status) + mark)
+    if status:
+        break
+`;
+
+async function readOutput(reader, mark, limit) {
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  while (!text.endsWith(mark)) {
+    const { done, value } = await reader.read();
+    if (done) throw new Error('Installer stopped before completing the request');
+    bytes += value.byteLength;
+    if (bytes > limit + mark.length) throw new Error('Installer output is too large');
+    text += decoder.decode(value, { stream: true });
+  }
+  return text.slice(0, -mark.length);
+}
+
+async function start(vm, key, manager, options) {
+  // Resolve npm through the same PATH as a normal command. The bootstrap only
+  // loads npm internals for the Alpine CLI, never a user's replacement.
+  const [program, ...args] =
+    manager === 'npm'
+      ? ['/bin/sh', '-ec', 'exec node -e "$1" "$(command -v npm)"', 'sh', npm]
+      : ['python3', '-I', '-u', '-c', pip];
+  const child = await vm.spawn(program, args, { ...options, pty: false });
+  const input = child.stdin.getWriter();
+  const out = child.stdout.getReader();
+  const err = child.stderr.getReader();
+  const abort = () => child.kill('SIGKILL');
+  return {
+    key,
+    pid: child.pid,
+    async stop() {
+      await Promise.all([input.close(), out.cancel(), err.cancel()]);
+      await child.ended;
+    },
+    async execute(argv, signal, limit, first) {
+      signal.throwIfAborted();
+      signal.addEventListener('abort', abort);
+      try {
+        if (first) {
+          const ready = await out.read();
+          signal.throwIfAborted();
+          if (ready.done || new TextDecoder().decode(ready.value) !== 'R') {
+            await child.close();
+            return;
+          }
+        }
+        // Both pipes carry arbitrary package output. A fresh delimiter separates
+        // each response and its status, even across partial reads and newlines.
+        const mark = '\0' + crypto.getRandomValues(new Uint32Array(4)).join('-') + '\0';
+        await input.write(JSON.stringify([mark, argv]) + '\n');
+        const [frame, stderr] = await Promise.all([
+          readOutput(out, mark, limit + 5),
+          readOutput(err, mark, limit),
+        ]);
+        signal.throwIfAborted();
+        const match = /\n(-?\d{1,3})$/.exec(frame);
+        if (!match) throw new Error('Invalid installer response');
+        const code = Number(match[1]);
+        return { stdout: frame.slice(0, match.index), stderr, exitCode: code < 0 ? null : code };
+      } finally {
+        signal.removeEventListener('abort', abort);
+      }
+    },
+  };
+}
+
+// The workspace writer already serializes operations. Retain one worker, never
+// its request, its handles or its cancellation signal. Shells can replace tooling.
+export async function runInstaller(vm, machine, job, root, options) {
+  const { manager, registry, folderKey, packages } = job;
+  if (manager !== 'npm' && manager !== 'pip') throw new Error('Invalid installer');
+  const args =
+    manager === 'npm'
+      ? [
+          'install',
+          ...(folderKey ? ['--prefix', root] : []),
+          '--registry',
+          registry,
+          '--no-audit',
+          '--no-fund',
+          '--',
+          ...packages,
+        ]
+      : [
+          '--isolated',
+          '--disable-pip-version-check',
+          'install',
+          '--target',
+          root + '/python',
+          '--upgrade',
+          '--index-url',
+          registry,
+          '--',
+          ...packages,
+        ];
+  if (machine && vm.spawn) {
+    const key = JSON.stringify([manager, folderKey, registry]);
+    const first = machine.installer?.key !== key;
+    if (first) {
+      await machine.installer?.stop();
+      machine.installer = await start(vm, key, manager, options);
+    }
+    const result = await machine.installer.execute(args, options.signal, options.maxBuffer, first);
+    if (result) return result;
+    // No request was sent. Never fall back after dispatch, even on a broken pipe.
+    machine.installer = undefined;
+    options.signal.throwIfAborted();
+  }
+  return manager === 'npm'
+    ? vm.exec('npm', args, options)
+    : vm.exec('python3', ['-m', 'pip', ...args], options);
+}

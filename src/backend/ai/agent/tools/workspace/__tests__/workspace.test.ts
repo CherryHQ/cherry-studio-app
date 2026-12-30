@@ -254,13 +254,17 @@ test.each(['npm', 'pip'])(
   '%s installs use a backend registry and do not mount the folder',
   async (action) => {
     const { tool, call, execute } = setup();
-    const input = { action, args: [action === 'npm' ? '@scope/lib@^1' : 'idna==3.10'] };
+    const packages =
+      action === 'npm' ? ['@scope/lib@^1', 'yocto-queue'] : ['idna==3.10', 'requests[socks]>=2'];
+    const input = { action, args: [...packages, packages[0]!] };
+    expect(tool.description).toContain('one npm or pip call per manager');
     expect(tool.approvalInput?.(input)).toEqual(input);
     const result = await tool.execute({ ...call, input });
     expect(result.value).not.toHaveProperty('nextRun');
+    expect(execute).toHaveBeenCalledTimes(1);
     expect(execute).toHaveBeenCalledWith(
       'a',
-      { kind: 'install', manager: action, packages: input.args },
+      { kind: 'install', manager: action, packages },
       call.signal,
     );
   },

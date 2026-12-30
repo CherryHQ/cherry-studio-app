@@ -22,6 +22,19 @@ run without a project mount. A folder key directs npm and pip to the project's o
 directory. Without a key they use the shared disk. Run Node.js or Python directly from the
 linked folder. CommonJS scripts outside the folder can also find its modules via `NODE_PATH`.
 
+The Agent sends compatible named packages together in one approved action. A reusable
+kernel retains at most one installer for consecutive actions with the same package
+manager, dependency directory and registry. Each action still selects its registry,
+checks cancellation and commits separately. Changing scope or running a command closes
+the worker before starting the next operation. The process check excludes only the
+owned worker PID and its kwtty parent, so an unrelated child still prevents reuse.
+
+The Alpine npm 11 worker loads npm's private CLI implementation once, constructs a new
+command per action and clears network agents between actions. The isolated Python parent
+preloads pip and forks a fresh child to run each CLI invocation. Check both integrations
+when updating tool packages. If a worker cannot initialize, use the regular CLI only
+before sending any packages. A lost response after dispatch cannot trigger a retry.
+
 A project mount exports one snapshot of relative paths through the SDK filesystem interface.
 `sourceSize(slot)` resolves the actual length of the opened managed version at first lookup.
 `read("source:<slot>", offset, count)` reads a range from the same version. A writable mount

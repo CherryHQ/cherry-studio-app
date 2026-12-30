@@ -81,7 +81,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
   const response = await withWorkspace(
     sdk,
     options,
-    async (vm) => {
+    async (vm, machine) => {
       signal.throwIfAborted();
       if (installing || extending) {
         await installTools(
@@ -109,6 +109,7 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
         signal,
         handles,
         report,
+        machine,
       );
       return { stdout, stderr, exitCode, ...(changes ? { changes } : {}) };
     },

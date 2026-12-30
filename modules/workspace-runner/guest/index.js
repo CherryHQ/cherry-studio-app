@@ -134,21 +134,33 @@ async function boot(sdk, options) {
 }
 
 // A command can exit successfully while a detached child still owns its credentials.
-// Ignore the probe and its per-exec kwtty parent. A mount can wake new kernel workers,
-// whose /proc/PID/exe symlinks exist too. Count only userspace against the clean boot.
-async function guestProcesses(vm, signal) {
+// Exclude only our probe, the exact managed installer and their kwtty parents.
+// Mounts can wake kernel workers with /proc/PID/exe symlinks. Compare only userspace.
+async function guestProcesses(vm, signal, installer) {
   const result = await vm.exec(
     '/bin/busybox',
     [
       'sh',
       '-ec',
-      'test -r /proc/self/status; for dir in /proc/[0-9]*; do ' +
-        'case "$dir" in /proc/$$|/proc/$PPID) continue;; esac; ' +
-        'while read -r key value; do ' +
-        'if [ "$key" = Kthread: ]; then [ "$value" = 1 ] && continue 2; break; fi; ' +
-        // A worker can disappear between the glob and the status read. Keep unknown
-        // live processes in the comparison, but a vanished PID cannot hold a writer.
-        'done 2>/dev/null < "$dir/status"; if [ -d "$dir" ]; then echo "$dir"; fi; done',
+      `test -r /proc/self/status
+      worker=$1
+      parent=
+      if [ -n "$worker" ]; then
+        while read -r field value; do
+          if [ "$field" = PPid: ]; then parent=$value; break; fi
+        done < "/proc/$worker/status"
+        read -r comm < "/proc/$parent/comm"
+        test "$comm" = kwtty
+      fi
+      for dir in /proc/[0-9]*; do
+        case "$dir" in /proc/$$|/proc/$PPID|/proc/$worker|/proc/$parent) continue;; esac
+        while read -r key value; do
+          if [ "$key" = Kthread: ]; then [ "$value" = 1 ] && continue 2; break; fi
+        done 2>/dev/null < "$dir/status"
+        if [ -d "$dir" ]; then echo "$dir"; fi
+      done`,
+      'sh',
+      installer ? String(installer.pid) : '',
     ],
     { user: 'root', signal, maxBuffer: 131072 },
   );
@@ -201,12 +213,12 @@ export async function withWorkspace(sdk, options, task, session) {
       if (owner.exitCode !== 0) throw new Error('Cannot prepare the shared working directory');
       machine.baseline = await guestProcesses(vm, options.signal);
     }
-    result = await task(vm);
+    result = await task(vm, session ? machine : undefined);
     const reusable =
       session &&
       result.exitCode === 0 &&
       machine.baseline !== null &&
-      (await guestProcesses(vm, options.signal)) === machine.baseline;
+      (await guestProcesses(vm, options.signal, machine.installer)) === machine.baseline;
     // Linux must write its file pages before CowDisk drains pending saves. vm.sync()
     // requests a second guest sync and can time out waiting for a new block flush.
     options.report?.('checkpoint');

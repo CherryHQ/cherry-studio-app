@@ -14,7 +14,7 @@ const schema = z.strictObject({
     .array(z.string())
     .min(1)
     .describe(
-      'Program and literal arguments for run, or registry package names with optional versions for npm or pip.',
+      'For run, the program and literal arguments. For npm or pip, batch all known compatible dependencies for that manager in one call, one package spec per item (e.g. ["is-number@7", "yocto-queue"]).',
     ),
 });
 
@@ -54,7 +54,7 @@ export function createWorkspaceTool(
     ]),
     displayName: 'Run in workspace',
     description: shared
-      ? `On-device Alpine Linux with root and network access. Commands start in ${cwd}. Use relative paths and sh -c for scripts. System changes persist across chats and folders. ` +
+      ? `On-device Alpine Linux with root and network access. Commands start in ${cwd}. Use relative paths and sh -c for scripts. System changes persist across chats and folders. Group dependencies into one npm or pip call per manager instead of installing packages one by one. ` +
         (attachments.length
           ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
           : '') +
@@ -104,7 +104,7 @@ export function createWorkspaceTool(
           folderId,
           action === 'run'
             ? { kind: 'run', argv: args }
-            : { kind: 'install', manager: action, packages: args },
+            : { kind: 'install', manager: action, packages: [...new Set(args)] },
           signal,
           ...(action === 'run' && attachments.length ? ([attachments] as const) : []),
         );
