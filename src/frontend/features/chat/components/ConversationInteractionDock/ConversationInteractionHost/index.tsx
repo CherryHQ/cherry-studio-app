@@ -40,6 +40,7 @@ import { CollapsedInteractionBar, DockHeader } from '../InteractionDockContent';
 import { LocalApprovalDock } from '../LocalApprovalDock';
 import { LocalQuestionDock } from '../LocalQuestionDock';
 import { RemoteInteractionDock } from '../RemoteInteractionDock';
+import { ServiceSetupDock } from '../ServiceSetupDock';
 
 type ConversationInteractionSnapshot = Pick<ConversationSnapshot, 'freshness' | 'interactions'> & {
   failedInteractionResponses?: Readonly<Record<string, string>>;
@@ -696,7 +697,18 @@ function ActiveConversationInteractionOverlay({
           open={activeFormOpen && shownRemoteRequest === nextRemoteRequest}
         />
       ) : null}
-      {showLocalApproval && approvalInteraction && localApproval ? (
+      {showLocalApproval && approvalInteraction?.localServiceSetup && localApproval ? (
+        !collapsed && canRespondApproval ? (
+          <ServiceSetupDock
+            key={JSON.stringify([localApproval.approvalId, localApproval.input])}
+            approval={localApproval}
+            avoidKeyboard={!isSheet}
+            onCollapse={() => setCollapsed(true)}
+            onHeightChange={onHeightChange}
+            onRespond={handleLocalApprovalRespond}
+          />
+        ) : null
+      ) : showLocalApproval && approvalInteraction && localApproval ? (
         <LocalApprovalDock
           approval={localApproval}
           avoidKeyboard={!isSheet}

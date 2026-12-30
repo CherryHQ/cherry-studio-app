@@ -19,6 +19,17 @@ function receipt(name: string, output: object) {
   } as ToolMessagePart;
 }
 
+test('connection summaries separate model availability from a verified tool catalog and omit credentials', () => {
+  const summary = (output: object) =>
+    applicationToolSummary(receipt('service_connect', { ...output, token: 'private' }), t, format);
+  expect(summary({ kind: 'provider', status: 'configured', models_available: true })).toBe(
+    'settings.provider.status.enabled',
+  );
+  expect(summary({ kind: 'mcp', status: 'connected' })).toBe('plugins.connected');
+  expect(summary({ kind: 'provider', status: 'not_connected' })).toBeUndefined();
+  expect(summary({ kind: 'plugin', ids: ['calendar'] })).toBeUndefined();
+});
+
 test('local usage receipts keep currencies separate and never invent prices', () => {
   const result = receipt('usage_summary', {
     metric: 'cost',

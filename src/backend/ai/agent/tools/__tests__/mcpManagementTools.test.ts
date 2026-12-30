@@ -78,7 +78,6 @@ it('persists creation through existing mutations and notifies the app without cl
     const input = {
       name: 'Example',
       endpointUrl: 'https://example.com/mcp',
-      headers: { Authorization: 'Bearer supplied' },
     };
     expect((await run('mcp_create_server', input)).value).toMatchObject({
       status: 'created',
@@ -89,6 +88,38 @@ it('persists creation through existing mutations and notifies the app without cl
   } finally {
     unsubscribe();
   }
+});
+
+it('keeps private headers and credential URLs out of both model write contracts', async () => {
+  const { tools, run, servers } = fixture();
+  const writes = tools.filter((tool) =>
+    ['mcp_create_server', 'mcp_update_server'].includes(tool.providerName),
+  );
+  expect(writes).toHaveLength(2);
+  for (const tool of writes) expect(JSON.stringify(tool.inputSchema)).not.toContain('headers');
+  const privateInputs: Record<string, RuntimeToolCall['input']>[] = [
+    { headers: { Authorization: 'Bearer supplied' } },
+    { endpointUrl: 'https://user:supplied@example.test/mcp' },
+    { endpointUrl: 'https://example.test/mcp?key=supplied' },
+  ];
+  for (const changes of privateInputs) {
+    const create = await run('mcp_create_server', {
+      name: 'Test',
+      endpointUrl: 'https://example.test/mcp',
+      ...changes,
+    });
+    const update = await run('mcp_update_server', {
+      server_id: id,
+      expected_updated_at: server.updatedAt,
+      changes,
+    });
+    for (const result of [create, update]) {
+      expect(result.failure?.error.code).toBe('mcp_invalid_input');
+      expect(JSON.stringify(result)).not.toContain('supplied');
+    }
+  }
+  expect(servers.create).not.toHaveBeenCalled();
+  expect(servers.update).not.toHaveBeenCalled();
 });
 
 it('passes the read version into persistence and releases the old connection after an endpoint edit', async () => {

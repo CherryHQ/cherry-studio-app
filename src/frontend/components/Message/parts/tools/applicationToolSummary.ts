@@ -24,11 +24,22 @@ export function applicationToolSummary(
   if (
     part?.state !== 'output-available' ||
     part.toolRef?.source !== 'builtin' ||
-    !isRecord(part.output) ||
-    part.output.status !== 'ok'
+    !isRecord(part.output)
   )
     return;
   const result = part.output;
+  if (part.toolRef.capabilityId === 'service_connect') {
+    if (
+      result.status === 'configured' &&
+      result.kind === 'provider' &&
+      result.models_available === true
+    )
+      return t('settings.provider.status.enabled');
+    if (result.status === 'connected' && (result.kind === 'mcp' || result.kind === 'plugin'))
+      return t('plugins.connected');
+    return;
+  }
+  if (result.status !== 'ok') return;
   switch (part.toolRef.capabilityId) {
     case 'usage_summary': {
       if (typeof result.requests !== 'number' || !Array.isArray(result.costs)) return;

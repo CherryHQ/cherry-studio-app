@@ -80,7 +80,7 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockPluginsModule,
 }));
 
-jest.mock('../../../useRefreshPluginConnections', () => ({
+jest.mock('@/frontend/hooks/plugin/useRefreshPluginConnections', () => ({
   useRefreshPluginConnections: () => mockRefresh,
 }));
 
@@ -155,6 +155,7 @@ const sampleConnection: PluginConnection = {
 
 describe('useInteractiveConnect', () => {
   let renderer: ReactTestRenderer | undefined;
+  let task: Parameters<typeof useInteractiveConnect>[2];
   let hook!: ReturnType<typeof useInteractiveConnect>;
 
   function Probe({
@@ -164,7 +165,7 @@ describe('useInteractiveConnect', () => {
     entry: PluginCatalogEntry;
     method: PluginInteractiveMethod;
   }) {
-    hook = useInteractiveConnect(entry, method);
+    hook = useInteractiveConnect(entry, method, task);
     return null;
   }
 
@@ -185,6 +186,7 @@ describe('useInteractiveConnect', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    task = undefined;
     observerListener = null;
     lastOpenOptions = undefined;
     Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
@@ -200,6 +202,32 @@ describe('useInteractiveConnect', () => {
     renderer = undefined;
     appStateListeners.clear();
     jest.restoreAllMocks();
+  });
+
+  it('finishes an embedded connection in its original task without navigating to settings', async () => {
+    task = { check: jest.fn(), connected: jest.fn() };
+    mount();
+    await act(async () => {
+      emit({
+        state: { status: 'ready', attemptId: 'attempt-1' },
+        connection: sampleConnection,
+        busy: false,
+      });
+      await Promise.resolve();
+    });
+    expect(task.connected).toHaveBeenCalledTimes(1);
+    expect(task.connected).toHaveBeenCalledWith();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
+  it('does not start plugin authorization from an expired decision', async () => {
+    task = { check: jest.fn().mockRejectedValue(new Error('expired')), connected: jest.fn() };
+    mount();
+    await act(async () => {
+      await hook.begin();
+    });
+    expect(mockAuthorization.begin).not.toHaveBeenCalled();
+    expect(task.connected).not.toHaveBeenCalled();
   });
 
   it('opens callback authorization via openAuthBrowserSession and completes on success', async () => {

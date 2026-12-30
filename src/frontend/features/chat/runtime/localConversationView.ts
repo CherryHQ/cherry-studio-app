@@ -327,6 +327,10 @@ export function createLocalConversationProjector(input: {
                 toolName:
                   approval.toolRef.source === 'builtin' ? approval.toolRef.capabilityId : undefined,
                 state: 'pending',
+                ...(approval.toolRef.source === 'builtin' &&
+                approval.toolRef.capabilityId === 'service_connect'
+                  ? { localServiceSetup: true }
+                  : {}),
                 ...(isHealth
                   ? {
                       healthDataSharing: {

@@ -41,6 +41,7 @@ export type Interpolations = {
   'chat.builtinTool.file.editExcerpt': 'filename' | 'line';
   'chat.builtinTool.file.recognizing': 'completed' | 'total';
   'chat.compaction.compacted': 'count';
+  'chat.connection.model': 'model';
   'chat.contextUsage.accessibilityLabel': 'percent';
   'chat.contextUsage.capacityShort': 'value';
   'chat.contextUsage.summary': 'capacity' | 'percent';

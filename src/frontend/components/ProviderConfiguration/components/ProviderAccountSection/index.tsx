@@ -18,13 +18,15 @@ export function ProviderAccountSection({
   account,
   children,
   importPreset,
+  browserPolicy,
   onSignedIn,
   providerId,
   providerName,
 }: {
   account: ProviderConfigurationAccount;
   children?: (section: ReactNode) => ReactNode;
-  importPreset?: () => Promise<{ id: string } | null>;
+  browserPolicy?: 'automatic';
+  importPreset?: (signal: AbortSignal) => Promise<{ id: string } | null>;
   onSignedIn?: () => void;
   providerId: string;
   providerName: string;
@@ -36,6 +38,7 @@ export function ProviderAccountSection({
     onSignedIn,
     onBusyChange: account.onBusyChange,
     interactive,
+    browserPolicy,
     importPreset,
   });
   const status = importPreset ? undefined : state.status.data;

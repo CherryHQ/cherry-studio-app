@@ -121,6 +121,26 @@ test('every successful answer offers editing, disabled together while the sessio
   });
 });
 
+test('only local built-in service decisions can host a private form', () => {
+  const f = fixture({
+    pendingApprovals: [
+      { ...approval, toolRef: { source: 'builtin', capabilityId: 'service_connect' } },
+    ],
+  });
+  expect(f.projector.snapshot(f.state, undefined).interactions[0].localServiceSetup).toBe(true);
+  f.set({
+    pendingApprovals: [
+      {
+        ...approval,
+        toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'service_connect' },
+      },
+    ],
+  });
+  expect(
+    f.projector.snapshot(f.state, undefined).interactions[0].localServiceSetup,
+  ).toBeUndefined();
+});
+
 test('a changed approval payload under the same id rejects the earlier decision', async () => {
   const f = fixture({ pendingApprovals: [approval] });
   const previous = f.projector.snapshot(f.state, undefined).interactions[0];

@@ -334,6 +334,11 @@ export const BUILT_IN_TOOL_CATALOG = {
     autoApprovalEligible: false,
     promptRoles: ['application'],
   }),
+  service_connect: spec('auto', {
+    delegatable: false,
+    autoApprovalEligible: false,
+    promptRoles: ['application'],
+  }),
 } as const satisfies Record<string, BuiltInToolSpec>;
 
 export type BuiltInToolCapabilityId = keyof typeof BUILT_IN_TOOL_CATALOG;

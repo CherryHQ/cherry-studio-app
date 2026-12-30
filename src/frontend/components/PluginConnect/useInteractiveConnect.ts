@@ -5,6 +5,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
+import { useRefreshPluginConnections } from '@/frontend/hooks/plugin/useRefreshPluginConnections';
 import { useClipboard } from '@/frontend/hooks/useClipboard';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
@@ -24,14 +25,18 @@ import type {
 } from '@/shared/data/types/plugin';
 import { createPluginCredentialsSchema } from '@/shared/utils/pluginCredentials';
 
-import { useRefreshPluginConnections } from '../../useRefreshPluginConnections';
 import {
   getInteractiveConnectProgress,
   type InteractiveConnectOperation,
 } from './interactiveConnectProgress';
+import type { PluginConnectionTask } from './types';
 
 /** Owns route observation, browser actions and form state; backend observers poll and complete. */
-export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginInteractiveMethod) {
+export function useInteractiveConnect(
+  entry: PluginCatalogEntry,
+  method: PluginInteractiveMethod,
+  task?: PluginConnectionTask,
+) {
   const plugins = useBackendModule('plugins');
   const { t } = useI18n();
   const router = useRouter();
@@ -75,6 +80,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
     await refresh().catch(() => {});
   });
   const returnToDetail = useCommittedCallback(() => {
+    if (task) return task.connected();
     toast.show({ label: t('plugins.connectSuccess', { name }), variant: 'success' });
     router.dismissTo({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } });
   });
@@ -180,6 +186,10 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
       }
       if (state.status === 'callback') {
         const result = await openAuthBrowserSession(state.authorizationUrl, state.redirectUrl);
+        if (task && (!focus.current || focus.current.signal.aborted)) {
+          await plugins.authorization.cancel(entry.id, method.id, state.attemptId);
+          return;
+        }
         if (result.type === 'success') {
           clearInitialURL();
           await act('receiving', () =>
@@ -221,6 +231,7 @@ export function useInteractiveConnect(entry: PluginCatalogEntry, method: PluginI
     setOperation(phase);
     setActionError(null);
     try {
+      if (task && phase !== 'cancelling') await task.check();
       const next = await action();
       if (next) {
         // Publish the resulting state with the end of the action, not a frame later via observation.

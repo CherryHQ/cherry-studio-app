@@ -462,8 +462,7 @@ Use download_file for public files, fileEntryId to read. Save only on request. R
         other.includes(READ_FILE_TOOL_NAME) &&
           other.includes('library_read_file') &&
           'Read shared chat files and workspace files by ID with read_file.',
-        deferredMetaTools.includes('subagent') &&
-          'subagent for large independent/parallel tasks (auto-loads controls).',
+        deferredMetaTools.includes('subagent') && 'subagent for large independent/parallel tasks.',
       ]
         .filter(Boolean)
         .join('\n'),

@@ -1615,7 +1615,7 @@ describe('createSystemCapabilitySource', () => {
     const source = createSystemCapabilitySource(
       {
         ...SERVICES,
-        application: {} as NonNullable<SystemCapabilityServices['application']>,
+        application: { serviceSetup: {} } as NonNullable<SystemCapabilityServices['application']>,
         agentConfiguration: {
           create: jest.fn(),
           get: jest.fn(),
@@ -1726,7 +1726,10 @@ describe('createSystemCapabilitySource', () => {
     const applications = tools.filter((tool) =>
       builtInToolsWithPromptRole('application').has(tool.providerName),
     );
-    expect(applications).toHaveLength(15);
+    expect(applications).toHaveLength(16);
+    const connection = applications.find((tool) => tool.providerName === 'service_connect')!;
+    expect(connection.requiresApproval?.({ kind: 'provider' })).toBe(false);
+    expect(connection.requiresApproval?.({ kind: 'provider', target: 'openrouter' })).toBe(true);
     expect(applications.every((tool) => tool.deferred)).toBe(true);
     const catalog = { tools: applications, pluginGuides: [], mcpNamespaces: [] };
     expect(selectTurnTools(catalog, 'auto', { delegated: true }).tools).toEqual([]);

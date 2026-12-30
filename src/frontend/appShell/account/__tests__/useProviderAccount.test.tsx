@@ -82,12 +82,13 @@ describe('provider account interactions', () => {
   const onBusyChange = jest.fn();
   const clipboard = jest.mocked(setStringAsync);
 
-  function AccountProbe() {
+  function AccountProbe({ automatic = false }: { automatic?: boolean }) {
     account = useProviderAccount({
       providerId: 'copilot',
       onSignedIn,
       onBusyChange,
       interactive: true,
+      browserPolicy: automatic ? 'automatic' : undefined,
     });
     return null;
   }
@@ -380,6 +381,40 @@ describe('provider account interactions', () => {
     },
   );
 
+  it('opens the approved browser prompt directly and leaves manual authorization codes out of account callbacks', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    try {
+      await act(async () => {
+        renderer.update(
+          <QueryClientProvider client={queryClient}>
+            <AccountProbe automatic />
+          </QueryClientProvider>,
+        );
+      });
+      await startLogin({ type: 'browser', url: 'https://openrouter.ai/auth' });
+      expect(open).toHaveBeenCalledWith('https://openrouter.ai/auth');
+      let answer: Promise<string> | undefined;
+      await act(async () => {
+        answer = interaction.prompt({ type: 'authorization-code' });
+      });
+      await act(async () => {
+        account.answerPrompt('private-code');
+      });
+      expect(await answer).toBe('private-code');
+      expect(account.loginPrompt).toBeNull();
+      expect(onSignedIn).not.toHaveBeenCalled();
+      expect(
+        JSON.stringify(
+          queryClient
+            .getQueryCache()
+            .getAll()
+            .map((q) => q.state),
+        ),
+      ).not.toContain('private-code');
+    } finally {
+      open.mockRestore();
+    }
+  });
   it('opens device-code login in the shared in-app browser and dismisses it when sign-in finishes', async () => {
     const openUrlSpy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     let resolveBrowser!: (result: { type: string }) => void;

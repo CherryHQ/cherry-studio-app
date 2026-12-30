@@ -41,10 +41,10 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import { managedResourcePolicy } from '@/shared/data/managedPolicy';
 import type { McpServer, RemoteMcpServer } from '@/shared/data/types/mcpServer';
+import { parseMcpHeaders, serializeMcpHeaders } from '@/shared/utils/mcpHeaders';
 
 import { PluginPage } from '../components/PluginPage';
 import { McpToolsSection } from './components/McpToolsSection';
-import { parseMcpHeaders, serializeMcpHeaders } from './mcpHeaders';
 import {
   describeMcpError,
   mcpErrorSummary,
