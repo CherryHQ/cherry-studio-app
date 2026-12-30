@@ -1155,44 +1155,48 @@ describe('Pi model resolver', () => {
     );
   });
 
-  test('retains canonical Copilot identity, model API, and credential-specific base URL', async () => {
-    jest
-      .spyOn(piOAuthModels, 'resolveOAuthPiModel')
-      .mockResolvedValueOnce(GITHUB_COPILOT_MODELS['claude-sonnet-4.6']);
-    const provider = makeProvider(
-      ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
-      'https://api.githubcopilot.com',
-      'github-copilot-openai-compatible',
-    );
-    provider.presetProviderId = 'copilot';
-    provider.authMethods = ['oauth'];
-    mockGetProviderById.mockResolvedValue(provider);
-    mockGetModelById.mockResolvedValue(
-      makeModel(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, { apiModelId: 'claude-sonnet-4.6' }),
-    );
-    resolver = createPiModelResolver({
-      resolveAuth: async () => ({
-        id: 'github-copilot',
-        auth: { apiKey: 'copilot-access', baseUrl: 'https://api.business.githubcopilot.com' },
-        availableModelIds: ['claude-sonnet-4.6'],
-      }),
-    });
-    const resolution = await resolve(resolver);
-    expect(piOAuthModels.resolveOAuthPiModel).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'github-copilot' }),
-      'claude-sonnet-4.6',
-    );
-    expect(resolution.model).toMatchObject({
-      provider: 'github-copilot',
-      api: 'anthropic-messages',
-      baseUrl: 'https://api.business.githubcopilot.com',
-    });
-    expect(resolution.usageContext).toMatchObject({
-      providerId: 'test-provider',
-      credentialReceipt: { attribution: 'unknown' },
-    });
-    expect(mockResolveApiKey).not.toHaveBeenCalled();
-  });
+  test.each(['claude-sonnet-4.6', 'claude-sonnet-5.6'] as const)(
+    'retains Copilot identity, API and credential-specific base URL for %s',
+    async (modelId) => {
+      jest
+        .spyOn(piOAuthModels, 'resolveOAuthPiModel')
+        .mockResolvedValueOnce(GITHUB_COPILOT_MODELS[modelId]);
+      const provider = makeProvider(
+        ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        'https://api.githubcopilot.com',
+        'github-copilot-openai-compatible',
+      );
+      provider.presetProviderId = 'copilot';
+      provider.authMethods = ['oauth'];
+      mockGetProviderById.mockResolvedValue(provider);
+      mockGetModelById.mockResolvedValue(
+        makeModel(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, { apiModelId: modelId }),
+      );
+      resolver = createPiModelResolver({
+        resolveAuth: async () => ({
+          id: 'github-copilot',
+          auth: { apiKey: 'copilot-access', baseUrl: 'https://api.business.githubcopilot.com' },
+          availableModelIds: [modelId],
+        }),
+      });
+      const resolution = await resolve(resolver);
+      expect(piOAuthModels.resolveOAuthPiModel).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'github-copilot' }),
+        modelId,
+      );
+      expect(resolution.model).toMatchObject({
+        id: modelId,
+        provider: 'github-copilot',
+        api: 'anthropic-messages',
+        baseUrl: 'https://api.business.githubcopilot.com',
+      });
+      expect(resolution.usageContext).toMatchObject({
+        providerId: 'test-provider',
+        credentialReceipt: { attribution: 'unknown' },
+      });
+      expect(mockResolveApiKey).not.toHaveBeenCalled();
+    },
+  );
 
   test.each([
     {
