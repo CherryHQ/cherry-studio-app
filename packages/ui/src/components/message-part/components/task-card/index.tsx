@@ -13,7 +13,7 @@ import { BackgroundPressExclusion } from '../../../background-press';
 import { Button } from '../../../button';
 import { Image } from '../../../image';
 import { ShimmerText } from '../../../shimmer-text';
-import { useTactilePress } from '../../../tactile-pressable';
+import { TactilePressable, useTactilePress } from '../../../tactile-pressable';
 import { Typography } from '../../../typography';
 import { Glyph } from '../../../typography/glyph';
 import { TaskAvatarDock } from '../task-avatar-dock';
@@ -247,14 +247,24 @@ function Progress({ title, failed, status }: { title: string; failed: boolean; s
   );
 }
 
-function Preview({ accessibilityLabel, source }: { accessibilityLabel: string; source: string }) {
+function Preview({
+  accessibilityLabel,
+  onPress,
+  source,
+}: {
+  accessibilityLabel: string;
+  onPress: (source: string) => void;
+  source: string;
+}) {
   return (
-    <Image
+    <TactilePressable
       accessibilityLabel={accessibilityLabel}
-      className="h-44 w-full rounded-md"
-      contentFit="contain"
-      source={source}
-    />
+      accessibilityRole="imagebutton"
+      className="w-full"
+      onPress={() => onPress(source)}
+    >
+      <Image className="h-44 w-full rounded-md" contentFit="contain" source={source} />
+    </TactilePressable>
   );
 }
 

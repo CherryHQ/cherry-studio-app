@@ -1,3 +1,4 @@
+import { TaskCard } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactElement, type ReactNode, useLayoutEffect, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -54,6 +55,10 @@ jest.mock('@/frontend/data', () => ({
 }));
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockToastShow = jest.fn();
+const mockPreviewImage = jest.fn();
+jest.mock('@/frontend/appShell/filePreview', () => ({
+  useInlineImagePreview: () => (url: string) => mockPreviewImage(url),
+}));
 
 jest.mock('@/frontend/hooks/ssh', () => ({
   sshErrorLabel: () => 'ssh.error.command',
@@ -849,7 +854,7 @@ describe('tool message detail sheets', () => {
     expect(findByTestID('mcp-tool-part-trigger').props.statusTone).toBe('danger');
   });
 
-  it('renders image output without an empty text body', async () => {
+  it('previews image output on press without an empty text body', async () => {
     await render(
       <McpToolPart
         part={makeToolPart({
@@ -868,8 +873,35 @@ describe('tool message detail sheets', () => {
         .findAllByType(View)
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
+    expect(mockPreviewImage).not.toHaveBeenCalled();
+    const preview = renderer!.root.findByProps({
+      accessibilityRole: 'imagebutton',
+      accessibilityLabel: 'chat.attachments.image',
+    });
+    act(() => preview.props.onPress());
+    expect(mockPreviewImage).toHaveBeenCalledWith('data:image/png;base64,AAAA');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
+  });
+
+  it('shares one pending preview across images in the same tool result', async () => {
+    await render(
+      <McpToolPart
+        part={makeToolPart({
+          output: {
+            content: [
+              { data: 'AAAA', mimeType: 'image/png', type: 'image' },
+              { data: 'BBBB', mimeType: 'image/png', type: 'image' },
+            ],
+          },
+          toolName: 'mcp__exa__search',
+        })}
+      />,
+    );
+    await act(async () => findByTestID('mcp-tool-part-trigger').props.onPress());
+    const images = renderer!.root.findAllByType(TaskCard.Preview);
+    expect(images).toHaveLength(2);
+    expect(images[0].props.onPress).toBe(images[1].props.onPress);
   });
 
   it('shows the original tool_search error in details', async () => {

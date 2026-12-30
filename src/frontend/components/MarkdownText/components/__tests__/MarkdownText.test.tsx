@@ -66,6 +66,20 @@ describe('MarkdownText adapter', () => {
     expect(mockOpenExternalUrl).toHaveBeenCalledWith('https://cherry-ai.com');
   });
 
+  it('only enables the chat image handler for Markdown containing inline images', () => {
+    const preview = jest.fn();
+    act(() => {
+      create(
+        <MarkdownTextConfigProvider onImagePress={preview}>
+          <MarkdownText markdown="![remote](https://example.org/a.png)" />
+          <MarkdownText markdown="![inline](data:image/png;base64,AAAA)" />
+        </MarkdownTextConfigProvider>,
+      );
+    });
+    expect(mockCherryMarkdownText.mock.calls[0][0].onImagePress).toBeUndefined();
+    expect(mockCherryMarkdownText.mock.calls[1][0].onImagePress).toBe(preview);
+  });
+
   it('uses an explicit preview step without changing renderer mode', () => {
     act(() => {
       create(<MarkdownText fontSizeStep={2} isStreaming markdown="Preview" selectable={false} />);

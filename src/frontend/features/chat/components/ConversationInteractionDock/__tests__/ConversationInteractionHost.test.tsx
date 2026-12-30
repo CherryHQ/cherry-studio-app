@@ -14,6 +14,7 @@ import {
   type NavigationShellActions,
   NavigationShellActionsContext,
 } from '@/frontend/appShell/navigationShell/state';
+import { AssistantMessage, MessageContentProvider } from '@/frontend/components/Message';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
@@ -59,7 +60,10 @@ const mockChild = {
 const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
 let mockChildSnapshot: ConversationSnapshot;
 let mockOtherPendingApprovalCount = 0;
-jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@/frontend/components/Message', () => ({
+  AssistantMessage: () => null,
+  MessageContentProvider: ({ children }: PropsWithChildren) => children,
+}));
 jest.mock('@/frontend/components/Subagent', () => ({
   ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
   useSubagents: () => ({
@@ -903,6 +907,16 @@ it('labels a subagent approval dock and collapsed banner with its task descripti
   } finally {
     mockOtherPendingApprovalCount = 0;
   }
+});
+
+it('provides chat image previews for a subagent answer outside the transcript', async () => {
+  const answer = { id: mockChild.answerId };
+  mockAnswers.mockReturnValueOnce({ answers: new Map([[answer.id, answer]]), isError: false });
+  await act(async () => {
+    renderer = create(<SubagentDetail task={mockChild} onClose={jest.fn()} onStop={jest.fn()} />);
+  });
+  const content = renderer.root.findByType(MessageContentProvider);
+  expect(content.findByType(AssistantMessage).props.message).toBe(answer);
 });
 
 it('offers a single stop while awaiting input and keeps the task open on failure', async () => {
