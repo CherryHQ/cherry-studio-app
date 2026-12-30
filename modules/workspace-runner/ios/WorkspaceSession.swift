@@ -14,6 +14,7 @@ final class WorkspaceSession {
   private var verifiedImages: [String: ImageStamp] = [:]
   private var cursor: UInt64 = 0
   private var marker: URL?
+  private var snapshot: WorkspaceSnapshot?
   private var sources: [String]?
   private var exchange: URL?
   private var compactImage: URL?
@@ -46,6 +47,7 @@ final class WorkspaceSession {
     info["environmentVersion"] = 1
     info["projectProtocol"] = 3
     info["verifiesImages"] = true
+    info["snapshotVersion"] = 1
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
     info["fingerprint"] = ProcessInfo.processInfo.operatingSystemVersionString
@@ -182,6 +184,7 @@ final class WorkspaceSession {
       if let scratch { try? FileManager.default.removeItem(at: scratch) }
       scratch = nil
       marker = nil
+      snapshot = nil
       cursor = 0
     }
     let scope = try digest(installation["scope"])
@@ -222,6 +225,7 @@ final class WorkspaceSession {
       let project = try digest(operation?["project"])
       let folder = directory.appendingPathComponent("projects").appendingPathComponent(project)
       destination = folder.appendingPathComponent("project.img")
+      snapshot = WorkspaceSnapshot(folder: folder)
       if var mount = operation?["mount"] as? Fields {
         guard operation?["kind"] as? String == "run",
               let list = mount.removeValue(forKey: "sources") as? [String],
@@ -258,7 +262,7 @@ final class WorkspaceSession {
     try journal.truncate(atOffset: cursor)
     try journal.seek(toOffset: cursor)
     let kind = operation?["kind"] as? String
-    let reuse = mode == "execute" && (kind == "run" || kind == "install")
+    let reuse = mode == "execute" && (kind == "run" || kind == "install" || kind == "snapshot")
     if reuse {
       // Expo's [String: Any] bridge delivers JavaScript numbers as Double.
       guard let version = operation?["environmentVersion"] as? NSNumber,
@@ -301,6 +305,7 @@ final class WorkspaceSession {
         value = candidate
       } else {
         try Data(String(cursor).utf8).write(to: marker, options: .atomic)
+        if kind == "snapshot" { snapshot?.publish() }
       }
       if reuse && result["reusable"] as? Bool == true {
         idle = (host: hash, context: js, transport: transport)
@@ -381,6 +386,22 @@ final class WorkspaceSession {
       catch CocoaError.fileReadNoSuchFile { return -2 }
       catch { return -1 }
     }
+    let info: @convention(block) () -> String = { [weak self] in
+      guard let self, let snapshot = self.snapshot, let context = JSContext.current(),
+            context.jsGlobalContextRef == self.attached?.jsGlobalContextRef else { return "" }
+      return (try? snapshot.info(open: self.file)) ?? ""
+    }
+    let load: @convention(block) (JSValue) -> Bool = { [weak self] value in
+      guard let self, let snapshot = self.snapshot, let bytes = self.snapshotBuffer(value) else { return false }
+      return (try? snapshot.load(bytes)) == true
+    }
+    let save: @convention(block) (String, JSValue) -> Bool = { [weak self] metadata, value in
+      guard let self, let snapshot = self.snapshot, let bytes = self.snapshotBuffer(value) else { return false }
+      return (try? snapshot.save(metadata, bytes, open: self.file)) == true
+    }
+    js.setObject(info, forKeyedSubscript: "workspaceSnapshotInfo" as NSString)
+    js.setObject(load, forKeyedSubscript: "workspaceLoadSnapshot" as NSString)
+    js.setObject(save, forKeyedSubscript: "workspaceSaveSnapshot" as NSString)
     js.setObject(sourceSize, forKeyedSubscript: "workspaceSourceSize" as NSString)
     js.setObject(resize, forKeyedSubscript: "workspaceResize" as NSString)
     js.setObject(stage, forKeyedSubscript: "workspaceStage" as NSString)
@@ -393,6 +414,15 @@ final class WorkspaceSession {
     start.call(withArguments: [request])
     guard js.exception == nil else { throw WorkspaceError.engine }
     return js
+  }
+
+  private func snapshotBuffer(_ value: JSValue) -> UnsafeMutableRawBufferPointer? {
+    guard !Thread.current.isCancelled, let context = JSContext.current()?.jsGlobalContextRef,
+          context == attached?.jsGlobalContextRef,
+          let array = JSValueToObject(context, value.jsValueRef, nil) else { return nil }
+    let count = JSObjectGetArrayBufferByteLength(context, array, nil)
+    guard count > 0, let bytes = JSObjectGetArrayBufferBytesPtr(context, array, nil) else { return nil }
+    return UnsafeMutableRawBufferPointer(start: bytes, count: count)
   }
 
   func collectIdle() {

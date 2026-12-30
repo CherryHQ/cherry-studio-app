@@ -10,7 +10,7 @@ export type WorkspaceInstallation = {
   scope: string;
   key: string;
   /** Transient headroom for commands and package installs. Only Android reports physical RAM. */
-  memory?: { availableMiB: number; totalMiB?: number };
+  memory?: { availableMiB: number; totalMiB?: number; footprintMiB?: number };
   /** Opaque hot block fingerprints for a fresh VM. Never part of the disk identity. */
   hotspots?: string;
   systemDigest?: string;
@@ -44,6 +44,7 @@ export type WorkspaceOperation = {
       mount?: WorkspaceMount;
     }
   | { kind: 'extend' }
+  | { kind: 'snapshot'; manager?: 'npm' | 'pip' }
   | { kind: 'install'; manager: 'pip' | 'npm'; packages: string[]; registry: string }
 );
 
@@ -62,7 +63,12 @@ export interface NativeWorkspaceRunner {
   ): Promise<{
     hotspots?: string;
     lifecycle?: {
-      kernel: 'started' | 'resumed';
+      kernel: 'started' | 'resumed' | 'restored';
+      needsSnapshot?: boolean;
+      restoreMs?: number;
+      saveMs?: number;
+      snapshotBytes?: number;
+      saveFailed?: boolean;
       restart?: 'checkpoint' | 'memory' | 'explicit';
       release?: 'exit' | 'baseline' | 'probe' | 'processes';
       installer?: 'started' | 'reused' | 'cli';

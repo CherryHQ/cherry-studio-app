@@ -78,6 +78,7 @@ function setup(restore?: (hash: string) => Promise<void>) {
     sharedLinux = true,
     projectFiles = false,
     verifiesImages = false,
+    snapshots = false,
   ) =>
     createRuntimePlugins({
       directory,
@@ -93,6 +94,7 @@ function setup(restore?: (hash: string) => Promise<void>) {
         sharedLinux,
         projectFiles,
         verifiesImages,
+        snapshots,
       },
     });
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
@@ -1160,4 +1162,32 @@ test('a stopped workflow joins project teardown and cannot start a queued job', 
   expect((await settled).map((x) => x.status)).toEqual(['rejected', 'rejected']);
   expect(execute).toHaveBeenCalledTimes(1);
   expect(await projects.available(signal)).toBe(false);
+});
+
+test('prewarm runs after publication, yields to a real command and is never started after disposal', async () => {
+  jest.useFakeTimers();
+  try {
+    const { create, execute } = setup();
+    const runtime = create('engine-1', true, true, true, true);
+    await runtime.install({ catalog, plugins: [node, python] }, signal);
+    expect(execute).not.toHaveBeenCalled();
+    execute.mockImplementationOnce(async (_, __, wait) => {
+      await new Promise<void>((resolve) =>
+        wait.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      wait.throwIfAborted();
+      throw new Error('missing cancellation');
+    });
+    await jest.advanceTimersByTimeAsync(1600);
+    expect(execute.mock.calls[0]?.[1]).toMatchObject({ kind: 'snapshot', manager: 'npm' });
+    const result = await runtime.execute(null, { kind: 'run', argv: ['pwd'] }, signal);
+    expect(result.exitCode).toBe(0);
+    expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['snapshot', 'run']);
+    await runtime.install({ catalog, plugins: [node, python] }, signal);
+    await runtime.dispose();
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
 });

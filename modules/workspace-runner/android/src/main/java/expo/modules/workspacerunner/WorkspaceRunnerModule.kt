@@ -62,6 +62,7 @@ private class Channel(context: Context) {
     metadata.put("environmentVersion", 1)
     metadata.put("projectProtocol", 3)
     metadata.put("verifiesImages", true)
+    metadata.put("snapshotVersion", 1)
     metadata.put("privateRoot", Uri.fromFile(root).toString())
     metadata.put("bundledRoot", Uri.fromFile(bundledRoot).toString())
     metadata.put("fingerprint", "${JavetLibLoader.LIB_VERSION}/${Build.FINGERPRINT}")
@@ -199,7 +200,7 @@ class WorkspaceRunnerModule : Module() {
             val value = files.run(engine, mode, JSONObject(installation), operation?.let { JSONObject(it) })
             reusable = files.canResume()
             val lifecycle = (value as? JSONObject)?.optJSONObject("lifecycle")
-            if (restart != null && lifecycle != null && lifecycle.optString("kernel") == "started") {
+            if (restart != null && lifecycle != null && lifecycle.optString("kernel") != "resumed") {
               lifecycle.put("restart", restart)
             }
             toBridge(value)

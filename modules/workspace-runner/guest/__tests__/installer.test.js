@@ -1,6 +1,7 @@
 import { webcrypto } from 'node:crypto';
-import { ReadableStream, WritableStream } from 'node:stream/web';
+import { ReadableStream } from 'node:stream/web';
 
+import { preloadInstaller, reconnectInstallers } from '../installer.js';
 import { executeProject } from '../project.js';
 
 const folderKey = 'a'.repeat(64);
@@ -13,41 +14,39 @@ beforeAll(() => {
 });
 
 function worker(respond) {
-  let out, err;
+  let out;
   const finish = () => {
     out.close();
-    err.close();
   };
   const requests = [];
   const proc = {
     pid: 142,
     stopped: false,
-    stdout: new ReadableStream({
+    output: new ReadableStream({
       start(controller) {
         out = controller;
       },
     }),
-    stderr: new ReadableStream({
-      start(controller) {
-        err = controller;
-      },
-    }),
-    stdin: new WritableStream({
-      close() {
-        proc.stopped = true;
-      },
-      write(line) {
-        const [mark, args] = JSON.parse(line);
-        requests.push(args);
-        if (respond) return respond({ out, err, mark, finish });
-        const bytes = new TextEncoder().encode('安装\n' + requests.length + '\n0' + mark);
-        for (const byte of bytes) out.enqueue(Uint8Array.of(byte));
-        err.enqueue(new TextEncoder().encode('notice' + mark));
-      },
-    }),
+    sessionId: 'one',
+    async write(line) {
+      const [mark, args] = JSON.parse(line);
+      if (!args) {
+        out.enqueue(new TextEncoder().encode(mark));
+        return;
+      }
+      requests.push(args);
+      if (respond) return respond({ out, mark, finish });
+      const bytes = new TextEncoder().encode(
+        '安装\n' + requests.length + mark + 'notice\n0' + mark,
+      );
+      for (const byte of bytes) out.enqueue(Uint8Array.of(byte));
+    },
     ended: Promise.resolve(),
     close: jest.fn(),
-    kill: jest.fn(finish),
+    kill: jest.fn(() => {
+      proc.stopped = true;
+      finish();
+    }),
   };
   out.enqueue(new TextEncoder().encode('R'));
   return { proc, requests };
@@ -122,7 +121,7 @@ test.each(['npm', 'pip'])(
   },
 );
 
-test('switching project, source or manager releases the previous worker first', async () => {
+test('managers coexist, but switching project or source invalidates the scoped workers', async () => {
   const machine = {};
   const workers = [];
   const vm = {
@@ -133,7 +132,7 @@ test('switching project, source or manager releases the previous worker first', 
     },
     async exec(program) {
       if (program === '/bin/busybox') return { exitCode: 0, stdout: 'tools' };
-      expect(machine.installer).toBeUndefined();
+      expect(machine.installers.size).toBe(0);
       return { exitCode: 0 };
     },
   };
@@ -146,7 +145,7 @@ test('switching project, source or manager releases the previous worker first', 
   ]) {
     const previous = workers.at(-1);
     await executeProject(vm, job, signal, undefined, undefined, machine);
-    if (previous) expect(previous.stopped).toBe(true);
+    if (previous) expect(previous.stopped).toBe(job.manager !== 'pip');
   }
   expect(workers).toHaveLength(4);
 });
@@ -155,12 +154,11 @@ test.each(['failure', 'lost', 'overflow', 'abort'])(
   'no CLI replay after dispatch on %s',
   async (reason) => {
     const controller = new AbortController();
-    const { proc, requests } = worker(({ out, err, mark, finish }) => {
+    const { proc, requests } = worker(({ out, mark, finish }) => {
       if (reason === 'lost') return finish();
       if (reason === 'abort') return controller.abort();
-      if (reason === 'overflow') return out.enqueue(new Uint8Array(140000));
-      out.enqueue(new TextEncoder().encode('\n1' + mark));
-      err.enqueue(new TextEncoder().encode('unavailable' + mark));
+      if (reason === 'overflow') return out.enqueue(new Uint8Array(280000));
+      out.enqueue(new TextEncoder().encode(mark + 'unavailable\n1' + mark));
     });
     const vm = {
       exec: jest.fn(async () => ({ exitCode: 0, stdout: 'tools' })),
@@ -178,7 +176,7 @@ test.each(['failure', 'lost', 'overflow', 'abort'])(
 
 test('a worker that cannot initialize falls back before it has received a request', async () => {
   const { proc, requests } = worker();
-  proc.stdout = new ReadableStream({
+  proc.output = new ReadableStream({
     start(controller) {
       controller.close();
     },
@@ -187,7 +185,34 @@ test('a worker that cannot initialize falls back before it has received a reques
   const machine = {};
   await executeProject(vm, install, signal, undefined, undefined, machine);
   expect(requests).toHaveLength(0);
-  expect(machine.installer).toBeUndefined();
+  expect(machine.installers.size).toBe(0);
   expect(vm.exec).toHaveBeenCalledTimes(2);
   expect(vm.exec.mock.calls[1][1].slice(-3)).toEqual(['--', ...install.packages]);
+});
+
+test('preloading does not install packages or bind a folder, and reconnect never replays old output', async () => {
+  const original = worker();
+  const next = worker();
+  const machine = { lifecycle: {} };
+  const vm = {
+    spawn: jest.fn(async () => original.proc),
+    exec: jest.fn(async () => ({ exitCode: 0, stdout: 'tools' })),
+    attach: jest.fn(async () => next.proc),
+  };
+  const terminal = { id: 'one', pid: 142 };
+  await preloadInstaller(vm, machine, 'npm', signal);
+  expect(original.requests).toEqual([]);
+  expect(vm.spawn.mock.calls[0][2]).toMatchObject({ detachable: true, cwd: '/data/project' });
+  const state = machine.installers.get('npm').state;
+  expect(state.registry).toBeUndefined();
+  await expect(reconnectInstallers(vm, [state], [])).rejects.toThrow();
+  const reader = next.proc.output.getReader();
+  await reader.read();
+  reader.releaseLock();
+  const restored = await reconnectInstallers(vm, [state], [terminal]);
+  expect(vm.attach).toHaveBeenCalledWith(terminal, { replay: false });
+  expect(next.requests).toEqual([]);
+  await executeProject(vm, install, signal, undefined, undefined, { installers: restored });
+  expect(next.requests[0]).toContain('/data/dependencies/' + folderKey);
+  expect(vm.spawn).toHaveBeenCalledTimes(1);
 });

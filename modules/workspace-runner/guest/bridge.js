@@ -1,4 +1,5 @@
 import { installTools, withWorkspace } from './index.js';
+import { preloadInstaller } from './installer.js';
 import { executeProject } from './project.js';
 
 // The kernel keeps these callbacks until shutdown. Never capture a command's mount or signal.
@@ -30,12 +31,23 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
   const { key, rootfs, packages, checks } = installation;
   const installing = mode === 'prepare';
   const extending = mode === 'execute' && operation.kind === 'extend';
-  const online = mode === 'execute' && (operation.kind === 'run' || operation.kind === 'install');
+  const saving = mode === 'execute' && operation.kind === 'snapshot';
+  const online =
+    mode === 'execute' && (operation.kind === 'run' || operation.kind === 'install' || saving);
   if (!installing && !systemLength) throw new Error('Missing installed image');
   if (online && !network) throw new Error('Unavailable package transport');
   const binding = session ?? {};
   const { reader, write } = diskAccess(binding);
+  if (saving && !operation.manager && !session?.current) {
+    return {
+      length: projectLength,
+      environmentVersion: 1,
+      result: { stdout: '', stderr: '', exitCode: null },
+    };
+  }
   const options = {
+    saving,
+    cache: session?.key && handles.snapshot ? { ...handles.snapshot, key: session.key } : undefined,
     identity: key,
     report,
     systemDigest: installation.systemDigest,
@@ -103,6 +115,10 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
         return { stdout: '', stderr: '', exitCode: statuses.every((code) => code === 0) ? 0 : 1 };
       }
       if (mode !== 'execute') throw new Error('Unknown operation');
+      if (saving) {
+        if (operation.manager) await preloadInstaller(vm, machine, operation.manager, signal);
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }
       const { stdout, stderr, exitCode, changes } = await executeProject(
         vm,
         operation,

@@ -1,5 +1,6 @@
 import { trackHotspots } from './hotspots.js';
 import { createOverlay } from './overlay.js';
+import { restoreWorkspace, saveWorkspace } from './snapshot.js';
 
 // Read the selected Alpine packages directly from verified handles. Never expose a host path.
 function packageMount(packages) {
@@ -94,7 +95,7 @@ function bootOptions(options) {
   return { memoryMiB, memoryFallbackMiB, jit };
 }
 
-async function boot(sdk, options) {
+async function boot(sdk, options, cold = false) {
   const { checkSupport, createKernel, CowDisk, BaseDisk, decodeKwsparse, SparseBase } = sdk;
   if (!(await checkSupport()).ok) throw new Error('Unsupported workspace engine');
   const module = new WebAssembly.Module(options.kernel());
@@ -103,7 +104,19 @@ async function boot(sdk, options) {
   // overlay identity so the kernel also extends existing 4 GiB filesystems in place.
   seed.size = Math.max(seed.size, 16 * 1024 ** 3);
   seed.identity = options.identity;
-  const store = createOverlay(options.system, options.project, options.systemDigest);
+  // Until reattachment succeeds a failed restore must leave the write cursor untouched.
+  let checking = !cold && !!options.cache;
+  const store = createOverlay(
+    options.system,
+    {
+      ...options.project,
+      write(offset, bytes) {
+        if (checking) throw new Error('Write during snapshot validation');
+        options.project.write(offset, bytes);
+      },
+    },
+    options.systemDigest,
+  );
   const disk = await new CowDisk(seed, { store }).open({ onMismatch: 'refuse' });
   // Flush dirty blocks during large apk transactions to keep the working set bounded.
   const write = disk.write.bind(disk);
@@ -115,52 +128,66 @@ async function boot(sdk, options) {
     return pending instanceof Promise ? pending.then(flush) : flush();
   };
   const settings = bootOptions(options);
-  const vm = await createKernel({
-    kernel: module,
-    distro: new BaseDisk(options.rootfs),
-    disks: [disk],
-    worker: false,
-    zram: options.zram,
-    // Both native hosts lack the shared-memory workers required by the SMP kernel.
-    cpus: 1,
-    ...settings,
-    net: options.net,
-  });
+  const create = (restore) =>
+    createKernel({
+      restore,
+      kernel: module,
+      distro: new BaseDisk(options.rootfs),
+      disks: [disk],
+      worker: false,
+      zram: options.zram,
+      // Both native hosts lack the shared-memory workers required by the SMP kernel.
+      cpus: 1,
+      ...settings,
+      net: options.net,
+    });
+  let restored;
+  if (checking) {
+    try {
+      restored = await restoreWorkspace(sdk, options, disk, settings, create, guestProcesses);
+      checking = false;
+    } catch {
+      options.signal.throwIfAborted();
+      return boot(sdk, options, true);
+    }
+  }
+  const vm = restored?.vm ?? (await create());
   const hotspots =
     settings.jit && options.kernelDigest
       ? trackHotspots(vm.kernel, options.kernelDigest, options.hotspots)
       : undefined;
-  return { vm, disk, store, hotspots };
+  return { vm, disk, store, hotspots, ...restored };
 }
 
 // A command can exit successfully while a detached child still owns its credentials.
 // Exclude only our probe, the exact managed installer and their kwtty parents.
 // Mounts can wake kernel workers with /proc/PID/exe symlinks. Compare only userspace.
-async function guestProcesses(vm, signal, installer) {
+async function guestProcesses(vm, signal, installers) {
   const result = await vm.exec(
     '/bin/busybox',
     [
       'sh',
       '-ec',
       `test -r /proc/self/status
-      worker=$1
-      parent=
-      if [ -n "$worker" ]; then
+      owned=" $$ $PPID "
+      for worker do
+        parent=
         while read -r field value; do
           if [ "$field" = PPid: ]; then parent=$value; break; fi
         done < "/proc/$worker/status"
         read -r comm < "/proc/$parent/comm"
         test "$comm" = kwtty
-      fi
+        owned="$owned$worker $parent "
+      done
       for dir in /proc/[0-9]*; do
-        case "$dir" in /proc/$$|/proc/$PPID|/proc/$worker|/proc/$parent) continue;; esac
+        case "$owned" in *" \${dir##*/} "*) continue;; esac
         while read -r key value; do
           if [ "$key" = Kthread: ]; then [ "$value" = 1 ] && continue 2; break; fi
         done 2>/dev/null < "$dir/status"
         if [ -d "$dir" ]; then echo "$dir"; fi
       done`,
       'sh',
-      installer ? String(installer.pid) : '',
+      ...Array.from(installers?.values() ?? [], (worker) => String(worker.state.pid)),
     ],
     { user: 'root', signal, maxBuffer: 131072 },
   );
@@ -187,11 +214,17 @@ fi
 /** Each successful run has a durable boundary, even when the next command reuses Linux. */
 export async function withWorkspace(sdk, options, task, session) {
   const resumed = !!session?.current;
+  if (options.saving && !resumed && bootOptions(options).memoryMiB < 256) {
+    return { length: options.project.length, result: { exitCode: null, stdout: '', stderr: '' } };
+  }
   const machine = session?.current ?? (await boot(sdk, options));
   const { vm, disk, store } = machine;
   if (session) {
     session.current = undefined;
-    machine.lifecycle = { kernel: resumed ? 'resumed' : 'started' };
+    machine.lifecycle =
+      !resumed && machine.restoreMs !== undefined
+        ? { kernel: 'restored', restoreMs: machine.restoreMs }
+        : { kernel: resumed ? 'resumed' : 'started' };
   }
   let result;
   function checkpoint() {
@@ -224,7 +257,7 @@ export async function withWorkspace(sdk, options, task, session) {
       if (result.exitCode !== 0) lifecycle.release = 'exit';
       else if (machine.baseline === null) lifecycle.release = 'baseline';
       else {
-        const current = await guestProcesses(vm, options.signal, machine.installer);
+        const current = await guestProcesses(vm, options.signal, machine.installers);
         if (current === null) lifecycle.release = 'probe';
         else if (current !== machine.baseline) lifecycle.release = 'processes';
         else reusable = true;
@@ -246,7 +279,13 @@ export async function withWorkspace(sdk, options, task, session) {
       if (hints) result.hotspots = hints;
     }
     if (reusable && disk.persistent && !disk.stats.saveErrors) {
+      if (options.saving) {
+        await saveWorkspace(sdk, machine, options);
+        if (disk.stats.saveErrors) throw new Error('Workspace storage failure');
+      }
       const saved = checkpoint();
+      if (!options.saving && machine.installers?.size && machine.savedLength !== saved.length)
+        machine.lifecycle.needsSnapshot = true;
       // CowDisk's speculative reads can retain whole native read ranges through subarrays.
       // Only drop clean read-ahead after both sync barriers. Dirty blocks stay with the disk.
       disk.ahead?.clear();

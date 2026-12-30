@@ -43,6 +43,8 @@ export type RuntimePluginEngine = {
   projectFiles?: boolean;
   /** Verifies all four immutable inputs on the open handles, including published probes. */
   verifiesImages?: boolean;
+  snapshots?: boolean;
+  needsSnapshot?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
   /** Native engine and OS identity. The plugin service also binds the signed host digest. */
@@ -59,6 +61,7 @@ const Configuration = z.object({
   environmentVersion: z.int().optional(),
   projectProtocol: z.int().optional(),
   verifiesImages: z.boolean().optional(),
+  snapshotVersion: z.int().optional(),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
@@ -170,6 +173,7 @@ export function getRuntimeDevice() {
   const engine: RuntimePluginEngine = {
     sharedLinux,
     verifiesImages: parsed.data.verifiesImages === true,
+    snapshots: sharedLinux && parsed.data.snapshotVersion === 1,
     projectFiles: sharedLinux && (projectProtocol === 2 || projectProtocol === 3),
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
@@ -197,6 +201,12 @@ export function getRuntimeDevice() {
             }
           : operation;
       const input = bootInput(installation, 'execute');
+      if (
+        request.kind === 'snapshot' &&
+        (!engine.snapshots || (input.memory?.availableMiB ?? 0) < 128)
+      ) {
+        return { exitCode: null, stdout: '', stderr: '' };
+      }
       if (input.memory?.availableMiB) {
         try {
           const file = profile();
@@ -210,6 +220,7 @@ export function getRuntimeDevice() {
         if (!sharedLinux || request.kind === 'extend') return native.execute(id, input, request);
         return native.execute(id, input, { ...request, environmentVersion: 1 });
       });
+      engine.needsSnapshot = lifecycle?.needsSnapshot === true;
       if (lifecycle)
         logger.info('Linux workspace lifecycle', { ...lifecycle, operation: request.kind });
       if (hotspots && result.exitCode === 0) {

@@ -61,14 +61,12 @@ export async function executeProject(vm, job, signal, handles, report = () => {}
     return runInstaller(vm, machine, job, root, options);
   }
   if (job.kind !== 'run' || job.files?.length) throw new Error('Invalid operation');
-  if (machine?.installer) {
-    if (machine.installer.folderKey !== job.folderKey) {
-      await machine.installer.stop();
-      machine.installer = undefined;
+  for (const [manager, worker] of machine?.installers ?? []) {
+    if (worker.state.registry && worker.state.folderKey !== job.folderKey) {
+      await worker.stop();
+      machine.installers.delete(manager);
     } else {
-      // The worker stays idle in /data/project. User code gets a separate
-      // process with the current mount and never enters the installer's cache.
-      machine.installer.checkTools = true;
+      worker.state.checkTools = true;
     }
   }
   const [program, ...args] = job.argv;

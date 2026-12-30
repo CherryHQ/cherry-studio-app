@@ -23,13 +23,14 @@ directory. Without a key they use the shared disk. Run Node.js or Python directl
 linked folder. CommonJS scripts outside the folder can also find its modules via `NODE_PATH`.
 
 The Agent sends compatible named packages together in one approved action. A reusable
-kernel retains at most one installer for actions with the same package
-manager, dependency directory and registry. Each action still selects its registry,
+kernel retains at most one installer per manager. A preloaded worker is unbound
+until its first request. Its subsequent requests require the same dependency
+directory and registry. Each action still selects its registry,
 checks cancellation and commits separately. A command in the same folder runs in a
 separate process while the installer stays idle outside the mount. Before the next
 install, compare the working directory and tool entry points against their original
 file metadata. Changing scope or replacing a tool discards the worker. The process
-check excludes only the owned worker PID and its kwtty parent, so an unrelated child
+check excludes only the owned worker PIDs and their kwtty parents, so an unrelated child
 still prevents reuse.
 
 The Alpine npm 11 worker loads npm's private CLI implementation once, constructs a new
@@ -107,3 +108,22 @@ tail on the next open. A deferred commit may compact a sparse journal into a sep
 file. A warm resume must use the published length of that file.
 The tests here cover the storage and invocation protocol. They do not exercise distribution
 signing, the platform bridge, native network access or platform process isolation.
+
+## Idle recovery
+
+After tool installation, the backend can preload npm and pip in sequence on the
+normal execution profile. Foreground work interrupts speculative preload. A
+successful action with a dirty journal and live installer requests a coalesced
+idle checkpoint under the same writer, after library publication. No timer
+runs in the paused guest. The installer uses a detachable raw terminal, with
+stderr on an unlinked descriptor and a fresh response delimiter per request.
+
+The host seals the exact journal generation while Linux is paused, encodes the
+SDK snapshot and continues running. Native writes a compressed private candidate
+and publishes it only after the corresponding committed cursor. The candidate
+can contain guest memory and never goes through the React Native bridge.
+On a cold request the host checks identity, cursor, disk generation and headroom
+before decoding. It reconnects the exact terminals without replay, probes the
+process set and mounts current project files on demand. A rejected cache allows
+a fresh boot only before dispatch. Memory pressure and cancellation still release
+the VM without attempting a last-minute save.

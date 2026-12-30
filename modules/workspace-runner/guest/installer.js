@@ -12,13 +12,18 @@ load('graceful-fs').gracefulify(fs)
 const Npm = load('../lib/npm.js')
 const { cache } = load('@npmcli/agent')
 if (!cache?.agent?.values || !cache.clear || !Npm.prototype.unload) process.exit(1)
+// npm loads its install command and the dependency tree lazily on first exec.
+load('../lib/commands/install.js')
+load('@npmcli/arborist')
 const env = { ...process.env }
 
 async function serve() {
   const lines = require('node:readline').createInterface({ input: process.stdin })
   process.stdout.write('R')
   for await (const line of lines) {
-    const [mark, argv] = JSON.parse(line)
+    const [mark, argv, pythonPath] = JSON.parse(line)
+    if (!argv) { process.stdout.write(mark); continue }
+    process.env.PYTHONPATH = pythonPath
     const command = new Npm({ argv })
     let status = 0
     try {
@@ -36,7 +41,11 @@ async function serve() {
       for (const name of Object.keys(process.env)) if (!(name in env)) delete process.env[name]
       Object.assign(process.env, env)
     }
-    process.stderr.write(mark)
+    if (fs.fstatSync(2).size > 131072) process.exit(1)
+    const error = fs.readFileSync('/proc/self/fd/2')
+    fs.ftruncateSync(2, 0)
+    process.stdout.write(mark)
+    process.stdout.write(error)
     process.stdout.write('\n' + status + mark)
     if (status) break
   }
@@ -54,32 +63,43 @@ if threading.active_count() != 1:
     sys.exit(1)
 sys.stdout.write("R")
 for line in sys.stdin:
-    mark, argv = json.loads(line)
+    mark, argv, python_path = json.loads(line)
+    if argv is None:
+        sys.stdout.write(mark)
+        continue
     pid = os.fork()
     if not pid:
         os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
+        os.environ["PYTHONPATH"] = python_path
         sys.argv = ["pip", *argv]
         runpy.run_module("pip", run_name="__main__", alter_sys=True)
         sys.exit(0)
     status = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-    sys.stderr.write(mark)
+    if os.fstat(2).st_size > 131072:
+        sys.exit(1)
+    sys.stdout.write(mark)
+    with open('/proc/self/fd/2', 'rb') as errors:
+        sys.stdout.buffer.write(errors.read())
+    os.ftruncate(2, 0)
     sys.stdout.write("\n" + str(status) + mark)
     if status:
         break
 `;
 
-async function readOutput(reader, mark, limit) {
+async function readOutput(reader, mark, limit, reply = false) {
   const decoder = new TextDecoder();
   let text = '';
   let bytes = 0;
-  while (!text.endsWith(mark)) {
+  for (;;) {
     const { done, value } = await reader.read();
     if (done) throw new Error('Installer stopped before completing the request');
     bytes += value.byteLength;
-    if (bytes > limit + mark.length) throw new Error('Installer output is too large');
+    if (bytes > limit + (reply ? 2 : 1) * mark.length)
+      throw new Error('Installer output is too large');
     text += decoder.decode(value, { stream: true });
+    if (text.endsWith(mark) && (!reply || text.indexOf(mark) < text.length - mark.length))
+      return text.slice(0, -mark.length);
   }
-  return text.slice(0, -mark.length);
 }
 
 // A root command can upgrade the tools behind a live interpreter. Recheck their
@@ -101,64 +121,51 @@ async function toolStamp(vm, manager, options) {
   return stamp.exitCode === 0 ? stamp.stdout : null;
 }
 
-async function start(vm, key, job, options) {
-  const started = Date.now();
-  // Resolve npm through the same PATH as a normal command. The bootstrap only
-  // loads npm internals for the Alpine CLI, never a user's replacement.
-  const { manager, folderKey } = job;
-  const stamp = await toolStamp(vm, manager, options);
-  // Avoid tiering up short-lived npm initialization code on an emulated CPU.
-  // The flags apply to this interpreter only, never to project scripts.
-  const [program, ...args] =
-    manager === 'npm'
-      ? [
-          '/bin/sh',
-          '-ec',
-          'exec node --max-opt=0 --single-threaded -e "$1" "$(command -v npm)"',
-          'sh',
-          npm,
-        ]
-      : ['python3', '-I', '-u', '-c', pip];
-  const child = await vm.spawn(program, args, { ...options, pty: false });
-  const input = child.stdin.getWriter();
-  const out = child.stdout.getReader();
-  const err = child.stderr.getReader();
-  const abort = () => child.kill('SIGKILL');
+function delimiter() {
+  return '\0' + crypto.getRandomValues(new Uint32Array(4)).join('-') + '\0';
+}
+
+// A detachable terminal survives a restore. Keep stderr on a private, unlinked
+// descriptor and frame it separately, so package diagnostics never become stdout.
+function connect(child, state) {
+  const out = child.output.getReader();
   return {
-    key,
-    folderKey,
-    stamp,
-    pid: child.pid,
+    state,
     async stop() {
-      await Promise.all([input.close(), out.cancel(), err.cancel()]);
+      child.kill('SIGKILL');
+      await out.cancel();
       await child.ended;
     },
-    async execute(argv, signal, limit, first, lifecycle) {
+    async ready(restored) {
+      if (!restored) {
+        const first = await out.read();
+        return !first.done && new TextDecoder().decode(first.value) === 'R';
+      }
+      const mark = delimiter();
+      await child.write(JSON.stringify([mark, null, null]) + '\n');
+      return (await readOutput(out, mark, 0)) === '';
+    },
+    async execute(argv, options) {
+      const { signal, maxBuffer: limit } = options;
+      const abort = () => child.kill('SIGKILL');
       signal.throwIfAborted();
-      signal.addEventListener('abort', abort);
+      signal.addEventListener('abort', abort, { once: true });
       try {
-        if (first) {
-          const ready = await out.read();
-          signal.throwIfAborted();
-          if (ready.done || new TextDecoder().decode(ready.value) !== 'R') {
-            await child.close();
-            return;
-          }
-          if (lifecycle) lifecycle.readyMs = Date.now() - started;
-        }
-        // Both pipes carry arbitrary package output. A fresh delimiter separates
-        // each response and its status, even across partial reads and newlines.
-        const mark = '\0' + crypto.getRandomValues(new Uint32Array(4)).join('-') + '\0';
-        await input.write(JSON.stringify([mark, argv]) + '\n');
-        const [frame, stderr] = await Promise.all([
-          readOutput(out, mark, limit + 5),
-          readOutput(err, mark, limit),
-        ]);
+        const mark = delimiter();
+        await child.write(JSON.stringify([mark, argv, options.env.PYTHONPATH]) + '\n');
+        const frame = await readOutput(out, mark, 2 * limit + 5, true);
         signal.throwIfAborted();
+        const boundary = frame.indexOf(mark);
         const match = /\n(-?\d{1,3})$/.exec(frame);
-        if (!match) throw new Error('Invalid installer response');
+        if (!match || boundary < 0 || boundary + mark.length > match.index)
+          throw new Error('Invalid installer response');
+        const stdout = frame.slice(0, boundary);
+        const stderr = frame.slice(boundary + mark.length, match.index);
+        const encoder = new TextEncoder();
+        if (encoder.encode(stdout).length > limit || encoder.encode(stderr).length > limit)
+          throw new Error('Installer output is too large');
         const code = Number(match[1]);
-        return { stdout: frame.slice(0, match.index), stderr, exitCode: code < 0 ? null : code };
+        return { stdout, stderr, exitCode: code < 0 ? null : code };
       } finally {
         signal.removeEventListener('abort', abort);
       }
@@ -166,8 +173,63 @@ async function start(vm, key, job, options) {
   };
 }
 
-// The workspace writer already serializes operations. Retain one worker, never
-// its request, its handles or its cancellation signal. Shells can replace tooling.
+async function start(vm, manager, options) {
+  const stamp = await toolStamp(vm, manager, options);
+  if (!stamp) return;
+  const command =
+    manager === 'npm'
+      ? 'exec node --max-opt=0 --single-threaded -e "$1" "$(command -v npm)"'
+      : 'exec python3 -I -u -c "$1"';
+  const child = await vm.spawn(
+    '/bin/sh',
+    [
+      '-ec',
+      'stty raw -echo; err=$(mktemp); exec 2>>"$err"; rm "$err"; ' + command,
+      'sh',
+      manager === 'npm' ? npm : pip,
+    ],
+    {
+      cwd: '/data/project',
+      user: 'root',
+      env: { NODE_PATH: '/data/project/node_modules' },
+      signal: options.signal,
+      detachable: true,
+    },
+  );
+  const worker = connect(child, { manager, stamp, pid: child.pid, id: child.sessionId });
+  if (await worker.ready(false)) return worker;
+  await child.close();
+}
+
+export async function reconnectInstallers(vm, states, terminals) {
+  if (!states?.length || states.length !== terminals?.length) throw new Error('Missing installer');
+  const workers = new Map();
+  for (const state of states) {
+    const terminal = terminals.find((t) => t.id === state.id && t.pid === state.pid);
+    if (!terminal || workers.has(state.manager)) throw new Error('Invalid installer');
+    const child = await vm.attach(terminal, { replay: false });
+    const worker = connect(child, state);
+    if (child.pid !== state.pid || !(await worker.ready(true))) throw new Error('Installer lost');
+    state.checkTools = true;
+    workers.set(state.manager, worker);
+  }
+  return workers;
+}
+
+export async function preloadInstaller(vm, machine, manager, signal) {
+  if (manager !== 'npm' && manager !== 'pip') throw new Error('Invalid installer');
+  machine.installers ??= new Map();
+  if (machine.installers.has(manager)) return;
+  const started = Date.now();
+  const worker = await start(vm, manager, { cwd: '/data/project', user: 'root', signal });
+  if (worker) {
+    machine.installers.set(manager, worker);
+    machine.lifecycle.readyMs = Date.now() - started;
+  }
+}
+
+// Only unbound workers may accept a first request for any project. Never retain
+// arguments, a project's handles or its cancellation signal across calls.
 export async function runInstaller(vm, machine, job, root, options) {
   const { manager, registry, folderKey, packages } = job;
   if (manager !== 'npm' && manager !== 'pip') throw new Error('Invalid installer');
@@ -196,28 +258,29 @@ export async function runInstaller(vm, machine, job, root, options) {
           ...packages,
         ];
   if (machine && vm.spawn) {
-    const key = JSON.stringify([manager, folderKey, registry]);
-    const previous = machine.installer;
-    const first =
-      previous?.key !== key ||
-      (previous.checkTools &&
-        (!previous.stamp || previous.stamp !== (await toolStamp(vm, manager, options))));
-    if (first) {
-      await previous?.stop();
-      machine.installer = await start(vm, key, job, options);
+    const started = Date.now();
+    const workers = (machine.installers ??= new Map());
+    let worker = workers.get(manager);
+    const state = worker?.state;
+    if (
+      worker &&
+      ((state.registry && (state.folderKey !== folderKey || state.registry !== registry)) ||
+        (state.checkTools && state.stamp !== (await toolStamp(vm, manager, options))))
+    ) {
+      await worker.stop();
+      workers.delete(manager);
+      worker = undefined;
     }
-    machine.installer.checkTools = false;
-    if (machine.lifecycle) machine.lifecycle.installer = first ? 'started' : 'reused';
-    const result = await machine.installer.execute(
-      args,
-      options.signal,
-      options.maxBuffer,
-      first,
-      machine.lifecycle,
-    );
-    if (result) return result;
-    // No request was sent. Never fall back after dispatch, even on a broken pipe.
-    machine.installer = undefined;
+    if (machine.lifecycle) machine.lifecycle.installer = worker ? 'reused' : 'started';
+    if (!worker) worker = await start(vm, manager, options);
+    if (worker) {
+      if (!workers.has(manager) && machine.lifecycle)
+        machine.lifecycle.readyMs = Date.now() - started;
+      Object.assign(worker.state, { folderKey, registry, checkTools: false });
+      workers.set(manager, worker);
+      return worker.execute(args, options);
+    }
+    // Never fall back after dispatch, even on a broken pipe.
     if (machine.lifecycle) machine.lifecycle.installer = 'cli';
     options.signal.throwIfAborted();
   }

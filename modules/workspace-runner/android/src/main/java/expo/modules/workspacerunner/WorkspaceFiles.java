@@ -32,6 +32,7 @@ public final class WorkspaceFiles implements AutoCloseable {
   private RandomAccessFile journal;
   private File scratch;
   private long cursor;
+  WorkspaceSnapshot snapshot;
   private boolean reusable;
 
   private final Consumer<String> restoreBundled;
@@ -271,6 +272,8 @@ public final class WorkspaceFiles implements AutoCloseable {
     if (executing) {
       File project = new File(directory, "projects/" + digest(operation.getString("project")));
       image = new File(project, "project.img");
+      checkPath(project);
+      snapshot = new WorkspaceSnapshot(project);
       JSONObject mount = operation.optJSONObject("mount");
       if (mount != null) {
         require("run".equals(operation.getString("kind")));
@@ -303,7 +306,7 @@ public final class WorkspaceFiles implements AutoCloseable {
     journal.setLength(cursor);
     // Old application code cannot silently turn an approved offline operation into an online one.
     boolean interactive = executing && ("run".equals(operation.getString("kind")) ||
-        "install".equals(operation.getString("kind")));
+        "install".equals(operation.getString("kind")) || "snapshot".equals(operation.getString("kind")));
     require(!interactive || operation.optInt("environmentVersion") == 1);
     JSONObject request = new JSONObject().put("mode", mode).put("installation", installation)
         .put("operation", operation).put("systemLength", systemLength).put("projectLength", cursor)
@@ -349,6 +352,7 @@ public final class WorkspaceFiles implements AutoCloseable {
       }
       // AtomicFile can log a failed rename without throwing. Never retain an unpublished checkpoint.
       if (!Arrays.equals(committed.readFully(), marker)) throw new IOException("Unpublished workspace");
+      if ("snapshot".equals(operation.getString("kind"))) snapshot.publish();
       reusable = interactive && response.optBoolean("reusable", false);
     }
     return value;
@@ -358,6 +362,7 @@ public final class WorkspaceFiles implements AutoCloseable {
     for (RandomAccessFile file : files.values()) {
       try { file.close(); } catch (IOException ignored) {}
     }
+    if (snapshot != null) snapshot.close();
     if (scratch != null) scratch.delete();
   }
 }

@@ -138,6 +138,18 @@ public final class WorkspaceV8 implements AutoCloseable {
       }
     }
 
+    @V8Function public String workspaceSnapshotInfo() {
+      return files == null || files.snapshot == null ? "" : files.snapshot.info();
+    }
+
+    @V8Function public boolean workspaceLoadSnapshot(V8ValueArrayBuffer bytes) {
+      return files != null && files.snapshot != null && files.snapshot.load(view(bytes));
+    }
+
+    @V8Function public boolean workspaceSaveSnapshot(String metadata, V8ValueArrayBuffer bytes) {
+      return files != null && files.snapshot != null && files.snapshot.save(metadata, view(bytes));
+    }
+
     @V8Function public boolean workspaceWrite(double offset, V8ValueArrayBuffer bytes) throws IOException {
       return files != null && files.write(offset, view(bytes));
     }

@@ -143,6 +143,72 @@ export function createRuntimePlugins(
     plugins: [{ id: 'linux', version: options.bundle.version }],
   };
   const bindings = createProjectBindings(root, defaultBase);
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let preloading: AbortController | undefined;
+
+  // The writer covers the library transaction as well as the disk. Never ask
+  // the VM to seal an unpublished journal or keep an old job's project handles.
+  function scheduleSnapshot(tools: readonly { id: string }[] = []) {
+    if (!engine.snapshots || lifetime.signal.aborted) return;
+    clearTimeout(idle);
+    const managers = tools.flatMap(({ id }) =>
+      id === 'node' ? ['npm' as const] : id === 'python' ? ['pip' as const] : [],
+    );
+    idle = setTimeout(() => {
+      idle = undefined;
+      if (lifetime.signal.aborted) return;
+      if (pending.size) return scheduleSnapshot(tools);
+      const controller = new AbortController();
+      if (managers.length) preloading = controller;
+      void run(controller.signal, async (signal) => {
+        const release = await writer.acquire(signal);
+        try {
+          const binding = await bindings.resolve(null, true);
+          const { project, selection, pinned } = binding;
+          if (!pinned && !managers.length) return;
+          if (pinned) await recoverWorkspacePublication(root + '/projects/' + project);
+          const installation = await open(selection, signal, pinned ? 'execute' : 'unbound');
+          if (!pinned) {
+            // Avoid claiming an existing legacy disk during a speculative warm-up.
+            if (
+              (await FileSystem.getInfoAsync(root + '/projects')).exists &&
+              (await FileSystem.readDirectoryAsync(root + '/projects')).some((key) =>
+                /^[a-f0-9]{64}$/.test(key),
+              )
+            )
+              return;
+            await bindings.bind(
+              { ...binding, selection: { ...selection, catalog: installation.disk } },
+              signal,
+            );
+          }
+          for (const manager of managers.length ? managers : [undefined]) {
+            signal.throwIfAborted();
+            const result = await engine.execute(
+              installation,
+              { kind: 'snapshot', project, manager },
+              signal,
+            );
+            if (result.exitCode !== 0) break;
+          }
+        } finally {
+          release();
+        }
+      })
+        .catch(() => {
+          if (!controller.signal.aborted && !lifetime.signal.aborted)
+            loggerService.withContext('RuntimePlugins').warn('Linux cache preparation skipped');
+        })
+        .finally(() => {
+          if (preloading === controller) preloading = undefined;
+        });
+    }, 1500);
+  }
+
+  function foreground() {
+    clearTimeout(idle);
+    preloading?.abort();
+  }
 
   function run<T>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const linked = linkAbortSignals([signal, lifetime.signal]);
@@ -412,6 +478,7 @@ export function createRuntimePlugins(
           await extend(project, installation, selected, additions, signal);
         }
         await bindings.select(selected, signal);
+        scheduleSnapshot(selected.plugins);
         return installation.key;
       }
       const current = await readInstallation(directory, key, signal);
@@ -427,6 +494,7 @@ export function createRuntimePlugins(
         await prepareImage(plan, objects, signal, progress);
       }
       await bindings.select(selected, signal);
+      if (selected.plugins.length > 1) scheduleSnapshot(selected.plugins);
       return key;
     } finally {
       release();
@@ -539,6 +607,7 @@ export function createRuntimePlugins(
         if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
           throw new RuntimePluginError('invalid');
         const job = parsed.data;
+        foreground();
         const release = await writer.acquire(linked);
         try {
           const binding = await bindings.resolve(folderId, engine.sharedLinux === true);
@@ -576,25 +645,25 @@ export function createRuntimePlugins(
           linked.throwIfAborted();
           if (!pinned) binding.selection = { ...selection, catalog: installation.disk };
           await bindings.bind(binding, linked);
-          if (
+          const result =
             job.kind === 'run' &&
             engine.sharedLinux &&
             (folderId || (engine.projectFiles && attachments.length))
-          ) {
-            return await runMountedProject({
-              engine,
-              installation,
-              root,
-              project,
-              folderId,
-              folderKey,
-              attachments,
-              tools: tools.map(({ id }) => id),
-              job,
-              signal: linked,
-            });
-          }
-          return await executeProject(engine, root, installation, operation, linked);
+              ? await runMountedProject({
+                  engine,
+                  installation,
+                  root,
+                  project,
+                  folderId,
+                  folderKey,
+                  attachments,
+                  tools: tools.map(({ id }) => id),
+                  job,
+                  signal: linked,
+                })
+              : await executeProject(engine, root, installation, operation, linked);
+          if (result.exitCode === 0 && engine.needsSnapshot) scheduleSnapshot();
+          return result;
         } finally {
           release();
         }
@@ -630,6 +699,7 @@ export function createRuntimePlugins(
       signal: AbortSignal,
       progress?: (event: RuntimeInstallProgress) => void,
     ) {
+      foreground();
       return run(signal, (linked) => install(selection, linked, progress));
     },
     /** Backend-only launch input. Opening never initiates repairs or network access. */
@@ -645,6 +715,7 @@ export function createRuntimePlugins(
     },
     async dispose() {
       lifetime.abort();
+      foreground();
       await downloads.dispose();
       await Promise.allSettled([...pending]);
       engine.releaseWorkspace?.();

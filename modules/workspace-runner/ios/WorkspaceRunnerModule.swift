@@ -14,7 +14,18 @@ public final class WorkspaceRunnerModule: Module {
       WorkspaceSession()?.configuration
     }
     Function("memoryInfo") { () -> [String: Int] in
-      ["availableMiB": Int(os_proc_available_memory()) >> 20]
+      var sample = ["availableMiB": Int(os_proc_available_memory()) >> 20]
+      // Measure the full client separately from the headroom used for VM admission.
+      var info = task_vm_info_data_t()
+      let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+      var count = mach_msg_type_number_t(capacity)
+      let status = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+          task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+      }
+      if status == KERN_SUCCESS { sample["footprintMiB"] = Int(info.phys_footprint >> 20) }
+      return sample
     }
     AsyncFunction("prepare") { (id: String, installation: [String: Any], promise: Promise) in
       self.worker.launch(id, "prepare", installation, nil, promise)
@@ -126,7 +137,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
           let value = try session.run(job.mode, job.installation, job.operation)
           if let restart, var output = value as? WorkspaceSession.Fields,
              var lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,
-             lifecycle["kernel"] as? String == "started" {
+             lifecycle["kernel"] as? String != "resumed" {
             lifecycle["restart"] = restart
             output["lifecycle"] = lifecycle
             return output

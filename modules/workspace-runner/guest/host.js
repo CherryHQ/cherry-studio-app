@@ -21,7 +21,7 @@ function identity({ reuse, mode, operation, installation, systemLength }) {
   if (
     !reuse ||
     mode !== 'execute' ||
-    (operation.kind !== 'run' && operation.kind !== 'install') ||
+    (operation.kind !== 'run' && operation.kind !== 'install' && operation.kind !== 'snapshot') ||
     !installation.systemDigest
   )
     return null;
@@ -49,6 +49,11 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   };
   const network = linuxNetwork(transport);
   const handles = {
+    snapshot: {
+      info: scope.workspaceSnapshotInfo,
+      load: scope.workspaceLoadSnapshot,
+      save: scope.workspaceSaveSnapshot,
+    },
     read: scope.workspaceRead,
     sourceSize: scope.workspaceSourceSize,
     write: scope.workspaceWrite,
@@ -64,6 +69,7 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
     checkpoint = undefined;
     const signal = new AbortController().signal;
     let stage = 'boot';
+    if (key) session.key = key;
     runGuest(sdk, seed, network, handles, request, signal, key ? session : undefined, (value) => {
       stage = value;
     })
