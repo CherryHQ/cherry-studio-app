@@ -408,16 +408,15 @@ export function ComposerEditor({
     [compactDockHeight, isPresented, measuredEditorHeight, publishFieldFocusRect],
   );
 
-  const morphFrameStyle = useAnimatedStyle(() => ({
-    height:
-      naturalFieldHeight.get() +
-      (isAndroid
-        ? isMorphHeldSignal.get() || (isPresentedSignal?.get() ?? false)
-          ? 1
-          : 0
-        : activeProgress.get()) *
-        editingExtraHeight,
-  }));
+  const morphFrameStyle = useAnimatedStyle(() => {
+    // Expanding mid-transition needs the entire toolbar slot as soon as the field fills the sheet.
+    const toolbarProgress = isPresentedSignal?.get()
+      ? 1
+      : isAndroid
+        ? Number(isMorphHeldSignal.get())
+        : activeProgress.get();
+    return { height: naturalFieldHeight.get() + toolbarProgress * editingExtraHeight };
+  });
   const fieldFrameStyle = useAnimatedStyle(() => {
     const presented = isPresentedSignal?.get() ?? false;
     const wide = presented || isMorphHeldSignal.get();

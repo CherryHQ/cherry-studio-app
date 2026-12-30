@@ -549,6 +549,24 @@ describe('Composer.Editor', () => {
     },
   );
 
+  it('reserves the full toolbar if expansion interrupts the iOS keyboard transition', () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+    try {
+      mockExpansion = createExpansion();
+      const { isPresentedSignal, extraHeight } = mockExpansion.meta;
+      mockTiming.mockReturnValue(0.5);
+      visible = true;
+      act(() => renderer.update(renderEditor(true)));
+      expect(editorHeight()).toBe(32 + 21);
+
+      isPresentedSignal.set(true);
+      extraHeight.set(420);
+      expect(editorHeight() + extraHeight.get() - fieldFrame().height).toBe(42);
+    } finally {
+      platform.restore();
+    }
+  });
+
   it('adds the settled expansion space to a capped multiline draft and releases it on collapse', () => {
     mockExpansion = createExpansion();
     const { isPresentedSignal, extraHeight } = mockExpansion.meta;
