@@ -43,6 +43,7 @@ test('keeps screenshots opt-in and restricts the tool to image models', async ()
   const result = await capture.execute({ ...call, input });
   expect(result.modelImages).toEqual([{ data: 'pixels', mediaType: 'image/jpeg' }]);
   expect(result.value).toEqual({ status: 'captured', site: page.site });
+  expect(result.modelValue).toMatchObject({ refsInvalidated: true });
 });
 
 test('checks the live turn and shows the normalized site alongside the full request', () => {
@@ -213,36 +214,61 @@ test('separates chat receipt from page content and binds operations to the activ
   expect(browser.use).toHaveBeenCalledTimes(1);
 });
 
-test('returns fresh page refs in the same model step without replaying a mutation', async () => {
-  const usePage = jest.fn().mockResolvedValueOnce({ kind: 'changed' }).mockResolvedValueOnce({
+test('reports a single observed mutation without a second request or duplicate body', async () => {
+  const usePage = jest.fn().mockResolvedValueOnce({
     kind: 'page',
     revision: 'after',
-    tab: 1,
-    tabs: 1,
+    text: 'Repeated body',
     elements: [],
-    text: 'Next',
-    title: 'Next',
+    observation: { outcome: 'boundary', changes: [], sameTextAs: 'before' },
   });
   const [, use] = createBrowserTools({ ...browser, use: usePage }, 'chat', false);
   const result = await use.execute({
     ...call,
     input: { command: { action: 'scroll', direction: 'down' } },
   });
-  expect(result.modelValue).toMatchObject({ kind: 'page', revision: 'after' });
-  expect(usePage.mock.calls.map(([, command]) => command.action)).toEqual(['scroll', 'read']);
-});
-test('never repeats a click if the page disappears before the next read', async () => {
-  const usePage = jest
-    .fn()
-    .mockResolvedValueOnce({ kind: 'changed' })
-    .mockRejectedValueOnce(new Error('Page replaced'));
-  const [, use] = createBrowserTools({ ...browser, use: usePage }, 'chat', false);
-  const result = await use.execute({
-    ...call,
-    input: { command: { action: 'click', revision: 'r1', ref: 0 } },
+  expect(result.modelValue).toMatchObject({
+    kind: 'page',
+    revision: 'after',
+    text: '',
+    observation: { sameTextAs: 'before' },
   });
-  expect(result.value).toMatchObject({ status: 'error' });
-  expect(usePage.mock.calls.map(([, command]) => command.action)).toEqual(['click', 'read']);
+  expect(result.value).toMatchObject({ outcome: 'boundary' });
+  expect(usePage).toHaveBeenCalledTimes(1);
+});
+
+test('explicit login on an ordinary page promotes live actions only once control returns', async () => {
+  const page = { kind: 'page', text: 'Before', elements: [] };
+  const use = jest.fn().mockResolvedValueOnce({ ...page, text: 'Fresh view', handover: 'login' });
+  const [open] = createBrowserTools(
+    { ...browser, open: jest.fn().mockResolvedValue(page), use },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Sign in', next: 'login' },
+  });
+  expect(use.mock.calls.map(([, command]) => command)).toEqual([
+    { action: 'handover', reason: 'login' },
+  ]);
+  expect(result.addTools).toEqual(['browser_use']);
+  expect(result.value).toMatchObject({ outcome: 'returned' });
+  expect(result.modelValue).toMatchObject({ text: 'Fresh view', handover: 'login' });
+});
+
+test('a stale initial read cannot promote live tools', async () => {
+  const [open] = createBrowserTools(
+    { ...browser, open: jest.fn().mockResolvedValue({ kind: 'stale' }) },
+    'chat',
+    false,
+  );
+  const result = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect', next: 'login' },
+  });
+  expect(result.addTools).toBeUndefined();
+  expect(result.value).toMatchObject({ status: 'stale' });
 });
 
 test('an action and requested handover return only the new viewport in one call', async () => {
@@ -254,7 +280,16 @@ test('an action and requested handover return only the new viewport in one call'
       ...page,
       text: 'After',
       handover: 'completed',
-      elements: [{ ref: 3, role: 'a', label: 'Source', href: 'https://example.org/article' }],
+      elements: [
+        {
+          ref: 3,
+          role: 'a',
+          label: 'Source',
+          href: 'https://example.org/article',
+          actions: ['click'],
+          group: 2,
+        },
+      ],
     });
   const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
   const result = await tool.execute({
@@ -268,21 +303,31 @@ test('an action and requested handover return only the new viewport in one call'
     handover: 'completed',
     event: expect.stringContaining('returned control'),
     control: 'agent',
-    elements: [[3, 'a', 'Source', 'https://example.org/article']],
+    elements: [
+      {
+        ref: 3,
+        role: 'a',
+        label: 'Source',
+        href: 'https://example.org/article',
+        actions: ['click'],
+        group: 2,
+      },
+    ],
   });
   expect(result.value).not.toHaveProperty('text');
 });
 
-test.each([{ kind: 'stale' }, { kind: 'page', handover: 'completed', elements: [] }])(
-  'never requests a second handover after %j',
-  async (outcome) => {
-    const use = jest.fn().mockResolvedValueOnce(outcome);
-    const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
-    const result = await tool.execute({
-      ...call,
-      input: { command: { action: 'read' }, next: 'handover' },
-    });
-    expect(use).toHaveBeenCalledTimes(1);
-    expect(result.modelValue).toMatchObject(outcome);
-  },
-);
+test.each([
+  { kind: 'stale' },
+  { kind: 'unavailable', reason: 'unsupported', actions: ['fill'] },
+  { kind: 'page', handover: 'completed', elements: [] },
+])('never requests a second handover after %j', async (outcome) => {
+  const use = jest.fn().mockResolvedValueOnce(outcome);
+  const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
+  const result = await tool.execute({
+    ...call,
+    input: { command: { action: 'read' }, next: 'handover' },
+  });
+  expect(use).toHaveBeenCalledTimes(1);
+  expect(result.modelValue).toMatchObject(outcome);
+});

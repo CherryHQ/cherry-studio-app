@@ -19,7 +19,18 @@ import type {
 import { getActiveProfile } from '@/shared/data/activeProfile';
 
 import { getBrowserDriver, type BrowserDriver } from '../../../../modules/agent-browser';
-import { browserUrl, pageResult, pageScript, type BrowserAction } from './page';
+import { browserUrl, pageResult, pageScript, type BrowserAction, type BrowserPage } from './page';
+import {
+  observePage,
+  PAGE_SETTLE_MS,
+  type BlockedPage,
+  type ObservedPage,
+} from './pageObservation';
+
+const loadTimeout = 12_000;
+
+type View = { page: BrowserPage; full: boolean; viewport?: BrowserViewport };
+type PageRead = ObservedPage & { tab: number; tabs: number };
 
 const logger = loggerService.withContext('BrowserRuntime');
 // Native stores require a UUID. Enterprise profiles already have one. Reserve a stable
@@ -34,7 +45,7 @@ type Task = {
   state: BrowserActivity;
   hasSharedPage: boolean;
   epoch: number;
-  revision?: string;
+  view?: View;
   handbackViewport?: BrowserViewport;
   busy: boolean;
   driver: BrowserDriver;
@@ -90,7 +101,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
 
   private interrupt(task: Task, control: BrowserActivity['control']) {
     task.epoch++;
-    task.revision = undefined;
+    task.view = undefined;
     this.update(task, { control });
   }
 
@@ -108,7 +119,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       return;
     }
     const epoch = ++task.epoch;
-    task.revision = undefined;
+    task.view = undefined;
     const control = action === 'take' ? 'user' : action === 'pause' ? 'paused' : 'agent';
     // Revoke agent access synchronously. Only a successful native handback unlocks reads.
     if (control !== 'agent') this.update(task, { control });
@@ -292,6 +303,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         if (first && this.tasks.get(sessionId) === current) await this.close(sessionId);
         throw error;
       }
+      current.view = undefined;
       this.update(current, { tabId: id, tabIds: [...current.state.tabIds, id] });
       return this.interact(scope, current, { action: 'read' }, check);
     });
@@ -302,6 +314,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       if (command.action === 'switch') {
         const id = task.state.tabIds[command.tab - 1];
         if (!id) throw new Error('Unknown tab.');
+        task.view = undefined;
         this.update(task, { tabId: id });
         return this.interact(scope, task, { action: 'read' }, check);
       }
@@ -310,7 +323,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   }
 
   private async interact(scope: Scope, task: Task, command: BrowserAction, check: () => void) {
-    let login = false;
+    let login = command.action === 'handover' && command.reason === 'login';
     if (command.action !== 'handover') {
       const result = await this.inspect(task, command, check);
       check();
@@ -337,47 +350,94 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         continue;
       }
       if (page.kind !== 'page') throw new Error('No shareable page after handback.');
-      this.update(task, { step: 'answering' });
+      this.update(task, { step: login ? 'read' : 'answering' });
       return { ...page, handover: login ? ('login' as const) : ('completed' as const) };
     }
   }
 
+  /** Keep the operation lock through target checks, a single dispatch and observation. */
   private async inspect(
     task: Task,
     command: BrowserAction,
     check: () => void,
     viewport?: BrowserViewport,
-  ) {
-    const { site, tabId, tabIds } = task.state;
-    if ('revision' in command && task.revision !== command.revision)
-      throw new Error('Stale reference. Read again.');
-    task.revision = undefined;
-    const revision = randomUUID();
-    const script = pageScript(site, command, revision, viewport);
-    const deadline = Date.now() + 12000;
-    for (;;) {
-      check();
-      const raw = await task.driver.evaluate(tabId, script);
-      check();
-      if (raw !== '{"loading":true}') {
-        const result = pageResult.parse(JSON.parse(raw));
-        if (result.kind === 'page' && result.revision === revision) {
-          task.hasSharedPage = true;
-          task.revision = revision;
-        }
-        return { ...result, tab: tabIds.indexOf(tabId) + 1, tabs: tabIds.length };
+  ): Promise<PageRead | BlockedPage> {
+    const previous = task.view;
+    const targeted = 'ref' in command && command.ref !== undefined;
+    if (targeted) {
+      if (!previous || previous.page.revision !== command.revision) return { kind: 'stale' };
+      const element = previous.page.elements.find(({ ref }) => ref === command.ref);
+      if (!element) return { kind: 'stale' };
+      if (!element.actions.includes(command.action)) {
+        return {
+          kind: 'unavailable',
+          reason: element.reason ?? 'unsupported',
+          actions: element.actions,
+        };
       }
-      if (Date.now() >= deadline || command.action !== 'read')
-        throw new Error('Page loading. Read again.');
-      await new Promise((resolve) => setTimeout(resolve, 120));
     }
+    const scoped =
+      command.action === 'find' ||
+      command.action === 'wait' ||
+      (command.action === 'read' && targeted);
+    if (scoped) viewport ??= previous?.viewport;
+    task.view = undefined;
+    const full = !scoped && !viewport;
+    const before = full && previous?.full ? previous.page : undefined;
+    const { site, tabId, tabIds } = task.state;
+    const deadline = Date.now() + loadTimeout;
+    const evaluate = async (action: BrowserAction) => {
+      const revision = randomUUID();
+      const script = pageScript(site, action, revision, viewport);
+      const targetDeadline = Date.now() + PAGE_SETTLE_MS;
+      for (;;) {
+        check();
+        const raw = await task.driver.evaluate(tabId, script);
+        check();
+        if (raw !== '{"loading":true}') {
+          const result = pageResult.parse(JSON.parse(raw));
+          if (result.kind === 'page' && result.revision !== revision)
+            return { kind: 'stale' } as const;
+          // Only the original, offered target can be temporarily unavailable.
+          // A dispatch, navigation, lost response or control change is never retried.
+          if (
+            result.kind === 'unavailable' &&
+            result.reason !== 'unsupported' &&
+            targeted &&
+            action === command &&
+            Date.now() < targetDeadline
+          ) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, result.reason === 'moving' ? 40 : 120),
+            );
+            continue;
+          }
+          return result;
+        }
+        if (Date.now() >= deadline || !['read', 'find', 'wait'].includes(action.action))
+          throw new Error('Page loading. Read again.');
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      }
+    };
+
+    const initial = await evaluate(command);
+    check();
+    const read = command.action === 'wait' ? command : { action: 'read' as const };
+    const result = await observePage(command, initial, before, () => evaluate(read), deadline);
+    check();
+    if (result.kind !== 'page') return result;
+    task.hasSharedPage = true;
+    task.view = { page: result, full, viewport };
+    return { ...result, tab: tabIds.indexOf(tabId) + 1, tabs: tabIds.length };
   }
 
   async capture(scope: Scope) {
     return this.run(scope, 'capture', async (task, check) => {
       const page = await this.inspect(task, { action: 'read' }, check);
-      if (page.kind !== 'page') throw new Error('Capture blocked. Check page manually.');
       check();
+      // The private preflight snapshot was never offered to the model.
+      task.view = undefined;
+      if (page.kind !== 'page') throw new Error('Capture blocked. Check page manually.');
       const image = await task.driver.capture(task.state.tabId);
       check();
       if (!image) throw new Error('Capture unavailable.');
