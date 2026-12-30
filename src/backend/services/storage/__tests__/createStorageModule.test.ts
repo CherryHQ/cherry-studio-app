@@ -249,7 +249,7 @@ describe('createStorageModule', () => {
     fs.addFile('file:///cache/PdfText/doc.json', 4_000);
     fs.addFile('file:///cache/ImageExports/card.png', 2_000);
     fs.addFile(`file:///cache/deepseek-speech-${speechTempId}.wav`, 500);
-    fs.addFile(`file:///cache/mili-speech-${speechTempId}.wav`, 500);
+    fs.addFile(`file:///cache/speech-playback-${speechTempId}.wav`, 500);
 
     const protectedFiles = [
       'file:///documents/SQLite/cherry.db-wal',
@@ -261,7 +261,7 @@ describe('createStorageModule', () => {
       'file:///cache/RemoteAttachments/key/completed.bin',
       'file:///cache/SshPreviews/view/preview.txt',
       'file:///cache/deepseek-speech-not-a-uuid.wav',
-      'file:///cache/mili-speech-not-a-uuid.wav',
+      'file:///cache/speech-playback-not-a-uuid.wav',
       'file:///models/mili-tts-5e3e9c79/mili-yomi-zh-q8_0.gguf',
       'file:///models/chibi-tts-f1d97065-d76d99c3/words.tsv',
       'file:///models/kitten-tts-2-pico-en-a5632dea/voices_en.npz',
@@ -293,7 +293,7 @@ describe('createStorageModule', () => {
     expect(fs.stat('file:///cache/PdfText/doc.json')).toBeNull();
     expect(fs.stat('file:///cache/ImageExports/card.png')).toBeNull();
     expect(fs.stat(`file:///cache/deepseek-speech-${speechTempId}.wav`)).toBeNull();
-    expect(fs.stat(`file:///cache/mili-speech-${speechTempId}.wav`)).toBeNull();
+    expect(fs.stat(`file:///cache/speech-playback-${speechTempId}.wav`)).toBeNull();
   });
 
   test('skips targets held by active backup, export, download, import, skill, voice, diagnostic, and agent leases', async () => {
@@ -306,7 +306,7 @@ describe('createStorageModule', () => {
     fs.addFile('file:///cache/SkillStaging/pkg/SKILL.md', 5_000);
     fs.addFile('file:///cache/deepseek-asr-abc123.wav', 600);
     fs.addFile(`file:///cache/deepseek-speech-${speechTempId}.wav`, 800);
-    fs.addFile(`file:///cache/mili-speech-${speechTempId}.wav`, 800);
+    fs.addFile(`file:///cache/speech-playback-${speechTempId}.wav`, 800);
     fs.addFile('file:///cache/Diagnostics/run-active/trace.jsonl', 700);
     fs.addFile('file:///cache/Diagnostics/run-stale/trace.jsonl', 900);
     fs.addFile('file:///cache/PdfText/unleased.json', 1_100);
@@ -352,7 +352,7 @@ describe('createStorageModule', () => {
     expect(fs.stat('file:///cache/SkillStaging/pkg/SKILL.md')).not.toBeNull();
     expect(fs.stat('file:///cache/deepseek-asr-abc123.wav')).not.toBeNull();
     expect(fs.stat(`file:///cache/deepseek-speech-${speechTempId}.wav`)).not.toBeNull();
-    expect(fs.stat(`file:///cache/mili-speech-${speechTempId}.wav`)).not.toBeNull();
+    expect(fs.stat(`file:///cache/speech-playback-${speechTempId}.wav`)).not.toBeNull();
     expect(fs.stat('file:///cache/Diagnostics/run-active/trace.jsonl')).not.toBeNull();
 
     // Stale unleased items were removed

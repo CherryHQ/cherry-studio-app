@@ -3,8 +3,10 @@ import {
   normalizeOcrEngine,
 } from '@/shared/contracts/fileAttachment';
 import {
-  normalizeDeepseekSpeechVoice,
-  isOfflineSpeechVoice,
+  SPEECH_ENGINES,
+  speechVoicePreference,
+  type SpeechVoicePreference,
+  VOICE_ENGINE_DEFINITIONS,
   normalizeSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
 } from '@/shared/contracts/voice';
@@ -23,6 +25,20 @@ import { normalizeNavigationPinnedTabs, resolveModelWebToolsPreference } from '.
 export type PreferenceValueNormalizerMap = {
   readonly [K in PreferenceKeyType]?: (value: unknown) => PreferenceSchema[K];
 };
+
+const SPEECH_NORMALIZERS = Object.fromEntries(
+  SPEECH_ENGINES.map((engine) => {
+    const definition = VOICE_ENGINE_DEFINITIONS[engine];
+    const key = speechVoicePreference(engine);
+    return [
+      key,
+      (value: unknown) => {
+        if (definition.setup === 'system') return typeof value === 'string' ? value : '';
+        return definition.voices.find((voice) => voice.id === value)?.id ?? PreferenceDefaults[key];
+      },
+    ];
+  }),
+) as Pick<PreferenceValueNormalizerMap, SpeechVoicePreference>;
 
 /**
  * Runtime normalization registry for constrained/structured DB-backed preferences.
@@ -50,15 +66,7 @@ export const PREFERENCE_VALUE_NORMALIZERS = {
     value === 'agents' || value === 'sessions'
       ? value
       : PreferenceDefaults['ui.sidebar.recent_view_mode'],
-  'feature.voice.deepseek_voice': normalizeDeepseekSpeechVoice,
-  'feature.voice.mili_voice': (value) =>
-    isOfflineSpeechVoice('mili', value) ? value : PreferenceDefaults['feature.voice.mili_voice'],
-  'feature.voice.chibi_voice': (value) =>
-    isOfflineSpeechVoice('chibi', value) ? value : PreferenceDefaults['feature.voice.chibi_voice'],
-  'feature.voice.kitten_voice': (value) =>
-    isOfflineSpeechVoice('kitten', value)
-      ? value
-      : PreferenceDefaults['feature.voice.kitten_voice'],
+  ...SPEECH_NORMALIZERS,
   'app.feedback.shake_hint_decision': (value) =>
     value === 'unseen' || value === 'accepted' || value === 'ignored'
       ? value

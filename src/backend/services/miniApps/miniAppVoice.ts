@@ -1,5 +1,5 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type { VoiceEngineId, VoiceModule } from '@/shared/contracts/voice';
+import { voiceProvider, type VoiceEngineId, type VoiceModule } from '@/shared/contracts/voice';
 import {
   MiniAppError,
   type MiniAppCapabilityMethod,
@@ -85,7 +85,7 @@ export class MiniAppVoice {
         linked.signal.throwIfAborted();
         if (!engine)
           throw new MiniAppError('Unavailable', 'The selected voice engine is not ready.');
-        await confirm(method, engine === 'deepseek' ? 'DeepSeek' : engine);
+        await confirm(method, voiceProvider(engine)?.name ?? engine);
         linked.signal.throwIfAborted();
         if (voice.getActivity().kind !== 'idle')
           throw new MiniAppError('Unavailable', 'Another voice operation is running.');
@@ -121,7 +121,8 @@ export class MiniAppVoice {
         !isAudioMediaType(resolveAudioImportMediaType(params.name)))
     )
       throw new MiniAppError('InvalidArgument', 'Expected a private audio filename.');
-    if (engine === 'deepseek') await confirm(method, 'DeepSeek');
+    const provider = voiceProvider(engine);
+    if (provider) await confirm(method, provider.name);
     signal.throwIfAborted();
     if (voice.getActivity().kind !== 'idle')
       throw new MiniAppError('Unavailable', 'Another voice operation is running.');

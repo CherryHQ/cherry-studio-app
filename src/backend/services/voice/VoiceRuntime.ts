@@ -105,7 +105,7 @@ export function createVoiceRuntime({
     expectedEngine: VoiceEngineId,
     signal: AbortSignal,
   ): Promise<{ text: string; durationSeconds: number }>;
-  module: Omit<VoiceModule, 'localModel' | 'speechModels'>;
+  module: Omit<VoiceModule, 'modelPackages'>;
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -348,7 +348,7 @@ export function createVoiceRuntime({
     current?.controller.abort();
   });
 
-  const module: Omit<VoiceModule, 'localModel' | 'speechModels'> = {
+  const module: Omit<VoiceModule, 'modelPackages'> = {
     getTranscriptionStatus: (options) =>
       run(
         options,

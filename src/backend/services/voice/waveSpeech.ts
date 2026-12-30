@@ -2,12 +2,9 @@ import { createAudioPlayer } from 'expo-audio';
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
+import { SPEECH_PLAYBACK_PREFIX } from '@/backend/data/storage/manifest';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import {
-  DEFAULT_SPEECH_PLAYBACK_RATE,
-  type OfflineSpeechEngine,
-  VoiceError,
-} from '@/shared/contracts/voice';
+import { DEFAULT_SPEECH_PLAYBACK_RATE, VoiceError } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { voiceAudioSession } from './audioSession';
@@ -256,7 +253,6 @@ async function play(
 export async function playWaveSpeech(
   { signal, backgroundPlayback, playback, getPlaybackRate }: SpeechRequest,
   chunks: readonly string[],
-  source: 'deepseek' | OfflineSpeechEngine,
   synthesize: (chunk: string, signal: AbortSignal) => Promise<Uint8Array>,
 ): Promise<void> {
   const release = await voiceAudioSession.acquire('speech');
@@ -313,7 +309,10 @@ export async function playWaveSpeech(
           (error: unknown) => ({ ok: false as const, error }),
         );
       }
-      const file = new File(Paths.cache, `${source}-speech-${globalThis.crypto.randomUUID()}.wav`);
+      const file = new File(
+        Paths.cache,
+        `${SPEECH_PLAYBACK_PREFIX}${globalThis.crypto.randomUUID()}.wav`,
+      );
       try {
         signal.throwIfAborted();
         file.writeSync(bytes);

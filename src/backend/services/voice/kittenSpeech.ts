@@ -5,6 +5,7 @@ import { VoiceError } from '@/shared/contracts/voice';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import type { SpeechRequest } from './engines';
+import type { SpeechAdapter } from './offlineSpeech';
 import { pcmHeader } from './pcmWave';
 import { KITTEN_ASSETS } from './speechAssets';
 
@@ -208,5 +209,15 @@ export function createKittenSpeech() {
     };
   }
 
-  return { prepare, clear };
+  const connect: SpeechAdapter['connect'] = (native) => {
+    const open = native.openKittenSpeech?.bind(native);
+    const synthesize = native.synthesizeKittenSpeech?.bind(native);
+    if (!open || !synthesize) return undefined;
+    return async (uri, id, request) => {
+      const speech = await prepare(uri, id, request, synthesize);
+      const path = decodeURIComponent(new URL(uri).pathname);
+      return { ...speech, open: () => open(path + KITTEN_ASSETS.model.name) };
+    };
+  };
+  return { assets: Object.values(KITTEN_ASSETS), prepare, clear, connect };
 }

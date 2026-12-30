@@ -3,15 +3,13 @@ import {
   isDeepseekConfigured,
   resolveDeepseekConnection,
 } from '@/backend/services/providers/deepseekConnection';
-import {
-  DEEPSEEK_SPEECH_VOICES,
-  isDeepseekSpeechVoiceId,
-  VoiceError,
-} from '@/shared/contracts/voice';
+import { VOICE_ENGINE_DEFINITIONS, VoiceError } from '@/shared/contracts/voice';
 
 import type { SpeechEngine } from './engines';
 import { splitSpeechText } from './speechText';
 import { playWaveSpeech } from './waveSpeech';
+
+const voices = VOICE_ENGINE_DEFINITIONS.deepseek.voices;
 
 /** Complete answers are synthesized in bounded utterances through the existing voice activity. */
 export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine {
@@ -21,7 +19,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
     },
     async listVoices(_language, signal) {
       signal.throwIfAborted();
-      return DEEPSEEK_SPEECH_VOICES.map((entry) => ({ ...entry }));
+      return voices.map((entry) => ({ ...entry }));
     },
     async speak(request) {
       const { text, voiceId, signal } = request;
@@ -29,7 +27,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
       if (chunks.length === 0) return;
       const selectedId = voiceId ?? (await voice());
       signal.throwIfAborted();
-      if (!isDeepseekSpeechVoiceId(selectedId))
+      if (!voices.some(({ id }) => id === selectedId))
         throw new VoiceError('invalid-voice', 'The selected DeepSeek voice is unavailable.');
       const connection = await resolveDeepseekConnection(signal);
       signal.throwIfAborted();
@@ -59,7 +57,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
         return bytes;
       }
 
-      await playWaveSpeech(request, chunks, 'deepseek', synthesize);
+      await playWaveSpeech(request, chunks, synthesize);
     },
   };
 }

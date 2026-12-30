@@ -7,6 +7,7 @@ import type {
   SpeechPlaybackRate,
   SpeechProgress,
   SpeechVoice,
+  VoiceEngineFor,
   VoiceEngineId,
   VoiceEngineStatus,
 } from '@/shared/contracts/voice';
@@ -78,9 +79,17 @@ export interface TranscriptionEngine {
   ): Promise<AudioTranscriptionResult>;
 }
 
-/** An engine may serve only one capability; a missing entry is unsupported. */
+type EngineByCapability = {
+  dictation: DictationEngine;
+  speech: SpeechEngine;
+  transcription: TranscriptionEngine;
+};
+
+/** Production must bind every advertised capability. A specific device can still report unsupported. */
+export type RegisteredVoiceEngines = {
+  [C in keyof EngineByCapability]: Record<VoiceEngineFor<C>, EngineByCapability[C]>;
+};
+
 export type VoiceEngines = {
-  dictation: Partial<Record<VoiceEngineId, DictationEngine>>;
-  speech: Partial<Record<VoiceEngineId, SpeechEngine>>;
-  transcription: Partial<Record<VoiceEngineId, TranscriptionEngine>>;
+  [C in keyof EngineByCapability]: Partial<Record<VoiceEngineId, EngineByCapability[C]>>;
 };

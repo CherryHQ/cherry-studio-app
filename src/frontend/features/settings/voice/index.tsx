@@ -6,7 +6,12 @@ import { SettingsScrollPage } from '@/frontend/components/SettingsScrollPage';
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useI18n } from '@/frontend/i18n';
-import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contracts/voice';
+import {
+  VOICE_ENGINE_DEFINITIONS,
+  isSpeechEngine,
+  VOICE_ENGINE_PREFERENCE,
+  type VoiceCapability,
+} from '@/shared/contracts/voice';
 
 import { BackgroundReadingSetting } from './components/BackgroundReadingSetting';
 import { OfflineModelSetting } from './components/OfflineModelSetting';
@@ -43,17 +48,19 @@ export function VoiceSettingsScreen() {
   return (
     <SettingsScrollPage gap="section" headerProps={{ title: t('settings.voice.title') }}>
       <VoiceEngineSection capability="dictation" effectiveEngine={dictationEngine ?? null}>
-        {dictationEngine === 'system' ? (
+        {dictationEngine && VOICE_ENGINE_DEFINITIONS[dictationEngine].setup === 'system' ? (
           <RecognitionLanguageSetting capability="dictation" />
         ) : null}
       </VoiceEngineSection>
       <VoiceEngineSection capability="transcription" effectiveEngine={transcriptionEngine ?? null}>
-        {transcriptionEngine === 'system' ? (
+        {transcriptionEngine && VOICE_ENGINE_DEFINITIONS[transcriptionEngine].setup === 'system' ? (
           <RecognitionLanguageSetting capability="transcription" />
         ) : null}
       </VoiceEngineSection>
       <VoiceEngineSection capability="speech" effectiveEngine={speechEngine ?? null}>
-        {speechEngine ? <SpeechVoiceSetting engine={speechEngine} key={speechEngine} /> : null}
+        {speechEngine && isSpeechEngine(speechEngine) ? (
+          <SpeechVoiceSetting engine={speechEngine} key={speechEngine} />
+        ) : null}
         <BackgroundReadingSetting />
       </VoiceEngineSection>
       <OfflineModelSetting />

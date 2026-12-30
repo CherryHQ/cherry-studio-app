@@ -18,12 +18,12 @@ import {
 } from '@/shared/contracts/fileAttachment';
 import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
-  DEFAULT_DEEPSEEK_SPEECH_VOICE,
   DEFAULT_SPEECH_PLAYBACK_RATE,
-  type DeepseekSpeechVoiceId,
-  type MiliSpeechVoiceId,
-  OFFLINE_SPEECH_VOICES,
-  type OfflineSpeechVoiceId,
+  SPEECH_ENGINES,
+  type SpeechEngineId,
+  type SpeechVoicePreference,
+  speechVoicePreference,
+  VOICE_ENGINE_DEFINITIONS,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   type VoiceEngineId,
@@ -98,7 +98,43 @@ export type EnterpriseDefaultModels = Pick<
   (typeof ENTERPRISE_DEFAULT_MODEL_KEYS)[number]
 >;
 
-export interface PreferenceSchema {
+type SpeechDefinitions = typeof VOICE_ENGINE_DEFINITIONS;
+type SpeechPreferences = {
+  [E in SpeechEngineId as SpeechVoicePreference<E>]: SpeechDefinitions[E] extends {
+    voices: readonly { id: infer Id extends string }[];
+  }
+    ? Id
+    : string;
+};
+
+// Keep existing on-disk keys. Only provider presets travel with a restored profile.
+const SPEECH_DEFAULTS = Object.fromEntries(
+  SPEECH_ENGINES.map((engine) => {
+    const definition = VOICE_ENGINE_DEFINITIONS[engine];
+    return [
+      speechVoicePreference(engine),
+      definition.setup === 'system' ? '' : definition.voices[0].id,
+    ];
+  }),
+) as SpeechPreferences;
+
+const SPEECH_LIFECYCLE = Object.fromEntries(
+  SPEECH_ENGINES.map((engine) => [
+    speechVoicePreference(engine),
+    {
+      inherit: 'never',
+      restore:
+        VOICE_ENGINE_DEFINITIONS[engine].setup === 'provider' ? 'portable' : 'keepDeviceValue',
+    },
+  ]),
+) as {
+  [E in SpeechEngineId as SpeechVoicePreference<E>]: {
+    inherit: 'never';
+    restore: SpeechDefinitions[E]['setup'] extends 'provider' ? 'portable' : 'keepDeviceValue';
+  };
+};
+
+export interface PreferenceSchema extends SpeechPreferences {
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
   'app.feedback.shake_enabled': boolean;
   'app.feedback.shake_hint_decision': 'unseen' | 'accepted' | 'ignored';
@@ -184,12 +220,6 @@ export interface PreferenceSchema {
   'feature.voice.transcription_engine': VoiceEngineId;
   /** Null follows the app language; independent of microphone dictation. */
   'feature.voice.transcription_language': LanguageVarious | null;
-  /** Empty uses the system default voice for the app language. */
-  'feature.voice.system_voice': string;
-  'feature.voice.deepseek_voice': DeepseekSpeechVoiceId;
-  'feature.voice.mili_voice': MiliSpeechVoiceId;
-  'feature.voice.chibi_voice': OfflineSpeechVoiceId<'chibi'>;
-  'feature.voice.kitten_voice': OfflineSpeechVoiceId<'kitten'>;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -261,11 +291,7 @@ export const PreferenceDefaults = {
   'feature.voice.speech_engine': null,
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
-  'feature.voice.system_voice': '',
-  'feature.voice.deepseek_voice': DEFAULT_DEEPSEEK_SPEECH_VOICE,
-  'feature.voice.mili_voice': OFFLINE_SPEECH_VOICES.mili[0].id,
-  'feature.voice.chibi_voice': OFFLINE_SPEECH_VOICES.chibi[0].id,
-  'feature.voice.kitten_voice': OFFLINE_SPEECH_VOICES.kitten[0].id,
+  ...SPEECH_DEFAULTS,
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
 
@@ -348,11 +374,7 @@ export const PREFERENCE_LIFECYCLE = {
   'feature.voice.background_reading': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_engine': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_language': { inherit: 'never', restore: 'portable' },
-  'feature.voice.system_voice': { inherit: 'never', restore: 'keepDeviceValue' },
-  'feature.voice.deepseek_voice': { inherit: 'never', restore: 'portable' },
-  'feature.voice.mili_voice': { inherit: 'never', restore: 'keepDeviceValue' },
-  'feature.voice.chibi_voice': { inherit: 'never', restore: 'keepDeviceValue' },
-  'feature.voice.kitten_voice': { inherit: 'never', restore: 'keepDeviceValue' },
+  ...SPEECH_LIFECYCLE,
 
   'file.document_parser.mode': { inherit: 'normalize', restore: 'portable' },
   'file.ocr.engine': { inherit: 'never', restore: 'portable' },

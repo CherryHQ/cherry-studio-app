@@ -39,15 +39,15 @@ jest.mock('@cherrystudio/app-icons/icons/square', () => () => null);
 jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: jest.fn() }),
   useQuery: ({ queryKey }: { queryKey: string[] }) => {
-    const { OFFLINE_SPEECH_VOICES } = jest.requireActual<typeof import('@/shared/contracts/voice')>(
-      '@/shared/contracts/voice',
-    );
+    const { VOICE_ENGINE_DEFINITIONS } = jest.requireActual<
+      typeof import('@/shared/contracts/voice')
+    >('@/shared/contracts/voice');
     const engine = (['mili', 'chibi', 'kitten'] as const).find((id) => queryKey.includes(id));
     if (queryKey[1] === 'engine-status')
       return { data: engine === 'mili' ? 'needs-model' : 'ready', refetch: jest.fn() };
     if (engine)
       return {
-        data: OFFLINE_SPEECH_VOICES[engine].map((voice) => ({
+        data: VOICE_ENGINE_DEFINITIONS[engine].voices.map((voice) => ({
           ...voice,
           downloaded: voice.id !== 'suqing',
         })),

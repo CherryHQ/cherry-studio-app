@@ -67,12 +67,14 @@ or model catalogs.
 
 `src/backend/services/voice` owns the implementation:
 
-- `engines.ts` declares the `DictationEngine` and `SpeechEngine` ports. An engine may serve only one
-  capability; a missing entry is unsupported.
-- `VoiceRuntime.ts` chooses the engine from the registered `VOICE_ENGINES` IDs. With no valid
-  selection, dictation is off and speech uses the system voice. `system`, `sensevoice`
-  and `deepseek` serve recognition. Only `system` can be selected automatically for reading.
-  Only system reading can be selected automatically. The runtime allows one activity at a time.
+- The [voice catalog](../../src/shared/contracts/voice/index.ts) declares engine order, capabilities,
+  setup, preset voices and provider identity. The first preset is the default. Preference keys
+  retain the format `feature.voice.<engine>_voice`. System and offline selections stay on the
+  device. Only provider presets are portable. `RegisteredVoiceEngines` in `engines.ts` requires
+  the backend to implement every declared capability.
+- `VoiceRuntime.ts` resolves the user's choice on each request. Without a selection, dictation is
+  off, transcription defaults to SenseVoice and only system reading can be selected automatically.
+  The runtime allows one activity at a time.
   Dictation stops reading, reading replaces reading, and reading cannot start during dictation
   or file transcription. Replacement waits for
   the previous native operation to settle before configuring another audio use. Backgrounding aborts
@@ -106,10 +108,12 @@ or model catalogs.
   native inference and model-use leases with `senseVoiceTranscription.ts`, which decodes and
   recognizes bounded file windows. `transcribeAudioFile.ts` validates managed sources and publishes
   the generated text through the existing file commit boundary.
-- `voiceModel.ts` handles downloads, integrity checks, leases and deletion for recognition
-  (`localModel`) and the reading packages (`speechModels`). `speechModels.ts` serializes changes
-  to shared Mandarin files. `offlineSpeech.ts` leases one package and opens its native engine for
-  the reading. `kittenSpeech.ts` prepares English pronunciations, tokens and the selected style.
+- `voiceModel.ts` handles verified transfers, leases and removal. Settings renders
+  `modelPackages` for recognition and reading. Each row checks its own package, independently
+  of the selected voice. `speechModels.ts` serializes changes to shared Mandarin files.
+  `offlineSpeech.ts` holds one lease across preparation, synthesis and playback.
+  `chibiSpeech.ts` binds the Mandarin and Japanese frontend. `kittenSpeech.ts` prepares
+  English pronunciations, tokens and the selected style.
 - `deepseekRecognition.ts` consumes recorded/decoded WAV windows through ASR.
   `deepseekSpeech.ts` synthesizes up to 140 UTF-16 units for the first utterance and 400 for
   subsequent utterances. Cloud and downloaded voices use `waveSpeech.ts` for playback with one pending WAV. On
@@ -120,8 +124,11 @@ or model catalogs.
   Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
   settings. Voice engine and voice selection stay in Settings → Voice. See
   [DeepSeek Services](./deepseek-services.md) for batch recognition and settled-answer boundaries.
-- [`voice/index.ts`](../../src/backend/services/voice/index.ts) assembles the engines, model owner and background listener for the host. Adding a
-  future engine requires an adapter, a `VOICE_ENGINES` entry and registration here.
+- [`voice/index.ts`](../../src/backend/services/voice/index.ts) assembles the engines and owns the
+  background listener. To add an offline reading engine, declare its catalog entry and bind
+  its pinned assets and adapter in [`speechModels.ts`](../../src/backend/services/voice/speechModels.ts).
+  Supply localized labels for new copy. Only new inference formats need additional native support.
+  Every synthesized WAV uses the same `speech-playback-<uuid>.wav` cache convention.
 
 The frontend uses `useBackendModule('voice')`. Chat owns the dictation and read-aloud hooks in
 `src/frontend/features/chat/voice`; settings owns `src/frontend/features/settings/voice`.

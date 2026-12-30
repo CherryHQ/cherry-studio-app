@@ -12,6 +12,7 @@ import {
   VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
   voiceEnginesForCapability,
+  voiceProvider,
   type VoiceEngineId,
   type VoiceEngineStatus,
 } from '@/shared/contracts/voice';
@@ -41,8 +42,8 @@ export function VoiceEngineSection({
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const engines = voiceEnginesForCapability(capability);
-  const isProviderEngine =
-    effectiveEngine !== null && VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'provider';
+  const provider = effectiveEngine ? voiceProvider(effectiveEngine) : undefined;
+  const isSystem = effectiveEngine && VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'system';
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
@@ -64,23 +65,25 @@ export function VoiceEngineSection({
   });
   const describe = (engine: VoiceEngineId, picker = false) => {
     const status = statuses.data?.[engine];
+    const definition = VOICE_ENGINE_DEFINITIONS[engine];
     if (status === 'needs-model') {
       if (picker) return t('settings.voice.model.notDownloaded');
       // A missing speech voice is explained by the voice selector directly below.
       return capability === 'speech' ? undefined : t('settings.voice.model.required');
     }
-    if (status === 'needs-service') return t('deepseek.setupRequired');
+    if (status === 'needs-service' && definition.setup === 'provider')
+      return t(definition.provider.setupMessage);
     if (status === 'needs-setup')
       return t(
         capability === 'transcription'
           ? 'voice.error.offlineRecognitionUnavailable'
           : 'settings.voice.dictation.setupRequired',
       );
-    if (status === 'unsupported' && capability === 'transcription' && engine === 'system')
+    if (status === 'unsupported' && capability === 'transcription' && definition.setup === 'system')
       return t('voice.error.unsupported');
     if (status === 'unsupported')
       return t(
-        engine === 'system' && capability === 'dictation'
+        definition.setup === 'system' && capability === 'dictation'
           ? 'settings.voice.dictation.systemUnavailable'
           : 'settings.voice.engine.unavailable',
       );
@@ -117,19 +120,19 @@ export function VoiceEngineSection({
           }
         />
         {children}
-        {isProviderEngine ? (
-          <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
+        {provider ? (
+          <ProviderCredentialsLink providerId={provider.id} providerName={provider.name} />
         ) : null}
-        {capability === 'transcription' && effectiveEngine === 'system' ? (
+        {capability === 'transcription' && isSystem ? (
           <Section.Item
             description={t('settings.voice.transcription.description')}
             label={t('settings.voice.transcription.offline')}
           />
         ) : null}
-        {capability === 'dictation' && effectiveEngine === 'system' && Platform.OS === 'android' ? (
+        {capability === 'dictation' && isSystem && effectiveEngine && Platform.OS === 'android' ? (
           <Section.Item
             label={t('settings.voice.dictation.systemSettings')}
-            onPress={() => showDictationSetup(statuses.data?.system)}
+            onPress={() => showDictationSetup(statuses.data?.[effectiveEngine])}
             testID="settings-voice-dictation-system-settings"
           />
         ) : null}

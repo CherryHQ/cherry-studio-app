@@ -8,7 +8,7 @@ import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
-import { isOfflineSpeechEngine, VoiceError, type VoiceEngineId } from '@/shared/contracts/voice';
+import { VoiceError, type VoiceEngineId } from '@/shared/contracts/voice';
 
 export function useSpeechVoicePreview(engine: VoiceEngineId) {
   const voice = useBackendModule('voice');
@@ -55,7 +55,6 @@ export function useSpeechVoicePreview(engine: VoiceEngineId) {
     );
     if (result.status === 'failed') {
       if (
-        isOfflineSpeechEngine(engine) &&
         result.error instanceof VoiceError &&
         (result.error.code === 'model-load-failed' || result.error.code === 'unsupported')
       )

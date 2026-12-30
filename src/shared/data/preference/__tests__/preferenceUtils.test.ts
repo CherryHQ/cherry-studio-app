@@ -1,4 +1,7 @@
 import {
+  SPEECH_ENGINES,
+  speechVoicePreference,
+  VOICE_ENGINE_DEFINITIONS,
   formatSpeechPlaybackRate,
   normalizeSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
@@ -13,6 +16,7 @@ import {
   resolveModelWebToolsPreference,
   ThemeMode,
 } from '..';
+import { normalizePreferenceValue } from '../preferenceNormalizers';
 import {
   DEVICE_LOCAL_PREFERENCE_KEYS,
   INHERITABLE_PREFERENCE_KEYS,
@@ -92,6 +96,25 @@ test('the last desktop dispatch target is device-local and defaults to null', ()
   expect(isPreferenceKey(key)).toBe(true);
   expect(getDefaultValue(key)).toBeNull();
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
+});
+
+test('registered reading engines preserve device choices and validate their own voice IDs', () => {
+  for (const engine of SPEECH_ENGINES) {
+    const key = speechVoicePreference(engine);
+    const definition = VOICE_ENGINE_DEFINITIONS[engine];
+    expect(isPreferenceKey(key)).toBe(true);
+    expect(INHERITABLE_PREFERENCE_KEYS).not.toContain(key);
+    expect(DEVICE_LOCAL_PREFERENCE_KEYS.some((entry: string) => entry === key)).toBe(
+      definition.setup !== 'provider',
+    );
+    if (definition.setup === 'system') {
+      expect(normalizePreferenceValue(key, 'installed-voice')).toBe('installed-voice');
+      continue;
+    }
+    for (const voice of definition.voices)
+      expect(normalizePreferenceValue(key, voice.id)).toBe(voice.id);
+    expect(normalizePreferenceValue(key, '../unknown')).toBe(definition.voices[0].id);
+  }
 });
 
 test('dictation is opt-in and voice engine choices stay on the device', () => {

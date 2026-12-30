@@ -46,8 +46,10 @@ export type CacheRootTempResource = {
 };
 
 const CACHE_TEMP_UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+export const SPEECH_PLAYBACK_PREFIX = 'speech-playback-';
+// Before the common playback prefix, an interrupted session could leave an engine-named file.
 const SPEECH_PLAYBACK_FILE = new RegExp(
-  `^(?:deepseek|mili|chibi|kitten)-speech-${CACHE_TEMP_UUID}\\.wav$`,
+  `^(?:${SPEECH_PLAYBACK_PREFIX}|(?:deepseek|mili|chibi|kitten)-speech-)${CACHE_TEMP_UUID}\\.wav$`,
 );
 
 /** Single source of truth for generated top-level entries directly inside `Paths.cache`. */

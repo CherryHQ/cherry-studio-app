@@ -6,27 +6,22 @@ import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useI18n } from '@/frontend/i18n';
 import {
-  isDeepseekSpeechVoiceId,
-  isOfflineSpeechEngine,
-  isOfflineSpeechVoice,
-  type VoiceEngineId,
+  speechVoicePreference,
+  VOICE_ENGINE_DEFINITIONS,
+  type SpeechEngineId,
 } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../../hooks/useSpeechVoicePreview';
 import { speechVoiceOptions } from '../speechVoiceOptions';
 
 /** Keeps voice selection and previews independent across speech engines. */
-export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
+export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
   const { t, locale } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const queryClient = useQueryClient();
-  const offline = isOfflineSpeechEngine(engine);
-  const [selected, setVoice] = usePreference(
-    offline || engine === 'deepseek'
-      ? `feature.voice.${engine}_voice`
-      : 'feature.voice.system_voice',
-  );
+  const definition = VOICE_ENGINE_DEFINITIONS[engine];
+  const [selected, setVoice] = usePreference(speechVoicePreference(engine));
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const { activeVoice, stop, toggle } = useSpeechVoicePreview(engine);
   const closePicker = () => {
@@ -43,10 +38,10 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     networkMode: 'always',
     queryKey: queryKeys.voice.voices(engine, locale),
     queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
-    enabled: status.data === 'ready' || (offline && status.data === 'needs-model'),
+    enabled: status.data === 'ready' || status.data === 'needs-model',
   });
   const options: ReturnType<typeof speechVoiceOptions> = [
-    ...(engine !== 'system'
+    ...(definition.setup !== 'system'
       ? []
       : [
           {
@@ -54,18 +49,15 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
             label: t('settings.voice.defaultVoice'),
             description: undefined,
             language: undefined,
+            downloaded: undefined,
           },
         ]),
     ...speechVoiceOptions(voices.data ?? []),
   ];
   const change = async (value: string) => {
     try {
-      if (offline && !isOfflineSpeechVoice(engine, value))
-        throw new Error('Invalid offline speech voice');
-      if (engine === 'deepseek' && !isDeepseekSpeechVoiceId(value))
-        throw new Error('Invalid DeepSeek voice');
       await setVoice(value);
-      if (engine === 'mili') await refreshVoiceQueries(queryClient);
+      if (definition.setup === 'model') await refreshVoiceQueries(queryClient);
     } catch {
       toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
     }
@@ -78,11 +70,11 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
       <Section.SelectItem
         label={t('settings.voice.voice')}
         description={
-          status.data === 'needs-service'
-            ? t('deepseek.setupRequired')
+          status.data === 'needs-service' && definition.setup === 'provider'
+            ? t(definition.provider.setupMessage)
             : unavailable
               ? t(
-                  engine === 'system'
+                  definition.setup === 'system'
                     ? 'settings.voice.speech.systemUnavailable'
                     : 'settings.voice.engine.unavailable',
                 )
@@ -110,10 +102,9 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
         title={t('settings.voice.voice')}
       >
         <Picker.AudioOptions
-          options={options.map(({ value, label, description, language }) => {
+          options={options.map(({ value, label, description, language, downloaded }) => {
             const isPreviewing = activeVoice === value;
-            const missing =
-              offline && !voices.data?.find((voice) => voice.id === value)?.downloaded;
+            const missing = downloaded === false;
             const detail = missing ? t('settings.voice.model.notDownloaded') : description;
             const name = detail ? `${label}, ${detail}` : label;
             return {
@@ -129,7 +120,8 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
               ),
               isPreviewing,
               selected: selected === value,
-              previewDisabled: !isPreviewing && (offline ? missing : status.data !== 'ready'),
+              previewDisabled:
+                !isPreviewing && (downloaded === undefined ? status.data !== 'ready' : missing),
               onPreview: () => void toggle(value, language),
               previewTestID: `settings-voice-preview-${value || 'default'}`,
               onSelect: () => {

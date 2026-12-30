@@ -31,6 +31,12 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
   });
 }
 
+export type SharedVoiceFiles = {
+  writes: ConcurrencySlots;
+  file: string;
+  removeIfUnused(root: string): Promise<void>;
+};
+
 /** A package can share a directory and immutable files with sibling voices. */
 export function createVoiceModelFiles({
   directoryName,
@@ -43,11 +49,7 @@ export function createVoiceModelFiles({
   assets: readonly VoiceAsset[];
   getRegion(): Promise<NetworkRegion>;
   resolveAssets(region: NetworkRegion): readonly VoiceAsset[];
-  shared?: {
-    writes: ConcurrencySlots;
-    file: string;
-    removeIfUnused(root: string): Promise<void>;
-  };
+  shared?: SharedVoiceFiles;
 }) {
   const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes, 0);
   let state: VoiceModelState = {

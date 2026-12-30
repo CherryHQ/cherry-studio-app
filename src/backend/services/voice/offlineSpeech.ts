@@ -1,59 +1,61 @@
-import {
-  isOfflineSpeechVoice,
-  OFFLINE_SPEECH_VOICES,
-  type OfflineSpeechEngine,
-  VoiceError,
-} from '@/shared/contracts/voice';
+import { type OfflineSpeechEngine, type SpeechVoice, VoiceError } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
 import type { SpeechEngine, SpeechRequest } from './engines';
-import type { createSpeechModels } from './speechModels';
-import { splitSpeechText } from './speechText';
+import type { VoiceAsset, VoiceModel } from './voiceModel';
 import { playWaveSpeech } from './waveSpeech';
 
-type SpeechModels = ReturnType<typeof createSpeechModels>;
-type SpeechModel = ReturnType<SpeechModels['get']>;
 const logger = loggerService.withContext('OfflineSpeech');
+
+type PreparedSpeech = {
+  chunks: string[];
+  open(): Promise<void>;
+  synthesize(chunk: string): Promise<Uint8Array>;
+};
+
+type PrepareSpeech = (
+  uri: string,
+  id: string,
+  request: SpeechRequest,
+) => Promise<PreparedSpeech> | PreparedSpeech;
+
+/** Bind optional native methods only when the installed client supports this adapter. */
+export type SpeechAdapter = {
+  /** Download and verify exactly the files used by this adapter. */
+  readonly assets: readonly VoiceAsset[];
+  connect(native: NonNullable<ReturnType<typeof getVoiceInput>>): PrepareSpeech | undefined;
+  clear?(): void;
+};
+
+export type SpeechPack = {
+  voices: readonly SpeechVoice[];
+  model: VoiceModel;
+  adapter: SpeechAdapter;
+};
 
 /** One model lease covers opening, playback, queued synthesis and disposal on both platforms. */
 export function createOfflineSpeech(
   engine: OfflineSpeechEngine,
-  models: SpeechModels,
+  packs: readonly SpeechPack[],
   savedVoice: () => Promise<string>,
 ): SpeechEngine {
   let runtimeUnavailable = false;
 
-  function nativeSpeech() {
+  function connect(pack: SpeechPack) {
     const native = getVoiceInput();
     if (runtimeUnavailable || !native?.closeOfflineSpeech) return null;
-    const close = native.closeOfflineSpeech.bind(native);
-    if (engine === 'kitten') {
-      if (!native.openKittenSpeech || !native.synthesizeKittenSpeech) return null;
-      return {
-        kind: 'kitten' as const,
-        close,
-        open: native.openKittenSpeech.bind(native),
-        synthesize: native.synthesizeKittenSpeech.bind(native),
-      };
-    }
-    if (!native.openChibiSpeech || !native.synthesizeChibiSpeech) return null;
-    return {
-      kind: 'chibi' as const,
-      close,
-      open: native.openChibiSpeech.bind(native),
-      synthesize: native.synthesizeChibiSpeech.bind(native),
-    };
+    const prepare = pack.adapter.connect(native);
+    return prepare ? { prepare, close: native.closeOfflineSpeech.bind(native) } : null;
   }
 
   function select(id: string) {
-    if (engine === 'mili') {
-      if (isOfflineSpeechVoice(engine, id)) return models.get(id);
-    } else if (isOfflineSpeechVoice(engine, id)) return models.get(engine);
-    throw new VoiceError('invalid-voice', 'The selected offline voice is unavailable.');
+    const pack = packs.find(({ voices }) => voices.some((voice) => voice.id === id));
+    if (!pack) throw new VoiceError('invalid-voice', 'The selected offline voice is unavailable.');
+    return pack;
   }
 
-  async function installed(model: SpeechModel, signal: AbortSignal) {
+  async function installed(model: VoiceModel, signal: AbortSignal) {
     try {
       return await model.isReady(signal);
     } catch {
@@ -63,71 +65,40 @@ export function createOfflineSpeech(
     }
   }
 
-  async function prepare(
-    native: NonNullable<ReturnType<typeof nativeSpeech>>,
-    { files }: SpeechModel,
-    uri: string,
-    id: string,
-    request: SpeechRequest,
-  ) {
-    const path = decodeURIComponent(new URL(uri).pathname);
-    if (native.kind === 'kitten' && 'model' in files) {
-      const speech = await models.kitten.prepare(uri, id, request, native.synthesize);
-      return { ...speech, open: () => native.open(path + files.model.name) };
-    }
-    if (native.kind !== 'chibi' || !('voice' in files))
-      throw new VoiceError('invalid-voice', 'Incompatible voice package.');
-    const chunks = splitSpeechText(request.text.replaceAll(String.fromCharCode(0), ' '), 60).filter(
-      (chunk) => /[\p{L}\p{N}]/u.test(chunk),
-    );
-    return {
-      chunks,
-      open: () =>
-        native.open(
-          path + files.voice.name,
-          path + files.yomi.name,
-          files.words ? path + files.words.name : null,
-        ),
-      synthesize: (chunk: string) => native.synthesize(chunk, id),
-    };
-  }
-
   return {
     async status(signal, voiceId) {
-      if (!nativeSpeech()) return 'unsupported';
-      const model = select(voiceId ?? (await savedVoice()));
-      return (await installed(model, signal)) ? 'ready' : 'needs-model';
+      const pack = select(voiceId ?? (await savedVoice()));
+      if (!connect(pack)) return 'unsupported';
+      return (await installed(pack.model, signal)) ? 'ready' : 'needs-model';
     },
     async listVoices(_language, signal) {
-      if (!nativeSpeech()) return [];
-      if (engine !== 'mili') {
-        const downloaded = await installed(models.get(engine), signal);
-        return OFFLINE_SPEECH_VOICES[engine].map((voice) => ({ ...voice, downloaded }));
-      }
-      return Promise.all(
-        OFFLINE_SPEECH_VOICES.mili.map(async (voice) => ({
-          ...voice,
-          downloaded: await installed(models.get(voice.id), signal),
-        })),
+      const groups = await Promise.all(
+        packs.map(async (pack) => {
+          if (!connect(pack)) return [];
+          const downloaded = await installed(pack.model, signal);
+          return pack.voices.map((voice) => ({ ...voice, downloaded }));
+        }),
       );
+      return groups.flat();
     },
     async speak(request) {
       const { voiceId, signal } = request;
-      const native = nativeSpeech();
+      const id = voiceId ?? (await savedVoice());
+      const pack = select(id);
+      const native = connect(pack);
       if (!native)
         throw new VoiceError('unsupported', 'Offline speech requires a compatible client.');
-      const id = voiceId ?? (await savedVoice());
-      const model = select(id);
+      const { model } = pack;
       const lease = await model.acquire(signal);
       try {
         signal.throwIfAborted();
-        const speech = await prepare(native, model, lease.directory, id, request);
+        const speech = await native.prepare(lease.directory, id, request);
         signal.throwIfAborted();
         if (!speech.chunks.length) return;
         await speech.open();
         try {
           signal.throwIfAborted();
-          await playWaveSpeech(request, speech.chunks, engine, async (chunk, chunkSignal) => {
+          await playWaveSpeech(request, speech.chunks, async (chunk, chunkSignal) => {
             chunkSignal.throwIfAborted();
             const bytes = await speech.synthesize(chunk);
             chunkSignal.throwIfAborted();

@@ -5,10 +5,14 @@ import type { NetworkRegion } from '@/backend/services/region';
 import {
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type VOICE_ENGINE_PREFERENCE,
+  VOICE_ENGINE_DEFINITIONS,
+  speechVoicePreference,
+  type SpeechVoicePreference,
   type SpeechPlaybackRate,
   type VoiceCapability,
   type VoiceEngineId,
   type VoiceEngineStatus,
+  type VoiceModule,
   type AudioTranscriptionOptions,
 } from '@/shared/contracts/voice';
 import type { AppLanguage } from '@/shared/utils/languages';
@@ -17,9 +21,8 @@ import { getVoiceInput } from '../../../../modules/voice-input';
 import { voiceAudioSession } from './audioSession';
 import { createDeepseekDictation, createDeepseekTranscription } from './deepseekRecognition';
 import { createDeepseekSpeech } from './deepseekSpeech';
-import type { DictationEngine, TranscriptionEngine } from './engines';
+import type { DictationEngine, TranscriptionEngine, RegisteredVoiceEngines } from './engines';
 import type { SystemPromptQueue } from './microphoneAccess';
-import { createOfflineSpeech } from './offlineSpeech';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
 import { createSpeechModels } from './speechModels';
@@ -32,14 +35,7 @@ import { createVoiceRuntime } from './VoiceRuntime';
 
 type VoicePreferences = {
   get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceEngineId | null>;
-  get(
-    key:
-      | 'feature.voice.system_voice'
-      | 'feature.voice.mili_voice'
-      | 'feature.voice.chibi_voice'
-      | 'feature.voice.kitten_voice'
-      | 'feature.voice.deepseek_voice',
-  ): Promise<string>;
+  get(key: SpeechVoicePreference): Promise<string>;
   readCached(key: 'feature.voice.background_reading'): boolean;
   readCached(key: typeof SPEECH_PLAYBACK_RATE_PREFERENCE): SpeechPlaybackRate;
   subscribeChange(
@@ -48,8 +44,7 @@ type VoicePreferences = {
 };
 
 /**
- * Assembles the host's voice module: the only place that knows which native libraries stand
- * behind each engine. Adding an engine is an adapter plus one entry here.
+ * Assemble the declared capabilities once per host. The runtime owns activity and playback.
  */
 export function createVoice({
   preference,
@@ -67,7 +62,9 @@ export function createVoice({
   getRegion(): Promise<NetworkRegion>;
 }) {
   const model = createVoiceModel(getRegion);
-  const speechModels = createSpeechModels(getRegion);
+  const speechModels = createSpeechModels(getRegion, (engine) =>
+    preference.get(speechVoicePreference(engine)),
+  );
   const isBackgroundReadingAllowed = () =>
     preference.readCached('feature.voice.background_reading');
 
@@ -96,36 +93,29 @@ export function createVoice({
       }
     },
   });
-  const runtime = createVoiceRuntime({
-    engines: {
-      transcription: {
-        deepseek: bindTranscription(createDeepseekTranscription()),
-        sensevoice: bindTranscription(createSenseVoiceTranscription(model)),
-        system: bindTranscription(
-          createSystemTranscription({ permissions, language: transcriptionLanguage }),
-        ),
-      },
-      dictation: {
-        deepseek: bindDictation(createDeepseekDictation(permissions)),
-        system: bindDictation(createSystemDictationEngine({ permissions })),
-        sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
-      },
-      speech: {
-        mili: createOfflineSpeech('mili', speechModels, () =>
-          preference.get('feature.voice.mili_voice'),
-        ),
-        chibi: createOfflineSpeech('chibi', speechModels, () =>
-          preference.get('feature.voice.chibi_voice'),
-        ),
-        kitten: createOfflineSpeech('kitten', speechModels, () =>
-          preference.get('feature.voice.kitten_voice'),
-        ),
-        deepseek: createDeepseekSpeech(() => preference.get('feature.voice.deepseek_voice')),
-        system: createSystemSpeechEngine({
-          voice: () => preference.get('feature.voice.system_voice'),
-        }),
-      },
+  const engines = {
+    transcription: {
+      deepseek: bindTranscription(createDeepseekTranscription()),
+      sensevoice: bindTranscription(createSenseVoiceTranscription(model)),
+      system: bindTranscription(
+        createSystemTranscription({ permissions, language: transcriptionLanguage }),
+      ),
     },
+    dictation: {
+      deepseek: bindDictation(createDeepseekDictation(permissions)),
+      system: bindDictation(createSystemDictationEngine({ permissions })),
+      sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
+    },
+    speech: {
+      ...speechModels.engines,
+      deepseek: createDeepseekSpeech(() => preference.get(speechVoicePreference('deepseek'))),
+      system: createSystemSpeechEngine({
+        voice: () => preference.get(speechVoicePreference('system')),
+      }),
+    },
+  } satisfies RegisteredVoiceEngines;
+  const runtime = createVoiceRuntime({
+    engines,
     preference,
     playbackRate: {
       get: () => preference.readCached(SPEECH_PLAYBACK_RATE_PREFERENCE),
@@ -229,7 +219,19 @@ export function createVoice({
   );
 
   return {
-    module: { ...runtime.module, localModel: model.module, speechModels: speechModels.modules },
+    module: {
+      ...runtime.module,
+      modelPackages: [
+        {
+          id: 'voice-model',
+          name: VOICE_ENGINE_DEFINITIONS.sensevoice.name,
+          purpose: VOICE_ENGINE_DEFINITIONS.sensevoice.purpose,
+          model: model.module,
+          status: engines.dictation.sensevoice.status,
+        },
+        ...speechModels.packages,
+      ],
+    } satisfies VoiceModule,
     transcribePrivate: runtime.transcribePrivate,
     async dispose() {
       unsubscribePreference();
