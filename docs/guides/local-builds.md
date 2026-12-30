@@ -27,7 +27,20 @@ metrics. Changing native reporting policy requires a new installation package. S
 - `pnpm install` installs the pinned EAS CLI (27.11.0) and local build plugin (27.11.0).
   Authenticate with `pnpm exec eas login`, or provide `EXPO_TOKEN` in the process environment.
 - Install the native build tools for the selected platform: Xcode, CocoaPods, and fastlane for
-  iOS; the Android SDK and NDK for Android.
+  iOS, or the Android SDK, NDK and CMake for Android.
+- Install stable Rust with Cargo on each native build machine, including the self-hosted Mac.
+  Add the targets used by the selected build with `rustup target add`. The local EAS device
+  profiles use `aarch64-apple-ios` and `aarch64-linux-android`. Apple Silicon simulators use
+  `aarch64-apple-ios-sim` and Intel simulators use `x86_64-apple-ios`. Other Android ABIs
+  require the corresponding Rust targets in [CMakeLists.txt](../../modules/voice-input/android/CMakeLists.txt).
+
+[VoiceInput](../../modules/voice-input/README.md) links the shared Mandarin and Japanese Rust engine
+during the native build. The first build needs access to GitHub and crates.io. The source archive
+is cached under `$XDG_CACHE_HOME/cherry-studio-app/mili/` (default `~/.cache`). The script
+verifies its SHA-256 and uses the upstream Cargo lockfile. English synthesis uses the
+ONNX Runtime headers and binaries included in the pinned `@siteed/sherpa-onnx.rn` dependency.
+Both platforms require a native client containing these bridges. Voice weights are downloaded
+only on request in the app.
 
 `pnpm-workspace.yaml` allows the `@sentry/cli` installation script so Sentry's upload executable is
 available to native builds. It uses the platform package when available and can download the

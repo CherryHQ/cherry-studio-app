@@ -1,0 +1,38 @@
+mili-tts (Python package `mili_tts`, Mandarin module `mili_tts.mili_tts_zh`)
+Copyright 2026 Kevin Zhou and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Upstream and third-party notices:
+
+1. Acoustic network, source-filter vocoder, training skeleton, and runtime wire format:
+   - Derived from simulacra-inc/chibi-tts (MIT / Apache License 2.0)
+     https://github.com/simulacra-inc/chibi-tts
+     chibi-tts in turn began from the code of tiny-voca by Muhammed Nazeem (n4ze3m)
+     (Apache License 2.0)
+     https://github.com/n4ze3m/tiny-voca
+   - Exported layout-2 GGUF files use wire-format header keys compatible with
+     simulacra-inc/chibi-runtime (MIT / Apache License 2.0)
+     https://github.com/simulacra-inc/chibi-runtime
+
+2. Mandarin text segmentation, pinyin lexicons, and Traditional-to-Simplified tables
+   bundled in zh_frontend:
+   - jieba-rs and jieba dictionary (MIT License)
+     https://github.com/messense/jieba-rs
+   - mozillazg/pinyin-data and mozillazg/phrase-pinyin-data (MIT License)
+     https://github.com/mozillazg/pinyin-data
+     https://github.com/mozillazg/phrase-pinyin-data
+   - BYVoid/OpenCC TSCharacters and TSPhrases (Apache License 2.0)
+     https://github.com/BYVoid/OpenCC
+
+3. Open training corpora, alignment tools, and teacher resources:
+   - AISHELL-3 Mandarin multi-speaker speech corpus (OpenSLR SLR93, Apache License 2.0)
+     https://www.openslr.org/93/
+   - Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign and Qwen/Qwen3-TTS-12Hz-1.7B-Base
+     (Apache License 2.0; synthetic voice teacher for the custom voices `suqing` and
+     `linxi`, female, and `luchuan`, male)
+   - kakaobrain/g2pM Chinese Polyphone with Pinyin (CPP) benchmark (Apache License 2.0)
+     and Wikipedia Chinese CC-BY-SA-4.0 / Apache-2.0 distilled disambiguation data
+     for `mili-yomi-zh`
+   - Montreal Forced Aligner (`mandarin_mfa` v3.0, MIT License)
+     https://github.com/MontrealCorpusTools/Montreal-Forced-Aligner
