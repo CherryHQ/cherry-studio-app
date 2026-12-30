@@ -135,10 +135,10 @@ patchedDependencies:
   '@ai-sdk/openai-compatible@2.0.72': d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60
   '@ai-sdk/openai@3.0.137': 7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c
   '@anthropic-ai/vertex-sdk@0.22.0': dc49494cc694489210145cb544aa2dce2ab41f237b8b761da036f1b8875b121b
-  '@earendil-works/chord@1.11.0': 92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788
-  '@earendil-works/pi-ai@1.11.0': 412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840
-  '@earendil-works/pi-codemode@1.11.0': cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054
-  '@earendil-works/pi-durable@1.11.0': db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5
+  '@earendil-works/chord@1.12.0': 92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788
+  '@earendil-works/pi-ai@1.12.0': 412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840
+  '@earendil-works/pi-codemode@1.12.0': cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054
+  '@earendil-works/pi-durable@1.12.0': db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5
   '@google/genai@3.6.1': 01f53f791cd1740bbc6b980f081a668e28f3264b4e0db70c0d2e3dff96c0837a
   '@legendapp/list@3.10.0': 28ac4c48d27dd649da89c942a0d9c6437be6f3199c29aa138b44a4d5c3d504d1
   '@magrinj/expo-quick-look@0.3.1': 35520d77ed4612922b6a4ec70813738d976812225a1f806b1a40329e8adf6277
@@ -296,17 +296,17 @@ importers:
         specifier: 0.20.3
         version: 0.20.3
       '@earendil-works/chord':
-        specifier: 1.11.0
-        version: 1.11.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)
+        specifier: 1.12.0
+        version: 1.12.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)
       '@earendil-works/pi-ai':
-        specifier: 1.11.0
-        version: 1.11.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)
+        specifier: 1.12.0
+        version: 1.12.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
       '@earendil-works/pi-codemode':
-        specifier: 1.11.0
-        version: 1.11.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)
+        specifier: 1.12.0
+        version: 1.12.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)
       '@earendil-works/pi-durable':
-        specifier: 1.11.0
-        version: 1.11.0(patch_hash=db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)
+        specifier: 1.12.0
+        version: 1.12.0(patch_hash=db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
       '@expo/dom-webview':
         specifier: ~58.0.2
         version: 58.0.2(expo@58.1.5)(react-native@0.88.2(patch_hash=d90df58511c01aab1e2ce4fa2e939afe917e558dd9803b888f5ebc2f692f6ff4)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.2(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -2008,8 +2008,8 @@ packages:
     engines: {node: '>=0.8'}
     hasBin: true
 
-  '@earendil-works/chord@1.11.0':
-    resolution: {integrity: sha512-ImmOl10SKGSQG9m7ohtEGj5u3dG7h6hKjW7Ue0v30mxoxkwN5CxWb5AKKpKmkuppZyTLnZdx+Pc1iB3D7MIBcQ==}
+  '@earendil-works/chord@1.12.0':
+    resolution: {integrity: sha512-kwUoDBw6HjViPe3fcKn3Pkz4V0Hd0Su10juUu6qEm2m6HDnI8iJ22++GQKe6gQGJmb0CjR4p7Hvx+epXVqaTEg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       esbuild: ^0.28.2
@@ -2023,29 +2023,29 @@ packages:
       ws:
         optional: true
 
-  '@earendil-works/pi-ai@1.11.0':
-    resolution: {integrity: sha512-6quCF6jSNXafeD/zgE7rZR8dahTE31w+UQ4WRCzCxqi3Yuzv3dZrtDbmuwV/QfgCWxUJktvwAGWCRYfvbClyjQ==}
+  '@earendil-works/pi-ai@1.12.0':
+    resolution: {integrity: sha512-JaQvaX24cTrreTFmMI9MvU2ISXCHlUe+S5NYRLhdjXkwpUEwUF8JWhNig3bqcZmQqWVj5Mvx+hMqkeWL28zSMw==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@earendil-works/pi-codemode@1.11.0':
-    resolution: {integrity: sha512-Kt34Hc8aobrXYfbzjKFXrZB4BznAsubtfE3/aSFb0jkhALpQ40cNqWtEIpYRhDf4x7ImmRYiyJNpevbmMBglCA==}
+  '@earendil-works/pi-codemode@1.12.0':
+    resolution: {integrity: sha512-A3P5B7VwJIIa3MC+dLklNwKu6JIp4UYK5a+Ue8/a3bCIfmDXZgRYp0KeBGB7AVuC5zyRTsoW2xO3pFfIPH3/Ag==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-durable@1.11.0':
-    resolution: {integrity: sha512-QlHKmPuH4u2ck9/aXcYO8uzJK8MSNGPWPzahTT6arBjNqS/HoZAkxiE9OlhRdLz22/AwvuNKwzDI0rQbx8LVKw==}
+  '@earendil-works/pi-durable@1.12.0':
+    resolution: {integrity: sha512-WMCKXDROU+RbGkhF1MNXImY31ZvoLAEfjuBEAk4O2tOkWI83y7CwlJI/I3UA2qpYfVeRNo5a9LmzLQEnTfhJPw==}
     engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-images@0.1.1':
     resolution: {integrity: sha512-VJ9BmagUew162uPN8fpHbqeCwNmAzrolbrTtssw8L+Lt+U6MKPjadfGywrLrj1XMxLD56kEXID+2fS6sQYjmvw==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-schema@1.11.0':
-    resolution: {integrity: sha512-x2wQrUxVFrieosCDYMOIgZ7OABBbVVTjnpA4nl68yqAiiYE8vY6MwHEzP4kDwBBirbui1EijceexZCqbrit6XA==}
+  '@earendil-works/pi-schema@1.12.0':
+    resolution: {integrity: sha512-S2EtyTUr3yatxbGNEOebOCQz7hY9UaRK7xps6Zmn00J2RYrkjejaqGWOxQRTMYOBWvn4HU0DGuT2JlPrS9IN6g==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-telemetry@1.11.0':
-    resolution: {integrity: sha512-vMX/Y+T+M55ei6l8P5VSteFDLsUHCiAV9CuBob3+H9vTXfDNbABao8qZxTtc+hPMqT+i90A/BuwH5B/DEfqDfg==}
+  '@earendil-works/pi-telemetry@1.12.0':
+    resolution: {integrity: sha512-URzs3Soo/BSWxmqT4A+TsrLGwnI7IzD6PQaNinovlsdeHbtrWq904gLtaEQkhqG1z0QSpBTa0lPUfuFhFjPEFw==}
     engines: {node: '>=22.19.0'}
 
   '@emnapi/core@1.10.0':
@@ -12860,27 +12860,27 @@ snapshots:
 
   '@e965/xlsx@0.20.3': {}
 
-  '@earendil-works/chord@1.11.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)':
+  '@earendil-works/chord@1.12.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)':
     dependencies:
-      '@earendil-works/pi-schema': 1.11.0
-      '@earendil-works/pi-telemetry': 1.11.0
+      '@earendil-works/pi-schema': 1.12.0
+      '@earendil-works/pi-telemetry': 1.12.0
     optionalDependencies:
       esbuild: 0.28.2
       react: 19.3.0
       ws: 8.23.4
 
-  '@earendil-works/pi-ai@1.11.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)':
+  '@earendil-works/pi-ai@1.12.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.7)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
-      '@earendil-works/pi-schema': 1.11.0
-      '@earendil-works/pi-telemetry': 1.11.0
+      '@earendil-works/pi-schema': 1.12.0
+      '@earendil-works/pi-telemetry': 1.12.0
       '@google/genai': 3.6.1(patch_hash=01f53f791cd1740bbc6b980f081a668e28f3264b4e0db70c0d2e3dff96c0837a)(supports-color@8.1.1)
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0(supports-color@8.1.1)
       https-proxy-agent: 9.1.0(supports-color@8.1.1)
-      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.4)(zod@4.6.7)
+      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
       partial-json: 0.1.7
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
@@ -12895,18 +12895,18 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-codemode@1.11.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)':
+  '@earendil-works/pi-codemode@1.12.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)':
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-durable@1.11.0(patch_hash=db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)':
+  '@earendil-works/pi-durable@1.12.0(patch_hash=db47885783f2a57a60cbeeb12e2f8616f58b1ace1014c0b3b222145ffd4f4af5)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)':
     dependencies:
-      '@earendil-works/chord': 1.11.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)
-      '@earendil-works/pi-ai': 1.11.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(ws@8.23.4)(zod@4.6.7)
-      '@earendil-works/pi-codemode': 1.11.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)
+      '@earendil-works/chord': 1.12.0(patch_hash=92122884b7677cfb7656de05e66286f7ba422770e32d7309717490731105f788)(esbuild@0.28.2)(react@19.3.0)(ws@8.23.4)
+      '@earendil-works/pi-ai': 1.12.0(patch_hash=412c3fb6b1b41c68a486c0bc0f551c3e29ff29481406ad508260ebe331923840)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.29.2)(ws@8.23.4)(zod@4.6.7)
+      '@earendil-works/pi-codemode': 1.12.0(patch_hash=cd27ae172291aadd12019d204ba3f7185c366c0c7590f55e8be37448a6a11054)
       '@earendil-works/pi-images': 0.1.1
-      '@earendil-works/pi-schema': 1.11.0
-      '@earendil-works/pi-telemetry': 1.11.0
+      '@earendil-works/pi-schema': 1.12.0
+      '@earendil-works/pi-telemetry': 1.12.0
       '@silvia-odwyer/photon': 0.3.3
       diff: 8.0.4
     transitivePeerDependencies:
@@ -12926,9 +12926,9 @@ snapshots:
 
   '@earendil-works/pi-images@0.1.1': {}
 
-  '@earendil-works/pi-schema@1.11.0': {}
+  '@earendil-works/pi-schema@1.12.0': {}
 
-  '@earendil-works/pi-telemetry@1.11.0': {}
+  '@earendil-works/pi-telemetry@1.12.0': {}
 
   '@emnapi/core@1.10.0':
     dependencies:
@@ -21022,11 +21022,12 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(ws@8.23.4)(zod@4.6.7):
+  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(undici@6.29.2)(ws@8.23.4)(zod@4.6.7):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.82
       '@smithy/signature-v4': 5.7.3
       google-auth-library: 10.9.1(supports-color@8.1.1)
+      undici: 6.29.2
       ws: 8.23.4
       zod: 4.6.7
 
