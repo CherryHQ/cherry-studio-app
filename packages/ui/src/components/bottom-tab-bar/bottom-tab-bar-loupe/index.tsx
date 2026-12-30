@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  type DerivedValue,
   ReduceMotion,
   type SharedValue,
   useAnimatedProps,
@@ -139,7 +140,8 @@ type BottomTabBarSlotProps<TValue extends string> = {
   item: BottomTabBarItem<TValue>;
   onSelect: (value: TValue) => void;
   readingProgress?: ReadingDockProgress;
-  slotsToSelection?: number;
+  readingSlotIndex?: DerivedValue<number>;
+  slotIndex?: number;
   slotWidth?: number;
   reducedMotion: boolean;
   renderIconActive: boolean;
@@ -262,7 +264,8 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
   item,
   onSelect,
   readingProgress,
-  slotsToSelection = 0,
+  readingSlotIndex,
+  slotIndex = 0,
   slotWidth = 0,
   reducedMotion,
   renderIconActive,
@@ -290,9 +293,12 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
     onSelect(item.value);
   }, [item.value, onSelect]);
 
+  const direction = I18nManager.isRTL ? -1 : 1;
   const iconAnimatedStyle = useAnimatedStyle(() => {
-    const progress = readingProgress?.get() ?? 0;
+    const selectedIndex = readingSlotIndex?.get() ?? -1;
+    const progress = selectedIndex >= 0 ? readingProgress?.get() : 0;
     if (!progress) return { opacity: 1, transform: [{ scale: pressScale.get() }] };
+    const slotsToSelection = (selectedIndex - slotIndex) * direction;
     const exit = slotsToSelection === 0 ? 1 : readingTabExit(progress, slotsToSelection);
     return {
       opacity: 1 - exit,
@@ -408,10 +414,14 @@ export function BottomTabBarLoupe<TValue extends string>({
   const showLoupeCanvas = showIndicator && !reducedMotion && !reducedTransparency;
   const shouldCaptureSnapshot = showLoupeCanvas && interactive;
   const canShowReadingButton = !suppressIndicator && rowWidth > 0 && committedVisibleIndex >= 0;
-  const readingProgress = canShowReadingButton && reading?.enabled ? reading.progress : undefined;
+  const activeReadingProgress =
+    canShowReadingButton && reading?.enabled ? reading.progress : undefined;
   // Only the threshold changes touch and accessibility ownership. Keep the icon atlas
   // and loupe mounted across reversals, without scheduling a React commit.
-  const minimized = useDerivedValue(() => (readingProgress?.get() ?? 0) > 0);
+  const minimized = useDerivedValue(() => (activeReadingProgress?.get() ?? 0) > 0);
+  // Keep idle slots stable across route changes. Only a fold needs the committed
+  // destination, never the temporary selection under a scrubbing finger.
+  const readingSlotIndex = useDerivedValue(() => (minimized.get() ? committedVisibleIndex : -1));
   const stripProps = useAnimatedProps<ViewProps>(() => ({
     accessibilityElementsHidden: minimized.get(),
     importantForAccessibility: minimized.get() ? 'no-hide-descendants' : 'auto',
@@ -1187,7 +1197,7 @@ export function BottomTabBarLoupe<TValue extends string>({
           ) : null}
 
           <View className="h-12 flex-1 flex-row items-center" collapsable={false}>
-            {items.map((item) => {
+            {items.map((item, index) => {
               if (item.detached) {
                 return (
                   <View
@@ -1243,16 +1253,13 @@ export function BottomTabBarLoupe<TValue extends string>({
                     isActive={isActive}
                     item={item}
                     onSelect={handleSelectItem}
-                    readingProgress={readingProgress}
+                    readingProgress={reading?.progress}
+                    readingSlotIndex={readingSlotIndex}
                     reducedMotion={reducedMotion}
                     renderIconActive={showIndicator ? false : isActive}
                     renderItemWrapper={renderItemWrapper}
-                    slotsToSelection={
-                      readingProgress
-                        ? (committedVisibleIndex - visibleItems.indexOf(item)) * (isRTL ? -1 : 1)
-                        : undefined
-                    }
-                    slotWidth={readingProgress ? slotWidth : undefined}
+                    slotIndex={slotCount === items.length ? index : visibleItems.indexOf(item)}
+                    slotWidth={slotWidth}
                   />
                 </View>
               );
