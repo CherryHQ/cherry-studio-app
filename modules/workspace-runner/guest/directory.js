@@ -85,7 +85,16 @@ export function mountDirectory({ entries, writable, volumes = [] }, handles, sig
   function attr(node) {
     const { type, slot, mode, mtimeMs } = node;
     const size = type === 'dir' ? 0 : sizeOf(node);
-    return { type, ino: slot + 2, size, mode, mtimeMs, version: 0 };
+    // 9P defaults to user 1000. Writable projects belong to the root session running Git.
+    return {
+      type,
+      ino: slot + 2,
+      size,
+      mode,
+      mtimeMs,
+      version: 0,
+      ...(writable && { uid: 0, gid: 0 }),
+    };
   }
   // A failed native operation poisons publication even if a program ignores EIO and exits zero.
   function io(stage, fn) {

@@ -184,8 +184,23 @@ export async function withWorkspace(sdk, options, task, session) {
     return { result, length };
   }
   try {
-    if (session && machine.baseline === undefined)
+    if (session && machine.baseline === undefined) {
+      // The original disk seeds the shared working directory for user 1000.
+      // Only adopt that directory, never a symlink or the user's files below it.
+      const owner = await vm.exec(
+        '/bin/busybox',
+        [
+          'sh',
+          '-ec',
+          'if [ -d /data/project ] && [ ! -L /data/project ] && ' +
+            '[ "$(/bin/busybox stat -c %u:%g /data/project)" = 1000:1000 ]; then ' +
+            '/bin/busybox chown -h 0:0 /data/project; fi',
+        ],
+        { user: 'root', signal: options.signal },
+      );
+      if (owner.exitCode !== 0) throw new Error('Cannot prepare the shared working directory');
       machine.baseline = await guestProcesses(vm, options.signal);
+    }
     result = await task(vm);
     const reusable =
       session &&

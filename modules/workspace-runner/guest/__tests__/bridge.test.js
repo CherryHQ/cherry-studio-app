@@ -363,6 +363,9 @@ test('root commands and package installs share one online kernel and commit sepa
   expect((await result()).reusable).toBe(true);
   expect(steps.filter((step) => step === 'boot')).toHaveLength(1);
   expect(steps.filter((step) => step === 'flush')).toHaveLength(3);
+  const ownership = exec.mock.calls.filter(([, args]) => args?.[2]?.includes('chown'));
+  expect(ownership).toHaveLength(1);
+  expect(ownership[0][1][2]).toContain('chown -h 0:0 /data/project');
 });
 
 test('an idle disk has no job handles and resumes with the next job’s handles and signal', async () => {

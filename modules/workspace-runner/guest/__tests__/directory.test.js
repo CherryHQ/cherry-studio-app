@@ -49,6 +49,17 @@ test('a nested listing reads no content and a binary range uses only the selecte
   expect(changes()).toEqual([]);
 });
 
+test('Git sees the command owner on the project root, mounted entries and new files', () => {
+  const { fs } = setup();
+  const owner = { uid: 0, gid: 0 };
+  fs.mkdir('/.git');
+  const config = fs.create('/.git/config', 0o644);
+  for (const name of ['/', '/素材', path, '/.git', '/.git/config']) {
+    expect(fs.getattr(name)).toMatchObject(owner);
+  }
+  expect(config.getattr()).toMatchObject(owner);
+});
+
 test.each([0, 99999])('the actual source length wins over a stale %i byte snapshot', (size) => {
   const { handles, mount } = setup();
   mount.entries[1].size = size;
