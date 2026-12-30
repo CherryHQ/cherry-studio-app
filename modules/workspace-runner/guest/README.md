@@ -125,5 +125,6 @@ can contain guest memory and never goes through the React Native bridge.
 On a cold request the host checks identity, cursor, disk generation and headroom
 before decoding. It reconnects the exact terminals without replay, probes the
 process set and mounts current project files on demand. A rejected cache allows
-a fresh boot only before dispatch. Memory pressure and cancellation still release
-the VM without attempting a last-minute save.
+a fresh boot only before dispatch. Cancellation releases the VM. A memory warning
+never starts its own save. The native worker can allow the pending idle
+checkpoint to finish before releasing a recovered session.

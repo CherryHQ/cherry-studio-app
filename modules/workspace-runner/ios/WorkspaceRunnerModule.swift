@@ -83,6 +83,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
       thread?.cancel()
     }
     if thread != nil {
+      if releaseWhenIdle && reason == "memory" { return }
       releaseWhenIdle = true
       lastRelease = reason
       lock.signal()
@@ -114,16 +115,28 @@ private final class WorkspaceWorker: @unchecked Sendable {
 
   private func serve() {
     var session: WorkspaceSession?
+    var checkpointDeadline: Date?
     while true {
       lock.lock()
-      while request == nil && !releaseWhenIdle { lock.wait() }
+      while request == nil && !releaseWhenIdle {
+        if let deadline = checkpointDeadline {
+          if !lock.wait(until: deadline) { break }
+        } else {
+          lock.wait()
+        }
+      }
       guard let job = request else {
         releaseWhenIdle = false
         thread = nil
         lock.unlock()
         return
       }
-      let discard = releaseWhenIdle
+      // Only the backend's post-publication checkpoint can use the outgoing
+      // realm. A new command, another warning or an explicit release wins.
+      let checkpoint = checkpointDeadline != nil && job.operation?["kind"] as? String == "snapshot"
+        && !(job.operation?["manager"] is String)
+      let discard = releaseWhenIdle || (checkpointDeadline != nil && !checkpoint)
+      checkpointDeadline = nil
       let restart = lastRelease ?? (session?.canResume == true ? "checkpoint" : nil)
       lastRelease = nil
       lock.unlock()
@@ -147,7 +160,22 @@ private final class WorkspaceWorker: @unchecked Sendable {
       }
       lock.lock()
       request = nil
-      let keep = !releaseWhenIdle && !Thread.current.isCancelled && session?.canResume == true
+      let reusable = !Thread.current.isCancelled && session?.canResume == true
+      if checkpoint && !releaseWhenIdle {
+        releaseWhenIdle = true
+        lastRelease = "memory"
+      }
+      // A transient warning during a long install can be gone by commit. Give
+      // the existing 1.5 s idle task one window to seal its new disk cursor,
+      // never start work from the warning handler or hold up the user result.
+      if reusable, releaseWhenIdle, lastRelease == "memory", !checkpoint,
+         case .success(let value) = result, let output = value as? WorkspaceSession.Fields,
+         let lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,
+         lifecycle["needsSnapshot"] as? Bool == true,
+         os_proc_available_memory() >= 384 * 1024 * 1024 {
+        checkpointDeadline = Date(timeIntervalSinceNow: 3)
+      }
+      let keep = reusable && (!releaseWhenIdle || checkpointDeadline != nil)
       releaseWhenIdle = false
       if !keep { thread = nil }
       lock.unlock()
