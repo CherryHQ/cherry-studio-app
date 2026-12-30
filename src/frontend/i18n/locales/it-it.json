@@ -3095,6 +3095,7 @@
   "settings.provider.account.logout": "Esci su questo telefono",
   "settings.provider.account.openBrowser": "Apri il browser per autorizzare",
   "settings.provider.account.refresh": "Aggiorna saldo",
+  "settings.provider.account.rejected": "Il tuo accesso non è stato accettato. Nelle impostazioni del provider, esci se risulti ancora connesso, poi accedi di nuovo.",
   "settings.provider.account.returning": "Completamento dell’accesso all’account…",
   "settings.provider.account.signInHint": "Accedi al tuo account del provider su questo dispositivo.",
   "settings.provider.account.signInSupported": "Supporta l’accesso tramite account (OAuth)",

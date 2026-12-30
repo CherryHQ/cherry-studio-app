@@ -42,11 +42,15 @@ describe('resolveAiFailurePresentation', () => {
   test.each([
     [
       'a signed-out account',
-      { source: { name: 'ProviderAccountError' }, context: { providerId: 'openrouter' } },
-      'signIn',
+      { source: { name: 'ProviderAccountError' }, context: { providerId: 'openai-oidc' } },
+      'chat.errorPart.message.signIn',
     ],
-    ['a gateway that rejects the OIDC token', { context: { providerId: 'openai-oidc' } }, 'signIn'],
-    ['an API key provider', { context: { providerId: 'openai' } }, 'auth'],
+    [
+      'a gateway that rejects the OIDC token',
+      { context: { providerId: 'openai-oidc' } },
+      'settings.provider.account.rejected',
+    ],
+    ['an API key provider', { context: { providerId: 'openai' } }, 'chat.errorPart.message.auth'],
   ])('names the credential to fix for %s', (_case, data, message) => {
     expect(
       resolveAiFailurePresentation({
@@ -57,7 +61,7 @@ describe('resolveAiFailurePresentation', () => {
       }),
     ).toEqual({
       title: 'chat.errorPart.reason.auth',
-      message: `chat.errorPart.message.${message}`,
+      message,
     });
   });
 

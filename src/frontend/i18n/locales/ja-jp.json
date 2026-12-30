@@ -3041,6 +3041,7 @@
   "settings.provider.account.logout": "このスマートフォンでログアウト",
   "settings.provider.account.openBrowser": "ブラウザーで認証する",
   "settings.provider.account.refresh": "残高を更新",
+  "settings.provider.account.rejected": "ログインが承認されませんでした。プロバイダ設定で、ログイン中の場合はログアウトしてから、もう一度ログインしてください。",
   "settings.provider.account.returning": "アカウントへのログインを完了しています…",
   "settings.provider.account.signInHint": "この端末でプロバイダーのアカウントにログインしてください。",
   "settings.provider.account.signInSupported": "アカウントでのログインに対応（OAuth）",

@@ -3095,6 +3095,7 @@
   "settings.provider.account.logout": "Terminar sessão neste telemóvel",
   "settings.provider.account.openBrowser": "Abrir navegador para autorizar",
   "settings.provider.account.refresh": "Atualizar saldo",
+  "settings.provider.account.rejected": "O seu início de sessão não foi aceite. Nas definições do fornecedor, termine a sessão se ainda estiver iniciada e inicie sessão novamente.",
   "settings.provider.account.returning": "A concluir o início de sessão na conta…",
   "settings.provider.account.signInHint": "Inicie sessão na sua conta do fornecedor neste dispositivo.",
   "settings.provider.account.signInSupported": "Suporta o início de sessão com uma conta (OAuth)",

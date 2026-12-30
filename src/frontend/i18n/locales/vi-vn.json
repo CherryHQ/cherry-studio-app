@@ -3041,6 +3041,7 @@
   "settings.provider.account.logout": "Đăng xuất trên điện thoại này",
   "settings.provider.account.openBrowser": "Mở trình duyệt để cấp quyền",
   "settings.provider.account.refresh": "Làm mới số dư",
+  "settings.provider.account.rejected": "Thông tin đăng nhập của bạn không được chấp nhận. Trong cài đặt của nhà cung cấp, hãy đăng xuất nếu vẫn đang đăng nhập, rồi đăng nhập lại.",
   "settings.provider.account.returning": "Đang hoàn tất đăng nhập tài khoản…",
   "settings.provider.account.signInHint": "Đăng nhập vào tài khoản nhà cung cấp trên thiết bị này.",
   "settings.provider.account.signInSupported": "Hỗ trợ đăng nhập tài khoản (OAuth)",

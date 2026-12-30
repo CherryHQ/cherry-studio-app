@@ -3068,6 +3068,7 @@
   "settings.provider.account.logout": "Bu telefonda oturumu kapat",
   "settings.provider.account.openBrowser": "Yetkilendirme için tarayıcıyı aç",
   "settings.provider.account.refresh": "Bakiyeyi yenile",
+  "settings.provider.account.rejected": "Oturumunuz kabul edilmedi. Sağlayıcı ayarlarında oturumunuz hâlâ açıksa kapatın, ardından yeniden oturum açın.",
   "settings.provider.account.returning": "Hesapta oturum açma işlemi tamamlanıyor…",
   "settings.provider.account.signInHint": "Bu cihazda sağlayıcı hesabınızda oturum açın.",
   "settings.provider.account.signInSupported": "Hesapla oturum açmayı destekler (OAuth)",

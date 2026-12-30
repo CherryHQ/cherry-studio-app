@@ -3095,6 +3095,7 @@
   "settings.provider.account.logout": "Deconectare pe acest telefon",
   "settings.provider.account.openBrowser": "Deschide browserul pentru autorizare",
   "settings.provider.account.refresh": "Actualizați soldul",
+  "settings.provider.account.rejected": "Autentificarea nu a fost acceptată. În setările furnizorului, deconectați-vă dacă sunteți încă autentificat, apoi autentificați-vă din nou.",
   "settings.provider.account.returning": "Se finalizează autentificarea în cont…",
   "settings.provider.account.signInHint": "Autentificați-vă în contul furnizorului pe acest dispozitiv.",
   "settings.provider.account.signInSupported": "Acceptă autentificarea în cont (OAuth)",

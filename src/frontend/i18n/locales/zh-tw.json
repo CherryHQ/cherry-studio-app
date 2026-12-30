@@ -3041,6 +3041,7 @@
   "settings.provider.account.logout": "登出此手機",
   "settings.provider.account.openBrowser": "開啟瀏覽器授權",
   "settings.provider.account.refresh": "重新整理餘額",
+  "settings.provider.account.rejected": "登入未被接受。請在供應商設定中先登出（如果仍處於登入狀態），然後重新登入。",
   "settings.provider.account.returning": "正在完成帳號登入…",
   "settings.provider.account.signInHint": "使用供應商帳號登入此裝置。",
   "settings.provider.account.signInSupported": "支援帳號登入（OAuth）",

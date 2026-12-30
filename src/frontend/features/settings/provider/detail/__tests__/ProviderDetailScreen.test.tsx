@@ -375,7 +375,7 @@ describe('ProviderDetailScreen inline model synchronization', () => {
       mount();
       await act(async () => syncButton());
       const error = renderer.root.findByType('ContentStateError' as never);
-      const title = 'settings.provider.account.errors.authorization';
+      const title = 'settings.provider.account.rejected';
       expect(error.props.title).toBe(title);
       act(() => error.props.primaryAction.onPress());
       expect(renderer.root.findByType('ConfigPanel' as never).props.inlineError).toBe(title);

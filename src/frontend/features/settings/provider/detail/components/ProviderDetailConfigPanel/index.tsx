@@ -24,7 +24,7 @@ const MODEL_LIST_MIN_HEIGHT = 280;
 const FIELDS_MIN_HEIGHT = 240;
 
 export type ProviderDetailConfigPanelProps = {
-  /** Saved models sit below the panel and must stay reachable while it is open. */
+  /** Saved models sit below the panel and must stay reachable while it cannot collapse. */
   hasModels: boolean;
   inlineError?: string | null;
   isConfigured: boolean;
@@ -177,9 +177,10 @@ function ConfigDrawer({
   const showQuickKey = !isConfigured && apiKeys?.length === 0;
   const needsSortable = !showQuickKey && apiKeys !== null;
 
+  // A configured panel can be collapsed to reach the models; before that it is always open.
   const oidcMaxHeight = Math.max(
     FIELDS_MIN_HEIGHT,
-    windowHeight - HEADER_HEIGHT - (hasModels ? MODEL_LIST_MIN_HEIGHT : 0),
+    windowHeight - HEADER_HEIGHT - (hasModels && !isConfigured ? MODEL_LIST_MIN_HEIGHT : 0),
   );
 
   const handleContinue = async () => {

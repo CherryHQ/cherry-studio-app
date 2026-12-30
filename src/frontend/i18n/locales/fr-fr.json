@@ -3095,6 +3095,7 @@
   "settings.provider.account.logout": "Se déconnecter sur ce téléphone",
   "settings.provider.account.openBrowser": "Ouvrir le navigateur pour autoriser",
   "settings.provider.account.refresh": "Actualiser le solde",
+  "settings.provider.account.rejected": "Votre connexion n’a pas été acceptée. Dans les paramètres du fournisseur, déconnectez-vous si vous êtes encore connecté, puis reconnectez-vous.",
   "settings.provider.account.returning": "Finalisation de la connexion au compte…",
   "settings.provider.account.signInHint": "Connectez-vous à votre compte fournisseur sur cet appareil.",
   "settings.provider.account.signInSupported": "Prend en charge la connexion au compte (OAuth)",

@@ -622,6 +622,11 @@ describe('Provider detail credential and tool surfaces', () => {
     act(() => renderer.update(wrap(renderPanel({ hasModels: true, value }))));
     expect(maxHeight()).toBeLessThan(alone);
     expect(findControl('SectionItem', 'provider-account-login')).toBe(login);
+
+    // Once configured the panel collapses, so it can use the space that shows Sign out.
+    const open = { hasModels: true, isConfigured: true, isOpen: true, value };
+    act(() => renderer.update(wrap(renderPanel(open))));
+    expect(maxHeight()).toBe(alone);
   });
 
   test('commits Vertex setup only after the service account is complete', async () => {

@@ -3068,6 +3068,7 @@
   "settings.provider.account.logout": "Sign out on this phone",
   "settings.provider.account.openBrowser": "Open browser to authorize",
   "settings.provider.account.refresh": "Refresh balance",
+  "settings.provider.account.rejected": "Your sign-in was not accepted. In provider settings, sign out if you are still signed in, then sign in again.",
   "settings.provider.account.returning": "Completing account sign-in…",
   "settings.provider.account.signInHint": "Sign in to your provider account on this device.",
   "settings.provider.account.signInSupported": "Supports account sign-in (OAuth)",

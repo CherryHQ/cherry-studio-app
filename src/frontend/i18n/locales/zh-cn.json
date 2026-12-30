@@ -3041,6 +3041,7 @@
   "settings.provider.account.logout": "退出本机登录",
   "settings.provider.account.openBrowser": "打开浏览器授权",
   "settings.provider.account.refresh": "刷新余额",
+  "settings.provider.account.rejected": "登录未被接受。请在服务商设置中先退出登录（如果仍处于登录状态），然后重新登录。",
   "settings.provider.account.returning": "正在完成账号登录…",
   "settings.provider.account.signInHint": "使用供应商账号登录此设备。",
   "settings.provider.account.signInSupported": "支持账号登录（OAuth）",

@@ -3068,6 +3068,7 @@
   "settings.provider.account.logout": "Αποσύνδεση σε αυτό το τηλέφωνο",
   "settings.provider.account.openBrowser": "Άνοιγμα προγράμματος περιήγησης για εξουσιοδότηση",
   "settings.provider.account.refresh": "Ανανέωση υπολοίπου",
+  "settings.provider.account.rejected": "Η σύνδεσή σας δεν έγινε δεκτή. Στις ρυθμίσεις παρόχου, αποσυνδεθείτε αν είστε ακόμα συνδεδεμένοι και συνδεθείτε ξανά.",
   "settings.provider.account.returning": "Ολοκλήρωση σύνδεσης στον λογαριασμό…",
   "settings.provider.account.signInHint": "Συνδεθείτε στον λογαριασμό σας στον πάροχο από αυτή τη συσκευή.",
   "settings.provider.account.signInSupported": "Υποστηρίζει σύνδεση λογαριασμού (OAuth)",

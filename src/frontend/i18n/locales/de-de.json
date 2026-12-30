@@ -3068,6 +3068,7 @@
   "settings.provider.account.logout": "Auf diesem Telefon abmelden",
   "settings.provider.account.openBrowser": "Browser zur Autorisierung öffnen",
   "settings.provider.account.refresh": "Guthaben aktualisieren",
+  "settings.provider.account.rejected": "Ihre Anmeldung wurde nicht akzeptiert. Melden Sie sich in den Anbietereinstellungen ab, falls Sie noch angemeldet sind, und melden Sie sich dann erneut an.",
   "settings.provider.account.returning": "Kontoanmeldung wird abgeschlossen…",
   "settings.provider.account.signInHint": "Melden Sie sich auf diesem Gerät bei Ihrem Anbieterkonto an.",
   "settings.provider.account.signInSupported": "Unterstützt die Kontoanmeldung (OAuth)",

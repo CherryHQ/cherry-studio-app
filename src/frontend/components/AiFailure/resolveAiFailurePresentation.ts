@@ -110,19 +110,25 @@ export function resolveAiFailureTitle({
 }
 
 /** An account sign-in failed, so there is no API key to check. */
-function isAccountAuthFailure({ context, reasonCode, source }: AiFailureData): boolean {
-  if (reasonCode !== 'auth') return false;
-  const isAccountError =
+function getAccountAuthMessageKey(data: AiFailureData): TextKey | undefined {
+  const { context, reasonCode, source } = data;
+  if (reasonCode !== 'auth') return undefined;
+  if (
     source !== null &&
     typeof source === 'object' &&
     'name' in source &&
-    source.name === 'ProviderAccountError';
-  const isOidcProvider =
+    source.name === 'ProviderAccountError'
+  )
+    return 'chat.errorPart.message.signIn';
+  // The provider refused the token, so the app can still show this account as signed in.
+  if (
     context !== null &&
     typeof context === 'object' &&
     'providerId' in context &&
-    context.providerId === OPENAI_OIDC_PROVIDER_ID;
-  return isAccountError || isOidcProvider;
+    context.providerId === OPENAI_OIDC_PROVIDER_ID
+  )
+    return 'settings.provider.account.rejected';
+  return undefined;
 }
 
 function resolveParameterMessage(
@@ -181,11 +187,8 @@ export function resolveAiFailureMessage({
         : undefined,
   })
     ? 'chat.errorPart.message.attachmentTooLarge'
-    : isAccountAuthFailure(data)
-      ? 'chat.errorPart.message.signIn'
-      : isAiFailureReason(data.reasonCode)
-        ? AI_FAILURE_MESSAGE_KEYS[data.reasonCode]
-        : undefined;
+    : (getAccountAuthMessageKey(data) ??
+      (isAiFailureReason(data.reasonCode) ? AI_FAILURE_MESSAGE_KEYS[data.reasonCode] : undefined));
 
   const parameterMessage = resolveParameterMessage(data, Boolean(failureMessageKey), t);
   if (parameterMessage) return parameterMessage;

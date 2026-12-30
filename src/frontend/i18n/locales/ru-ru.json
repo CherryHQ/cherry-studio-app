@@ -3122,6 +3122,7 @@
   "settings.provider.account.logout": "Выйти на этом телефоне",
   "settings.provider.account.openBrowser": "Открыть браузер для авторизации",
   "settings.provider.account.refresh": "Обновить баланс",
+  "settings.provider.account.rejected": "Вход не был принят. В настройках провайдера выйдите из аккаунта, если вход ещё активен, затем войдите снова.",
   "settings.provider.account.returning": "Завершение входа в аккаунт…",
   "settings.provider.account.signInHint": "Войдите в свой аккаунт провайдера на этом устройстве.",
   "settings.provider.account.signInSupported": "Поддерживает вход в аккаунт (OAuth)",

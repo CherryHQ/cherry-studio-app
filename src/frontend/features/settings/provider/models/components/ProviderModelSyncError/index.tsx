@@ -36,7 +36,7 @@ const retryErrors: Partial<Record<SyncReason, TextKey>> = {
 /** Names the credential this provider actually has, so nobody looks for a missing API key. */
 export function modelSyncAuthErrorKey(provider: Provider | undefined): TextKey {
   return provider && isOpenAiOidcProvider(provider)
-    ? 'settings.provider.account.errors.authorization'
+    ? 'settings.provider.account.rejected'
     : configurationErrors.auth;
 }
 
