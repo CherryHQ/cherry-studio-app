@@ -4,6 +4,7 @@ import type { PendingToolApproval } from '../../ToolApprovalContent';
 import {
   extractDockPreview,
   formatCollapsedToolApprovalTitle,
+  formatToolApprovalTitle,
   isApprovalReasonField,
   isCompactSegmentedSelect,
   isQuestionInteractionForm,
@@ -16,6 +17,36 @@ const identityT = ((key: string, params?: Record<string, unknown>) =>
   params ? `${key}:${JSON.stringify(params)}` : key) as unknown as Parameters<
   typeof summarizeToolApproval
 >[1];
+
+test('shows the saved server and action for a no-argument MCP call, including when collapsed', () => {
+  const request = {
+    approvalId: 'call',
+    displayName: 'lookup',
+    input: {},
+    mcp: { serverId: 's', serverName: 'Work calendar' },
+  };
+  expect(formatToolApprovalTitle(request, identityT)).toContain('Work calendar');
+  expect(formatCollapsedToolApprovalTitle(request, identityT)).toContain('lookup');
+});
+
+test.each(['enabled', 'disabled', 'removed'] as const)(
+  'shows the binding action %s without replacing the detail payload',
+  (state) => {
+    const request = {
+      approvalId: 'bind',
+      displayName: 'update',
+      toolName: 'agent_set_mcp_binding',
+      input: { server_id: 's', state, agent_id: 'current' },
+      mcp: { serverId: 's', serverName: 'Calendar', binding: { agentId: 'current', state } },
+    };
+    const preview = summarizeToolApproval(request, identityT);
+    expect(preview).toMatchObject({ text: 'chat.tool.approval.currentAgent', hasDetails: true });
+    expect(preview?.title).toContain('Calendar');
+    expect(preview?.title).toContain(
+      { enabled: 'mcpEnable', disabled: 'mcpDisable', removed: 'mcpRemove' }[state],
+    );
+  },
+);
 
 describe('dockPresentation', () => {
   it('extracts compact preview from code blocks first and falls back to summary text', () => {

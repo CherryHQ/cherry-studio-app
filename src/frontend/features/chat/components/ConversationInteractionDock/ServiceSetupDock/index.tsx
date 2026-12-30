@@ -9,7 +9,7 @@ import {
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { PluginConnect, type PluginConnectLayoutProps } from '@/frontend/components/PluginConnect';
@@ -123,18 +123,21 @@ export function ServiceSetupDock({
       : plan?.name;
   const title = name ? t('plugins.connectTitle', { name }) : t('chat.builtinTool.app.connect');
   const error = request ? failure : 'remoteAgent.interactionUnavailable';
-  return (
+  const renderCard = (content: ReactNode, action?: ReactNode) => (
     <InteractionCard
       avoidKeyboard={avoidKeyboard}
       header={<DockHeader title={title} subtitle={plan?.destination} onCollapse={onCollapse} />}
       footer={
-        <InteractionCard.Action
-          label={t('common.cancel')}
-          tone="secondary"
-          disabled={response.isRunning}
-          onPress={() => void respond(false)}
-          testID="service-setup-cancel"
-        />
+        <ContentStack gap="control">
+          {action}
+          <InteractionCard.Action
+            label={t('common.cancel')}
+            tone="secondary"
+            disabled={response.isRunning}
+            onPress={() => void respond(false)}
+            testID="service-setup-cancel"
+          />
+        </ContentStack>
       }
       onHeightChange={onHeightChange}
       testID="service-setup-dock"
@@ -146,48 +149,58 @@ export function ServiceSetupDock({
               {t(error)}
             </Typography.Caption>
           ) : null}
-          {request && !stopped ? (
-            !step || step.type === 'ready' ? (
-              busy ? (
-                <ContentState.Loading title={t('plugins.authorization.connecting')} />
-              ) : (
-                <Button onPress={() => advance()}>{t('common.retry')}</Button>
-              )
-            ) : step.type === 'enable-plugin' ? (
-              <Button
-                disabled={busy}
-                loading={busy}
-                onPress={() => advance((signal) => setup.enablePlugin(request, signal))}
-              >
-                {t('plugins.connect')}
-              </Button>
-            ) : step.type === 'plugin' ? (
-              <PluginConnect
-                layout={PluginBody}
-                entry={step.entry}
-                task={{
-                  check: async () => {
-                    const current = await setup.inspect(request);
-                    if (current.type !== 'plugin')
-                      throw new Error('Connection is no longer pending');
-                  },
-                  connected: () => advance(),
-                }}
-              />
-            ) : (
-              <>
-                <Typography.Description>{t('chat.connection.private')}</Typography.Description>
-                {step.type === 'provider' ? (
-                  <ProviderConnection step={step} request={request} busy={busy} advance={advance} />
-                ) : (
-                  <McpConnection step={step} request={request} busy={busy} advance={advance} />
-                )}
-              </>
-            )
-          ) : null}
+          {content}
         </ContentStack>
       </InteractionCard.Body>
     </InteractionCard>
+  );
+  if (!request || stopped) return renderCard(null);
+  if (!step || step.type === 'ready')
+    return renderCard(
+      busy ? (
+        <ContentState.Loading title={t('plugins.authorization.connecting')} />
+      ) : (
+        <Button onPress={() => advance()}>{t('common.retry')}</Button>
+      ),
+    );
+  if (step.type === 'mcp')
+    return (
+      <McpConnection
+        step={step}
+        request={request}
+        busy={busy}
+        advance={advance}
+        renderCard={renderCard}
+      />
+    );
+  return renderCard(
+    step.type === 'enable-plugin' ? (
+      <Button
+        disabled={busy}
+        loading={busy}
+        onPress={() => advance((signal) => setup.enablePlugin(request, signal))}
+      >
+        {t('plugins.connect')}
+      </Button>
+    ) : step.type === 'plugin' ? (
+      <PluginConnect
+        layout={PluginBody}
+        entry={step.entry}
+        task={{
+          check: async () => {
+            const current = await setup.inspect(request);
+            if (current.type !== 'plugin') throw new Error('Connection is no longer pending');
+          },
+          connected: () => advance(),
+        }}
+      />
+    ) : (
+      <>
+        <Typography.Description>{t('chat.connection.private')}</Typography.Description>
+
+        <ProviderConnection step={step} request={request} busy={busy} advance={advance} />
+      </>
+    ),
   );
 }
 
@@ -278,7 +291,15 @@ function ProviderConnection({ step, request, busy, advance }: ConnectionProps<'p
   );
 }
 
-function McpConnection({ request, busy, step, advance }: ConnectionProps<'mcp'>) {
+function McpConnection({
+  request,
+  busy,
+  step,
+  advance,
+  renderCard,
+}: ConnectionProps<'mcp'> & {
+  renderCard(content: ReactNode, action?: ReactNode): ReactNode;
+}) {
   const { t } = useI18n();
   const setup = useBackendModule('serviceSetup');
   const mcp = useBackendModule('mcp');
@@ -302,82 +323,105 @@ function McpConnection({ request, busy, step, advance }: ConnectionProps<'mcp'>)
       cancel();
     }
   };
-  return (
+  const description = (
     <>
+      <Typography.Description>{t('chat.connection.private')}</Typography.Description>
       <Typography.Description>{t('chat.connection.mcp')}</Typography.Description>
       {step.renewal === 'headers' ? (
         <Typography.Description>{t('chat.connection.replaceHeaders')}</Typography.Description>
       ) : null}
-      {manual && step.renewal !== 'oauth' ? (
-        <PrivateField
-          key={manual}
-          headers={manual === 'headers'}
-          label={t(manual === 'headers' ? 'settings.mcp.fields.headers' : 'chat.connection.token')}
-          busy={busy}
-          send={(value) =>
-            advance((signal) => setup.connectMcp(request, signal, { type: manual, value }))
-          }
-        />
-      ) : (
-        <>
-          {step.renewal === 'oauth' ? (
-            <Button
-              disabled={busy}
-              loading={busy}
-              onPress={() => advance(login)}
-              testID="service-setup-reauthorize"
-            >
-              {t('settings.mcp.oauth.reconnect')}
-            </Button>
-          ) : null}
-          <Button
-            disabled={busy}
-            loading={busy}
-            variant={step.renewal ? 'ghost' : undefined}
-            onPress={() => advance((signal) => setup.connectMcp(request, signal))}
-            testID="service-setup-mcp"
-          >
-            {t(step.renewal ? 'common.retry' : 'plugins.authorize')}
-          </Button>
-          {step.canAuthorize && !step.renewal ? (
-            <Button variant="ghost" disabled={busy} onPress={() => advance(login)}>
-              {t('settings.provider.account.login', { name: 'OAuth' })}
-            </Button>
-          ) : null}
-        </>
-      )}
+    </>
+  );
+  if (manual && step.renewal !== 'oauth') {
+    return (
+      <PrivateField
+        key={manual}
+        headers={manual === 'headers'}
+        label={t(manual === 'headers' ? 'settings.mcp.fields.headers' : 'chat.connection.token')}
+        busy={busy}
+        send={(value) =>
+          advance((signal) => setup.connectMcp(request, signal, { type: manual, value }))
+        }
+      >
+        {(fields, submit) =>
+          renderCard(
+            <>
+              {description}
+              {fields}
+              <Button
+                variant="ghost"
+                disabled={busy}
+                testID="service-setup-token"
+                onPress={() => setManual(undefined)}
+              >
+                {t('common.back')}
+              </Button>
+            </>,
+            submit,
+          )
+        }
+      </PrivateField>
+    );
+  }
+  return renderCard(
+    <>
+      {description}
+      {step.renewal === 'oauth' ? (
+        <Button
+          disabled={busy}
+          loading={busy}
+          onPress={() => advance(login)}
+          testID="service-setup-reauthorize"
+        >
+          {t('settings.mcp.oauth.reconnect')}
+        </Button>
+      ) : null}
+      <Button
+        disabled={busy}
+        loading={busy}
+        variant={step.renewal ? 'ghost' : undefined}
+        onPress={() => advance((signal) => setup.connectMcp(request, signal))}
+        testID="service-setup-mcp"
+      >
+        {t(step.renewal ? 'common.retry' : 'plugins.authorize')}
+      </Button>
+      {step.canAuthorize && !step.renewal ? (
+        <Button variant="ghost" disabled={busy} onPress={() => advance(login)}>
+          {t('settings.provider.account.login', { name: 'OAuth' })}
+        </Button>
+      ) : null}
       {step.renewal !== 'oauth' ? (
         <>
           <Button
             variant="ghost"
             disabled={busy}
             testID="service-setup-token"
-            onPress={() => setManual(manual ? undefined : 'bearer')}
+            onPress={() => setManual('bearer')}
           >
-            {t(manual ? 'common.back' : 'chat.connection.token')}
+            {t('chat.connection.token')}
           </Button>
-          {!manual ? (
-            <Button
-              variant="ghost"
-              disabled={busy}
-              testID="service-setup-headers"
-              onPress={() => setManual('headers')}
-            >
-              {t('settings.mcp.fields.headers')}
-            </Button>
-          ) : null}
+          <Button
+            variant="ghost"
+            disabled={busy}
+            testID="service-setup-headers"
+            onPress={() => setManual('headers')}
+          >
+            {t('settings.mcp.fields.headers')}
+          </Button>
         </>
       ) : null}
-    </>
+    </>,
   );
 }
 
 function PrivateField({
+  children,
   label,
   busy,
   headers = false,
   send,
 }: {
+  children?(fields: ReactNode, submit: ReactNode): ReactNode;
   label: string;
   busy: boolean;
   headers?: boolean;
@@ -391,7 +435,7 @@ function PrivateField({
     if (!valid || busy) return;
     send(rows.map((row) => row.value.trim()).join('\n'));
   };
-  return (
+  const fields = (
     <>
       {headers ? (
         <Typography.Description>{t('settings.mcp.fields.headersHint')}</Typography.Description>
@@ -443,14 +487,24 @@ function PrivateField({
           {t('common.add')}
         </Button>
       ) : null}
-      <Button
-        loading={busy}
-        disabled={!valid || busy}
-        onPress={submit}
-        testID="service-setup-submit"
-      >
-        {t('plugins.authorize')}
-      </Button>
+    </>
+  );
+  const action = (
+    <InteractionCard.Action
+      tone="primary"
+      label={t('plugins.authorize')}
+      loading={busy}
+      disabled={!valid || busy}
+      onPress={submit}
+      testID="service-setup-submit"
+    />
+  );
+  return children ? (
+    children(fields, action)
+  ) : (
+    <>
+      {fields}
+      {action}
     </>
   );
 }

@@ -3,14 +3,13 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 
 import { useI18n } from '@/frontend/i18n';
-import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
 import {
   parseLocalApprovalPresentation,
   type PendingToolApproval,
   type ToolApprovalRespondInput,
 } from '../../ToolApprovalContent';
-import { summarizeToolApproval } from '../dockPresentation';
+import { formatToolApprovalTitle, summarizeToolApproval } from '../dockPresentation';
 import { DockHeader, DockPreviewStrip } from '../InteractionDockContent';
 
 export type LocalApprovalDockProps = {
@@ -73,8 +72,7 @@ export function LocalApprovalDock({
 
   const isCurrent = isOpen && approval?.approvalId === currentApproval.approvalId;
   const canDecide = isCurrent && canRespond && !response.isSubmitting;
-  const titleKey = getBuiltInToolTitleKey(currentApproval.toolName ?? '');
-  const title = titleKey ? t(titleKey) : currentApproval.displayName;
+  const title = formatToolApprovalTitle(currentApproval, t);
 
   const isSkillApproval =
     currentApproval.toolName === 'create_skill' || currentApproval.toolName === 'install_skill';

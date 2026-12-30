@@ -10,7 +10,7 @@ import {
   ConversationReadError,
   localConversationFailure,
 } from '@/frontend/appShell/conversation';
-import type { AgentMessageView } from '@/shared/contracts/agent';
+import type { AgentApprovalView, AgentMessageView } from '@/shared/contracts/agent';
 import { isHealthToolRef } from '@/shared/data/builtInTools/catalog';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { editableReplyParts } from '@/shared/utils/assistantReply';
@@ -32,6 +32,28 @@ export const LOCAL_CONVERSATION_SOURCE = { kind: 'local' } as const;
 const EMPTY_INTERACTIONS: readonly ConversationInteraction[] = Object.freeze([]);
 const CURRENT_FRESHNESS: ConversationSnapshot['freshness'] = Object.freeze({ state: 'current' });
 const LOADING_FRESHNESS: ConversationSnapshot['freshness'] = Object.freeze({ state: 'loading' });
+
+function localMcpApproval({
+  toolRef,
+  input,
+}: AgentApprovalView): ConversationInteraction['localMcp'] {
+  if (toolRef.source === 'mcp') return { serverId: toolRef.serverId };
+  if (
+    toolRef.capabilityId !== 'agent_set_mcp_binding' ||
+    !input ||
+    typeof input !== 'object' ||
+    Array.isArray(input)
+  )
+    return;
+  const { agent_id, server_id, state } = input;
+  if (
+    typeof agent_id === 'string' &&
+    typeof server_id === 'string' &&
+    (state === 'enabled' || state === 'disabled' || state === 'removed')
+  ) {
+    return { serverId: server_id, binding: { agentId: agent_id, state } };
+  }
+}
 
 /** Rows shown without a Session client, such as the share selector; they carry no actions. */
 export function projectLocalTranscriptMessage(
@@ -313,6 +335,7 @@ export function createLocalConversationProjector(input: {
           const nextInteractions: ConversationInteraction[] = state.pendingApprovals.map(
             (approval) => {
               const inputKey = JSON.stringify(approval.input);
+              const localMcp = localMcpApproval(approval);
               const isHealth = isHealthToolRef(approval.toolRef);
               const inference = isHealth
                 ? state.liveMessages.find(
@@ -324,6 +347,7 @@ export function createLocalConversationProjector(input: {
                 execution: approval.turnId,
                 kind: 'decision',
                 title: approval.displayName,
+                ...(localMcp ? { localMcp } : {}),
                 toolName:
                   approval.toolRef.source === 'builtin' ? approval.toolRef.capabilityId : undefined,
                 state: 'pending',

@@ -146,6 +146,11 @@ export type ConversationInteraction = {
   state: 'pending' | 'approved' | 'denied' | 'expired';
   /** Only an active, local, built-in approval can host private connection controls. */
   localServiceSetup?: boolean;
+  /** Only local approvals can resolve a saved server name on this device. */
+  localMcp?: {
+    serverId: string;
+    binding?: { agentId: string; state: 'enabled' | 'disabled' | 'removed' };
+  };
   /** Local health tools disclose the receiving model service before approval. */
   healthDataSharing?: { providerId: string | null };
   input: ResourceRead;

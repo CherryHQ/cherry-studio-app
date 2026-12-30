@@ -92,6 +92,10 @@ export type Interpolations = {
   'chat.sources.count': 'count';
   'chat.subagent.progress': 'completed' | 'count';
   'chat.subscription.switchNotice': 'plan';
+  'chat.tool.approval.mcpCall': 'server' | 'tool';
+  'chat.tool.approval.mcpDisable': 'server';
+  'chat.tool.approval.mcpEnable': 'server';
+  'chat.tool.approval.mcpRemove': 'server';
   'chat.tool.approval.pendingCount': 'count';
   'chat.toolActivity.editFile': 'target';
   'chat.toolActivity.readFile': 'target';

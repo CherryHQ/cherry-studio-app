@@ -54,9 +54,11 @@ export function CredentialFields({
               returnKeyType="done"
               testID={`plugin-field-${field.id}`}
             />
-            <TextField.Error>
-              {t(`plugins.catalog.${pluginId}.fields.${field.id}.error`)}
-            </TextField.Error>
+            {invalid ? (
+              <TextField.Error>
+                {t(`plugins.catalog.${pluginId}.fields.${field.id}.error`)}
+              </TextField.Error>
+            ) : null}
           </TextField>
         );
       })}

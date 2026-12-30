@@ -139,6 +139,34 @@ test('only local built-in service decisions can host a private form', () => {
   expect(
     f.projector.snapshot(f.state, undefined).interactions[0].localServiceSetup,
   ).toBeUndefined();
+  expect(f.projector.snapshot(f.state, undefined).interactions[0].localMcp).toEqual({
+    serverId: 'server',
+  });
+});
+
+test('the actual tool reference determines the server, even when the input resembles a binding', () => {
+  const input = { agent_id: 'current', server_id: 'other', state: 'enabled' };
+  const f = fixture({
+    pendingApprovals: [
+      {
+        ...approval,
+        input,
+        toolRef: { source: 'mcp', serverId: 'actual', rawToolName: 'agent_set_mcp_binding' },
+      },
+      {
+        ...approval,
+        id: 'binding',
+        input,
+        toolRef: { source: 'builtin', capabilityId: 'agent_set_mcp_binding' },
+      },
+    ],
+  });
+  const [remote, binding] = f.projector.snapshot(f.state, undefined).interactions;
+  expect(remote.localMcp).toEqual({ serverId: 'actual' });
+  expect(binding.localMcp).toEqual({
+    serverId: 'other',
+    binding: { agentId: 'current', state: 'enabled' },
+  });
 });
 
 test('a changed approval payload under the same id rejects the earlier decision', async () => {

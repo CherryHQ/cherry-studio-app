@@ -427,6 +427,36 @@ it('keeps each renewed header masked and delivers the entire map only to the nat
   ).not.toContain('canary-');
 });
 
+it('retains masked header rows only while the same local request is pending', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  const press = async (id: string) => act(async () => findByTestID(id).props.onPress());
+  await press('service-setup-headers');
+  await act(async () =>
+    findByTestID('service-setup-private').props.onChangeText('X-Test=private-canary'),
+  );
+  await press('service-setup-add-header');
+  await press('interaction-dock-collapse');
+  expect(findByTestID('interaction-dock-expand')).toBeDefined();
+  await press('interaction-dock-expand');
+  expect(findByTestID('service-setup-private')?.props).toMatchObject({
+    value: 'X-Test=private-canary',
+    type: 'password',
+  });
+  expect(findByTestID('service-setup-private-1').props.value).toBe('');
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(JSON.stringify(test.snapshot)).not.toContain('private-canary');
+  test.update({
+    ...test.snapshot,
+    interactions: [{ ...test.snapshot.interactions[0], id: 'new-request' }],
+  });
+  await renderHost(test);
+  expect(queryByTestID('service-setup-private')).toHaveLength(0);
+  await press('service-setup-headers');
+  expect(findByTestID('service-setup-private').props.value).toBe('');
+});
+
 it('offers reauthorization instead of private headers for a saved OAuth server', async () => {
   mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true, renewal: 'oauth' });
   const test = connectionFixture('mcp');
