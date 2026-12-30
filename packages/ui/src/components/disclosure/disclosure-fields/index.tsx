@@ -3,6 +3,7 @@ import { ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 import { ContentStack } from '../../../layout/content-stack';
 import { ScrollInteractionBoundary } from '../../scroll-interaction';
+import { ScrollShadow } from '../../scroll-shadow';
 import { Sortable, useSortableScrollController } from '../../sortable';
 
 export type DisclosureFieldsProps = {
@@ -57,16 +58,18 @@ export function DisclosureFields({ children, maxHeight, sortable }: DisclosureFi
     return (
       <ScrollInteractionBoundary>
         {(scrollHandlers) => (
-          <ScrollView
-            {...scrollHandlers}
-            alwaysBounceVertical={false}
-            keyboardDismissMode="on-drag"
-            keyboardShouldPersistTaps="handled"
-            nestedScrollEnabled
-            style={{ flexGrow: 0, maxHeight }}
-          >
-            {sections}
-          </ScrollView>
+          <ScrollShadow>
+            <ScrollView
+              {...scrollHandlers}
+              alwaysBounceVertical={false}
+              keyboardDismissMode="on-drag"
+              keyboardShouldPersistTaps="handled"
+              nestedScrollEnabled
+              style={{ flexGrow: 0, maxHeight }}
+            >
+              {sections}
+            </ScrollView>
+          </ScrollShadow>
         )}
       </ScrollInteractionBoundary>
     );
