@@ -21,6 +21,9 @@ import {
   DEFAULT_DEEPSEEK_SPEECH_VOICE,
   DEFAULT_SPEECH_PLAYBACK_RATE,
   type DeepseekSpeechVoiceId,
+  type MiliSpeechVoiceId,
+  OFFLINE_SPEECH_VOICES,
+  type OfflineSpeechVoiceId,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type SpeechPlaybackRate,
   type VoiceEngineId,
@@ -172,18 +175,21 @@ export interface PreferenceSchema {
   'feature.voice.dictation_engine': VoiceEngineId | null;
   /** Null follows the app language. */
   'feature.voice.dictation_language': LanguageVarious | null;
-  /** Null uses the first engine this device supports. */
+  /** Null uses system speech. Downloaded voices and cloud speech require an explicit choice. */
   'feature.voice.speech_engine': VoiceEngineId | null;
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
-  /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
+  /** Audio files default to SenseVoice independently of the microphone selection. */
   'feature.voice.transcription_engine': VoiceEngineId;
   /** Null follows the app language; independent of microphone dictation. */
   'feature.voice.transcription_language': LanguageVarious | null;
   /** Empty uses the system default voice for the app language. */
   'feature.voice.system_voice': string;
   'feature.voice.deepseek_voice': DeepseekSpeechVoiceId;
+  'feature.voice.mili_voice': MiliSpeechVoiceId;
+  'feature.voice.chibi_voice': OfflineSpeechVoiceId<'chibi'>;
+  'feature.voice.kitten_voice': OfflineSpeechVoiceId<'kitten'>;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -257,6 +263,9 @@ export const PreferenceDefaults = {
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': DEFAULT_DEEPSEEK_SPEECH_VOICE,
+  'feature.voice.mili_voice': OFFLINE_SPEECH_VOICES.mili[0].id,
+  'feature.voice.chibi_voice': OFFLINE_SPEECH_VOICES.chibi[0].id,
+  'feature.voice.kitten_voice': OFFLINE_SPEECH_VOICES.kitten[0].id,
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
 
@@ -341,6 +350,9 @@ export const PREFERENCE_LIFECYCLE = {
   'feature.voice.transcription_language': { inherit: 'never', restore: 'portable' },
   'feature.voice.system_voice': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.deepseek_voice': { inherit: 'never', restore: 'portable' },
+  'feature.voice.mili_voice': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.chibi_voice': { inherit: 'never', restore: 'keepDeviceValue' },
+  'feature.voice.kitten_voice': { inherit: 'never', restore: 'keepDeviceValue' },
 
   'file.document_parser.mode': { inherit: 'normalize', restore: 'portable' },
   'file.ocr.engine': { inherit: 'never', restore: 'portable' },

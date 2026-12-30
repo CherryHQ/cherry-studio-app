@@ -4,6 +4,7 @@ import {
 } from '@/shared/contracts/fileAttachment';
 import {
   normalizeDeepseekSpeechVoice,
+  isOfflineSpeechVoice,
   normalizeSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
 } from '@/shared/contracts/voice';
@@ -50,6 +51,14 @@ export const PREFERENCE_VALUE_NORMALIZERS = {
       ? value
       : PreferenceDefaults['ui.sidebar.recent_view_mode'],
   'feature.voice.deepseek_voice': normalizeDeepseekSpeechVoice,
+  'feature.voice.mili_voice': (value) =>
+    isOfflineSpeechVoice('mili', value) ? value : PreferenceDefaults['feature.voice.mili_voice'],
+  'feature.voice.chibi_voice': (value) =>
+    isOfflineSpeechVoice('chibi', value) ? value : PreferenceDefaults['feature.voice.chibi_voice'],
+  'feature.voice.kitten_voice': (value) =>
+    isOfflineSpeechVoice('kitten', value)
+      ? value
+      : PreferenceDefaults['feature.voice.kitten_voice'],
   'app.feedback.shake_hint_decision': (value) =>
     value === 'unseen' || value === 'accepted' || value === 'ignored'
       ? value

@@ -1,7 +1,7 @@
 # Voice Input And Speech
 
 > Status: system dictation, system speech, downloadable SenseVoice dictation and offline audio-file
-> transcription, and opt-in DeepSeek cloud voice are implemented in source.
+> transcription, downloadable Mandarin, Japanese and English reading, and DeepSeek cloud voice are implemented in source.
 > The offline native integration and current settings layout still need builds and iOS/Android
 > device acceptance. Source implementation does not establish device behavior.
 
@@ -10,7 +10,7 @@
 | Capability | Default | Engine |
 | --- | --- | --- |
 | Dictation into the composer draft | Off until enabled | System speech recognition, downloaded SenseVoiceSmall, or opt-in DeepSeek ASR |
-| Reading an assistant reply aloud | Enabled with system voice | System text-to-speech or opt-in DeepSeek TTS |
+| Reading an assistant reply aloud | Enabled with system voice | System text-to-speech, downloaded mili-tts, chibi-tts or KittenTTS 2 Pico, or opt-in DeepSeek TTS |
 | Transcribing an audio file into a text document | Explicit file action or Agent tool; SenseVoice by default | Downloaded SenseVoiceSmall, system on-device recognition, or opt-in DeepSeek ASR |
 
 System and offline voice need no Cherry provider account. DeepSeek directly uses the current keys
@@ -23,9 +23,10 @@ voices and language support determine whether the platform uses a network. The c
 not enforce on-device recognition or filter voices by network requirements. SenseVoice runs locally
 after download and never falls back to a system or cloud recognizer.
 
-Users choose a dictation engine in **Settings → Voice**, choose a language for system recognition
-or download the offline model, and select an installed speaking voice for reading aloud. They can also dictate through their keyboard's own
-voice input, independently of this module.
+**Settings → Voice → Offline models** lists SenseVoiceSmall for recognition, individual Mandarin
+voices and the Japanese and English reading packages. The storage breakdown links to Voice settings.
+Changing an engine leaves the download controls in place. Downloading or deleting a model
+keeps the saved engine and voice. Keyboard dictation remains independent of this module.
 
 The local and remote chat composers share one primary action slot: voice input while the draft
 and attachments are empty and dictation is enabled and available, send once there is
@@ -69,11 +70,11 @@ or model catalogs.
 - `engines.ts` declares the `DictationEngine` and `SpeechEngine` ports. An engine may serve only one
   capability; a missing entry is unsupported.
 - `VoiceRuntime.ts` chooses the engine from the registered `VOICE_ENGINES` IDs. With no valid
-  selection, dictation is off and speech uses the first supported local entry. `system`, `sensevoice`
-  and `deepseek` serve recognition; `system` and `deepseek` read aloud. Cloud engines are never an
-  automatic fallback. The runtime allows one activity at a time:
-  dictation stops reading, reading replaces
-  reading, and reading cannot start during dictation or file transcription. Replacement waits for
+  selection, dictation is off and speech uses the system voice. `system`, `sensevoice`
+  and `deepseek` serve recognition. Only `system` can be selected automatically for reading.
+  Only system reading can be selected automatically. The runtime allows one activity at a time.
+  Dictation stops reading, reading replaces reading, and reading cannot start during dictation
+  or file transcription. Replacement waits for
   the previous native operation to settle before configuring another audio use. Backgrounding aborts
   capture. Both iOS and Android users can opt into background reading via the dedicated `feature.voice.background_reading` preference under **Settings → Voice → Read aloud** (migrated once on upgrade from legacy `app.background_audio.consent` via `PreferenceSeeder` without runtime coupling to iOS silent audio keep-alive). The runtime is the single authority for playback phase, user intent, and interruption vs. user pause reason across the native media card and speech engines, awaiting full native slot release before admitting a replacement reading.
   File transcription follows its caller’s cancellation signal so Agent work can
@@ -104,14 +105,17 @@ or model catalogs.
   `senseVoiceRecognition.ts` shares lazy
   native inference and model-use leases with `senseVoiceTranscription.ts`, which decodes and
   recognizes bounded file windows. `transcribeAudioFile.ts` validates managed sources and publishes
-the generated text through the existing file commit boundary.
-  `voiceModel.ts` owns the optional model's download, integrity and deletion through `localModel`.
+  the generated text through the existing file commit boundary.
+- `voiceModel.ts` handles downloads, integrity checks, leases and deletion for recognition
+  (`localModel`) and the reading packages (`speechModels`). `speechModels.ts` serializes changes
+  to shared Mandarin files. `offlineSpeech.ts` leases one package and opens its native engine for
+  the reading. `kittenSpeech.ts` prepares English pronunciations, tokens and the selected style.
 - `deepseekRecognition.ts` consumes recorded/decoded WAV windows through ASR.
   `deepseekSpeech.ts` synthesizes up to 140 UTF-16 units for the first utterance and 400 for
-  subsequent utterances. It keeps at most one next validated WAV in memory during playback. On
+  subsequent utterances. Cloud and downloaded voices use `waveSpeech.ts` for playback with one pending WAV. On
   interruption or failure it calls `player.release()` for the current player before deleting the
   temporary WAV. On Android, Expo Audio dispatches native player release asynchronously to the main
-  thread. After deleting the WAV, `deepseekSpeech.ts` cancels and awaits the pending synthesis, then
+  thread. After deleting the WAV, `waveSpeech.ts` cancels and awaits the pending synthesis, then
   releases the audio session. The runtime then ends the Android playback service if it was admitted.
   Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
   settings. Voice engine and voice selection stay in Settings → Voice. See
@@ -164,15 +168,91 @@ language. A speech error fails reading, whereas an unexpected system stop (such 
 pauses reading via the runtime interruption handler so playback can resume when the interruption
 ends. Cancellation also settles when native stop completes, even if no utterance callback arrives.
 
-Settings offers system and DeepSeek speech engines, then the selected engine's voice choices.
+System, Mandarin, Japanese, English and DeepSeek speech engines each keep their own voice selection.
 System voices are filtered by the app language and deduplicated by their native selection ID.
 Different IDs with the same display name remain selectable with language/ID details. The voice
 list refreshes when the app language changes and when returning to voice settings.
 
 System speech uses the resolved app language. Dictation uses `feature.voice.dictation_language`,
-which follows the app language when null. Engine choices and the system voice are device-local
-preferences: support and installed voices differ per device, so a restored backup keeps the target
-device's values.
+which follows the app language when null. Engine choices, the system voice and all downloaded
+voice selections are device-local preferences. Support and installed voices differ per device, so a restored backup
+keeps the target device’s values.
+
+## Downloaded Reading Voices
+
+System reading stays the default. Download a voice or language pack explicitly under
+**Settings → Voice → Offline models**, then select its engine and voice under **Read aloud**.
+The selected engine handles the whole message regardless of the interface language.
+Previews use the voice’s language without changing the saved choice. Missing packages report
+`model-not-downloaded`. No text is sent to another engine. Older clients without the native
+methods report `unsupported`.
+
+### Mandarin
+
+mili-tts offers Suqing (苏晴), Linxi (林溪) and Luchuan (陆川). Suqing is the initial choice
+for `feature.voice.mili_voice`. If a saved voice is missing, other installed voices can still
+be previewed.
+
+[`speechAssets.ts`](../../src/backend/services/voice/speechAssets.ts) pins the [Q8_0 weights](https://huggingface.co/kevinzhow/mili-tts/tree/5e3e9c79d4d21f04d1265e3c804919a327c05246)
+by revision, size and SHA-256. The first voice needs about 8.1 MB including the 3.0 MB
+`mili-yomi-zh` pronunciation and phrasing model. Later voices need about 5.1 MB each.
+All three together use about 18.2 MB. The storage breakdown counts physical files.
+Removing the last voice also removes the shared model.
+
+### Japanese
+
+One 12.0 MB download contains [chibi-tts INT8](https://huggingface.co/simulacra-inc/chibi-tts/tree/f1d97065f3bd87586e2af41aef24e9acc8569c95),
+[chibi-yomi INT4 and its dictionary](https://huggingface.co/simulacra-inc/chibi-yomi/tree/d76d99c3c193db5bdd3086cb1723e80fb70749fd).
+Yamato (initial) and Mio share this package. `feature.voice.chibi_voice` selects the speaker.
+
+### English
+
+One 13.5 MB download contains the [KittenTTS 2 Pico](https://huggingface.co/KittenML/kitten-tts-2-pico/tree/a5632deac7d92f6178db814d933eba746a97f2dc)
+US English INT8 model, four voice embeddings, vocabulary and pronunciation dictionary.
+`feature.voice.kitten_voice` selects Eleanor (initial), Edith, Otis or Frank.
+The English adapter expands numbers and uses the packaged US dictionary. It spells out
+unknown words and short initialisms. This compact path omits the optional neural pronunciation
+model. Names, words with several readings and mixed-language text may sound different from
+the full upstream pipeline. Text outside the supported alphabet may be skipped.
+
+### Download sources and playback
+
+Only a download resolves the [shared network region](../../src/backend/services/region/README.md).
+GLOBAL uses Hugging Face. CN and unknown regions use these orders on transfer errors.
+
+| Language | First source | Second source | Final source |
+| --- | --- | --- | --- |
+| Mandarin and Japanese | [HF-Mirror](https://hf-mirror.com/) | [Sufy](https://hf-cdn.sufy.com/) | Hugging Face |
+| English | [ModelScope](https://www.modelscope.cn/models/KittenML/kitten-tts-2-pico) | HF-Mirror | Hugging Face |
+
+ModelScope has its own pinned revision. The same sizes and SHA-256 digests apply to all
+sources. The Japanese dictionary uses Sufy’s raw file endpoint. Mirrors can redirect to
+upstream infrastructure depending on the network. A failed mirror is skipped for the rest of
+that download. Only the unfinished file is retried. Cancellation, checksum failures,
+oversized responses and insufficient storage stop the transfer. Checking installed voices,
+playing them and removing them require no network lookup. Each language has a separate
+versioned directory under the native voice model root, outside cache and backups.
+
+The [native bridge](../../modules/voice-input/README.md) supplies 24 kHz audio for WAV playback.
+Mandarin and Japanese split on sentence boundaries where possible, limiting each request to
+60 UTF-16 units. English splits after phoneme expansion, before selecting the voice embedding
+for each chunk. On stop, playback releases immediately. In-flight synthesis runs to completion
+and its result is discarded before the engine closes and the model lease is released.
+
+### Comparing Mandarin voices
+
+[Upstream benchmarks](https://github.com/kevinzhow/mili-tts#benchmarks) report a 1.49–1.70%
+character error rate on 2,020 ordinary Mandarin sentences re-transcribed by Paraformer.
+This measures intelligibility through a recognizer. Naturalness and mobile performance
+still need a matched comparison. SenseVoiceSmall transcribes audio and cannot read this text.
+
+For each device, record the OS, installed system voice and network requirement. Use the same
+Chinese app locale, 1× speed, volume and text for the system voice and each downloaded voice.
+Compare ordinary dialogue, polyphones (银行行长), dates and prices (12 月 30 日，¥19.90),
+English names (Cherry Studio, Codex), and a multi-paragraph reply. Score pronunciation,
+pauses and listening comfort separately. Record cold and warm time to first audio, peak
+memory, gaps, incomplete readings, retries and stop latency. Repeat offline and record
+unavailable voices explicitly. Keep system speech as the default across languages.
 
 ## Downloaded Offline Dictation
 
@@ -181,9 +261,9 @@ SenseVoiceSmall INT8 supports iOS and Android through `@siteed/sherpa-onnx.rn` 1
 unsupported while system voice remains available. The Expo packaging plugin uses this app's SDK 58
 config-plugin version; its installation script downloads prebuilt libraries rather than compiling.
 
-The user selects **Settings → Voice → Input method → Offline**, then downloads the model from its
-row. The row groups the model name, size or current status, and download/cancel/delete action. The pinned
-`senseVoiceAssets.ts` manifest pins byte-identical ModelScope and Hugging Face revisions, exact sizes and SHA-256 values for
+Choose **SenseVoice** for voice input, audio transcription or both. They share the same
+SenseVoiceSmall files and the same permanent download row in **Offline models**.
+The `senseVoiceAssets.ts` manifest pins byte-identical ModelScope and Hugging Face revisions, exact sizes and SHA-256 values for
 `model.int8.onnx` and `tokens.txt`, totaling 239,549,735 bytes (about 240 MB). The model source is
 [pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue](https://www.modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue);
 the overseas mirror is

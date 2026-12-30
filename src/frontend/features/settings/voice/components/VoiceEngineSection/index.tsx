@@ -11,7 +11,6 @@ import { useI18n } from '@/frontend/i18n';
 import {
   VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
-  VOICE_ENGINES,
   voiceEnginesForCapability,
   type VoiceEngineId,
   type VoiceEngineStatus,
@@ -53,17 +52,23 @@ export function VoiceEngineSection({
     queryFn: async ({ signal }) =>
       Object.fromEntries(
         await Promise.all(
-          VOICE_ENGINES.map(
+          engines.map(
             async (engine) =>
               [engine, await voice.getEngineStatus(capability, engine, { signal })] as const,
           ),
         ),
-      ) as Record<VoiceEngineId, VoiceEngineStatus>,
+      ) as Partial<Record<VoiceEngineId, VoiceEngineStatus>>,
     placeholderData: keepPreviousData,
     staleTime: 0,
+    networkMode: 'always',
   });
-  const describe = (engine: VoiceEngineId) => {
+  const describe = (engine: VoiceEngineId, picker = false) => {
     const status = statuses.data?.[engine];
+    if (status === 'needs-model') {
+      if (picker) return t('settings.voice.model.notDownloaded');
+      // A missing speech voice is explained by the voice selector directly below.
+      return capability === 'speech' ? undefined : t('settings.voice.model.required');
+    }
     if (status === 'needs-service') return t('deepseek.setupRequired');
     if (status === 'needs-setup')
       return t(
@@ -115,7 +120,7 @@ export function VoiceEngineSection({
         {isProviderEngine ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}
-        {capability === 'transcription' && !isProviderEngine ? (
+        {capability === 'transcription' && effectiveEngine === 'system' ? (
           <Section.Item
             description={t('settings.voice.transcription.description')}
             label={t('settings.voice.transcription.offline')}
@@ -132,7 +137,7 @@ export function VoiceEngineSection({
       <BottomSheet
         onClose={() => setIsPickerOpen(false)}
         open={isPickerOpen}
-        size="compact"
+        size={capability === 'speech' ? 'medium' : 'compact'}
         title={engineLabel}
       >
         <Section variant="plain">
@@ -149,7 +154,7 @@ export function VoiceEngineSection({
           ) : null}
           {engines.map((engine) => (
             <Section.RadioItem
-              description={describe(engine)}
+              description={describe(engine, true)}
               disabled={!statuses.data || statuses.data[engine] === 'unsupported'}
               key={engine}
               label={t(`settings.voice.engine.${engine}`)}

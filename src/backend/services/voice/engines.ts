@@ -60,7 +60,7 @@ export type SpeechRequest = {
 
 /** One way of reading text aloud. */
 export interface SpeechEngine {
-  status(signal: AbortSignal): Promise<VoiceEngineStatus>;
+  status(signal: AbortSignal, voiceId?: string): Promise<VoiceEngineStatus>;
   listVoices(language: AppLanguage, signal: AbortSignal): Promise<SpeechVoice[]>;
   /** Resolves when the whole text has been read. */
   speak(input: SpeechRequest): Promise<void>;

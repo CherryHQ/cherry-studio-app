@@ -22,6 +22,7 @@ function useEffectiveEngine(capability: VoiceCapability) {
     queryFn: ({ signal }) => voice.getEffectiveEngine(capability, { signal }),
     // Keep the current engine's controls until the new choice resolves instead of blanking them.
     placeholderData: keepPreviousData,
+    networkMode: 'always',
   }).data;
 }
 
@@ -45,20 +46,17 @@ export function VoiceSettingsScreen() {
         {dictationEngine === 'system' ? (
           <RecognitionLanguageSetting capability="dictation" />
         ) : null}
-        {dictationEngine === 'sensevoice' ? <OfflineModelSetting /> : null}
       </VoiceEngineSection>
       <VoiceEngineSection capability="transcription" effectiveEngine={transcriptionEngine ?? null}>
         {transcriptionEngine === 'system' ? (
           <RecognitionLanguageSetting capability="transcription" />
-        ) : null}
-        {transcriptionEngine === 'sensevoice' && dictationEngine !== 'sensevoice' ? (
-          <OfflineModelSetting />
         ) : null}
       </VoiceEngineSection>
       <VoiceEngineSection capability="speech" effectiveEngine={speechEngine ?? null}>
         {speechEngine ? <SpeechVoiceSetting engine={speechEngine} key={speechEngine} /> : null}
         <BackgroundReadingSetting />
       </VoiceEngineSection>
+      <OfflineModelSetting />
     </SettingsScrollPage>
   );
 }

@@ -1,7 +1,14 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
 /** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
-export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
+export const VOICE_ENGINES = [
+  'system',
+  'sensevoice',
+  'mili',
+  'chibi',
+  'kitten',
+  'deepseek',
+] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
 
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
@@ -12,6 +19,12 @@ export type VoiceEngineDefinition = {
   readonly automaticSelection: boolean;
   readonly setup: 'system' | 'model' | 'provider';
 };
+
+const OFFLINE_READING = {
+  capabilities: ['speech'],
+  automaticSelection: false,
+  setup: 'model',
+} as const;
 
 export const VOICE_ENGINE_DEFINITIONS = {
   system: {
@@ -24,6 +37,9 @@ export const VOICE_ENGINE_DEFINITIONS = {
     automaticSelection: true,
     setup: 'model',
   },
+  mili: OFFLINE_READING,
+  chibi: OFFLINE_READING,
+  kitten: OFFLINE_READING,
   deepseek: {
     capabilities: ['dictation', 'transcription', 'speech'],
     automaticSelection: false,
@@ -76,7 +92,7 @@ export type VoiceModelState = {
   failure?: 'download' | 'verification' | 'storage';
 };
 
-/** One optional downloaded recognizer. Its transfer outlives settings navigation. */
+/** One optional offline voice package. Its transfer outlives settings navigation. */
 export interface VoiceModelModule {
   getState(): VoiceModelState;
   subscribe(listener: () => void): () => void;
@@ -86,7 +102,42 @@ export interface VoiceModelModule {
   remove(): Promise<void>;
 }
 
-export type SpeechVoice = { id: string; name: string; language?: string };
+export type SpeechVoice = { id: string; name: string; language?: string; downloaded?: boolean };
+
+export const OFFLINE_SPEECH_VOICES = {
+  mili: [
+    { id: 'suqing', name: '苏晴', language: 'zh-CN' },
+    { id: 'linxi', name: '林溪', language: 'zh-CN' },
+    { id: 'luchuan', name: '陆川', language: 'zh-CN' },
+  ],
+  chibi: [
+    { id: 'yamato', name: 'Yamato', language: 'ja-JP' },
+    { id: 'mio', name: 'Mio', language: 'ja-JP' },
+  ],
+  kitten: [
+    { id: 'eleanor', name: 'Eleanor', language: 'en-US' },
+    { id: 'edith', name: 'Edith', language: 'en-US' },
+    { id: 'otis', name: 'Otis', language: 'en-US' },
+    { id: 'frank', name: 'Frank', language: 'en-US' },
+  ],
+} as const;
+
+export type OfflineSpeechEngine = keyof typeof OFFLINE_SPEECH_VOICES;
+export type OfflineSpeechVoiceId<E extends OfflineSpeechEngine> =
+  (typeof OFFLINE_SPEECH_VOICES)[E][number]['id'];
+
+export type MiliSpeechVoiceId = OfflineSpeechVoiceId<'mili'>;
+
+export function isOfflineSpeechEngine(engine: VoiceEngineId): engine is OfflineSpeechEngine {
+  return Object.hasOwn(OFFLINE_SPEECH_VOICES, engine);
+}
+
+export function isOfflineSpeechVoice<E extends OfflineSpeechEngine>(
+  engine: E,
+  value: unknown,
+): value is OfflineSpeechVoiceId<E> {
+  return OFFLINE_SPEECH_VOICES[engine].some((voice) => voice.id === value);
+}
 
 export const DEEPSEEK_SPEECH_VOICES = [
   { id: 'stella', name: 'Stella' },
@@ -264,7 +315,12 @@ export class VoiceError extends Error {
  * One voice operation runs at a time. Backgrounding ends live capture/playback; file work follows its caller's abort signal.
  */
 export interface VoiceModule {
+  /** Shared by dictation and audio-file transcription. */
   readonly localModel: VoiceModelModule;
+  /** Mandarin has a file per voice. Japanese and English each ship all voices together. */
+  readonly speechModels: Readonly<
+    Record<MiliSpeechVoiceId | Exclude<OfflineSpeechEngine, 'mili'>, VoiceModelModule>
+  >;
   getTranscriptionStatus(options?: VoiceRequestOptions): Promise<VoiceEngineStatus>;
   getReadyTranscriptionEngine(options?: VoiceRequestOptions): Promise<VoiceEngineId | null>;
   /** Creates a managed text document; an explicitly selected cloud engine uploads audio windows. */

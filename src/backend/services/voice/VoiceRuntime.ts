@@ -50,7 +50,7 @@ export type VoiceRuntimeDependencies = {
     get(): SpeechPlaybackRate;
     subscribe(listener: () => void): () => void;
   };
-  /** Reading aloud and its voices follow the app language. */
+  /** The system speech engine resolves installed voices in the app language. */
   language(): AppLanguage;
   dictationLanguage(): AppLanguage;
   /** Subscribes to the app entering the background. */
@@ -105,7 +105,7 @@ export function createVoiceRuntime({
     expectedEngine: VoiceEngineId,
     signal: AbortSignal,
   ): Promise<{ text: string; durationSeconds: number }>;
-  module: Omit<VoiceModule, 'localModel'>;
+  module: Omit<VoiceModule, 'localModel' | 'speechModels'>;
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -259,7 +259,11 @@ export function createVoiceRuntime({
   }
 
   /** Dictation is opt-in; transcription defaults to SenseVoice; speech finds a supported engine. */
-  async function effectiveEngine(capability: VoiceCapability, signal: AbortSignal) {
+  async function effectiveEngine(
+    capability: VoiceCapability,
+    signal: AbortSignal,
+    voiceId?: string,
+  ) {
     const stored = await preference.get(VOICE_ENGINE_PREFERENCE[capability]);
     signal.throwIfAborted();
     const selected =
@@ -267,7 +271,10 @@ export function createVoiceRuntime({
       (capability === 'transcription' ? 'sensevoice' : undefined);
     if (capability === 'dictation' && !selected) return null;
     for (const id of selected ? [selected] : automaticVoiceEnginesForCapability(capability)) {
-      const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
+      const status =
+        (await (capability === 'speech' && voiceId !== undefined
+          ? engines.speech[id]?.status(signal, voiceId)
+          : registry(capability)[id]?.status(signal))) ?? 'unsupported';
       signal.throwIfAborted();
       if (status !== 'unsupported' || selected) return { id, status };
     }
@@ -278,8 +285,9 @@ export function createVoiceRuntime({
     capability: VoiceCapability,
     signal: AbortSignal,
     expectedEngine?: VoiceEngineId,
+    voiceId?: string,
   ): Promise<T> {
-    const effective = await effectiveEngine(capability, signal);
+    const effective = await effectiveEngine(capability, signal, voiceId);
     if (expectedEngine && effective?.id !== expectedEngine)
       throw new VoiceError(
         'failed',
@@ -340,7 +348,7 @@ export function createVoiceRuntime({
     current?.controller.abort();
   });
 
-  const module: Omit<VoiceModule, 'localModel'> = {
+  const module: Omit<VoiceModule, 'localModel' | 'speechModels'> = {
     getTranscriptionStatus: (options) =>
       run(
         options,
@@ -500,6 +508,7 @@ export function createVoiceRuntime({
             'speech',
             activity.signal,
             preview?.engine ?? options?.expectedEngine,
+            preview?.voiceId,
           ),
         );
         await track(

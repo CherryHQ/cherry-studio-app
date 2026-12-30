@@ -46,6 +46,9 @@ export type CacheRootTempResource = {
 };
 
 const CACHE_TEMP_UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+const SPEECH_PLAYBACK_FILE = new RegExp(
+  `^(?:deepseek|mili|chibi|kitten)-speech-${CACHE_TEMP_UUID}\\.wav$`,
+);
 
 /** Single source of truth for generated top-level entries directly inside `Paths.cache`. */
 export const CACHE_ROOT_TEMP_RESOURCES = {
@@ -63,10 +66,10 @@ export const CACHE_ROOT_TEMP_RESOURCES = {
     leases: ['voice'],
     resetOnProfileChange: true,
   },
-  deepseekSpeech: {
+  speechPlayback: {
     kind: 'file',
-    clearPattern: new RegExp(`^deepseek-speech-${CACHE_TEMP_UUID}\\.wav$`),
-    profileResetPattern: new RegExp(`^deepseek-speech-${CACHE_TEMP_UUID}\\.wav$`),
+    clearPattern: SPEECH_PLAYBACK_FILE,
+    profileResetPattern: SPEECH_PLAYBACK_FILE,
     leases: ['voice'],
     resetOnProfileChange: true,
   },

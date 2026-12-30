@@ -19,8 +19,10 @@ import { createDeepseekDictation, createDeepseekTranscription } from './deepseek
 import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine } from './engines';
 import type { SystemPromptQueue } from './microphoneAccess';
+import { createOfflineSpeech } from './offlineSpeech';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
+import { createSpeechModels } from './speechModels';
 import { createSystemDictationEngine } from './systemDictation';
 import { createSystemSpeechEngine } from './systemSpeech';
 import { createSystemTranscription } from './systemTranscription';
@@ -30,7 +32,14 @@ import { createVoiceRuntime } from './VoiceRuntime';
 
 type VoicePreferences = {
   get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceEngineId | null>;
-  get(key: 'feature.voice.system_voice' | 'feature.voice.deepseek_voice'): Promise<string>;
+  get(
+    key:
+      | 'feature.voice.system_voice'
+      | 'feature.voice.mili_voice'
+      | 'feature.voice.chibi_voice'
+      | 'feature.voice.kitten_voice'
+      | 'feature.voice.deepseek_voice',
+  ): Promise<string>;
   readCached(key: 'feature.voice.background_reading'): boolean;
   readCached(key: typeof SPEECH_PLAYBACK_RATE_PREFERENCE): SpeechPlaybackRate;
   subscribeChange(
@@ -58,6 +67,7 @@ export function createVoice({
   getRegion(): Promise<NetworkRegion>;
 }) {
   const model = createVoiceModel(getRegion);
+  const speechModels = createSpeechModels(getRegion);
   const isBackgroundReadingAllowed = () =>
     preference.readCached('feature.voice.background_reading');
 
@@ -101,6 +111,15 @@ export function createVoice({
         sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
       },
       speech: {
+        mili: createOfflineSpeech('mili', speechModels, () =>
+          preference.get('feature.voice.mili_voice'),
+        ),
+        chibi: createOfflineSpeech('chibi', speechModels, () =>
+          preference.get('feature.voice.chibi_voice'),
+        ),
+        kitten: createOfflineSpeech('kitten', speechModels, () =>
+          preference.get('feature.voice.kitten_voice'),
+        ),
         deepseek: createDeepseekSpeech(() => preference.get('feature.voice.deepseek_voice')),
         system: createSystemSpeechEngine({
           voice: () => preference.get('feature.voice.system_voice'),
@@ -210,12 +229,12 @@ export function createVoice({
   );
 
   return {
-    module: { ...runtime.module, localModel: model.module },
+    module: { ...runtime.module, localModel: model.module, speechModels: speechModels.modules },
     transcribePrivate: runtime.transcribePrivate,
     async dispose() {
       unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
-      await Promise.all([runtime.dispose(), model.dispose()]);
+      await Promise.all([runtime.dispose(), model.dispose(), speechModels.dispose()]);
     },
   };
 }
