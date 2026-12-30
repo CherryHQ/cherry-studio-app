@@ -109,8 +109,11 @@ export type { CatalogLibraryProps, CatalogLibraryItemProps } from './catalog/lib
 export type {
   CatalogBrowseProps,
   CatalogEntryProps,
+  CatalogFilterBarProps,
+  CatalogFilterItem,
   CatalogListProps,
   CatalogMarkProps,
+  CatalogMarkSize,
   CatalogPreviewProps,
 } from './catalog';
 export { Chip } from './chip';
@@ -205,6 +208,8 @@ export { IdentityChoice } from './picker/identity-choice';
 export type { IdentityChoiceProps } from './picker/identity-choice';
 export { IndexRail } from './index-rail';
 export type { IndexRailProps } from './index-rail';
+export { EmojiGrid } from './emoji-grid';
+export type { EmojiCategory, EmojiGridItem, EmojiGridProps } from './emoji-grid';
 export { IconPickerBottomSheet } from './icon-picker-bottom-sheet';
 export type {
   IconPickerBottomSheetProps,
@@ -462,6 +467,8 @@ export { ProgressTrack } from './progress/progress-track';
 export type { ProgressTrackProps } from './progress/progress-track';
 export { NoticeLine } from './content-state/notice-line';
 export type { NoticeLineProps } from './content-state/notice-line';
+export { ContentList } from './content-list';
+export type { ContentListProps, ContentListItemProps } from './content-list';
 export { RecoveryNotice } from './content-state/recovery-notice';
 export type { RecoveryNoticeProps } from './content-state/recovery-notice';
 export { ZoomableImage } from './image-viewport/zoomable-image';
@@ -535,6 +542,7 @@ export type {
   NavigationDockProps,
 } from './navigation-dock/types';
 export { InteractionCard } from './interaction-card';
+export { CardContent } from './interaction-card/content';
 export { TextChange } from './interaction-card/text-change';
 export { EffortPicker } from './effort-picker';
 export type { EffortPickerProps } from './effort-picker';

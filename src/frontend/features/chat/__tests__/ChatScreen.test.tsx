@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
+  type AgentChatDraftHandoff,
   createChatComposerHandoff,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
@@ -14,7 +15,9 @@ import { FileEntrySchema } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { ChatScreen } from '..';
+import { ChatInput } from '../components/ChatInput';
 import { readSelectionMentions } from '../components/ChatInput/utils/selectionMentions';
+import { ChatWorkspace } from '../components/ChatWorkspace';
 import { ChatContinuationContext } from '../context/ChatContinuationContext';
 import type { useAgentChatControls } from '../runtime/ChatProvider';
 
@@ -80,6 +83,7 @@ const mockSubscribeFocus = (listener: () => void) => {
   return () => mockFocusListeners.delete(listener);
 };
 let mockRouteParams: ChatRouteParamsInput;
+let mockDraftHandoff: AgentChatDraftHandoff | undefined;
 let mockWorkspaceFolder: FileFolder | undefined;
 let mockComposerWorkspaceFolderId: string | null | undefined;
 let mockSessionData: { agentId: string; id: string } | undefined;
@@ -212,7 +216,10 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
 }));
 
-jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@/frontend/components/Message', () => ({
+  AssistantMessage: () => null,
+  useDesktopTaskPipViews: () => [],
+}));
 jest.mock('@/frontend/components/McpApp', () => ({
   McpAppConversationProvider: ({ children }: { children?: React.ReactNode }) => children,
 }));
@@ -289,7 +296,7 @@ jest.mock('../runtime', () => ({
     chatControlsInput = input;
     return mockChatControls;
   },
-  useAgentChatDraftHandoff: () => undefined,
+  useAgentChatDraftHandoff: () => mockDraftHandoff,
   useLocalConversation: () => ({
     snapshot: {
       title: '',
@@ -323,11 +330,9 @@ jest.mock('@/frontend/hooks/file', () =>
 
 jest.mock('../components/FileWorkspaceSheet', () => ({ FileWorkspaceSheet: () => null }));
 
-jest.mock('../hooks/useSessionDesktopTasks', () => ({
-  SessionDesktopTasksProvider: ({ children }: { children?: React.ReactNode }) => children,
+jest.mock('../components/BrowserPreviewProvider', () => ({
+  BrowserPreviewProvider: ({ children }: React.PropsWithChildren) => children,
 }));
-
-jest.mock('../components/BrowserActivityBar', () => ({ BrowserActivityBar: () => null }));
 jest.mock('../components/DesktopTaskQuickBar', () => ({ DesktopTaskQuickBar: () => null }));
 
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));
@@ -394,6 +399,7 @@ describe('ChatScreen composer dock wiring', () => {
     mockComposerProviderMountCount = 0;
     mockFocused = true;
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-1' };
+    mockDraftHandoff = undefined;
     cacheService.setPersist('chat.last_agent_id', null);
     cacheService.setPersist('chat.interrupted_session_id', null);
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
@@ -690,6 +696,31 @@ describe('ChatScreen composer dock wiring', () => {
     act(() => renderer?.update(<ChatScreen />));
 
     expect(mockComposerProviderInstance).toBe(2);
+  });
+
+  it('keeps the workspace and input mounted when the first send confirms the draft', () => {
+    mockRouteParams = { agentId: 'agent-1' };
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    const workspace = renderer!.root.findByType(ChatWorkspace);
+    const input = renderer!.root.findByType(ChatInput);
+
+    mockDraftHandoff = { agentId: 'agent-1', sessionId: 'session-1' };
+    mockRouteParams = mockDraftHandoff;
+    mockSessionData = undefined;
+    mockSessionIsLoading = true;
+    act(() => renderer?.update(<ChatScreen />));
+    expect(renderer!.root.findByType(ChatWorkspace)).toBe(workspace);
+    expect(renderer!.root.findByType(ChatInput)).toBe(input);
+
+    mockDraftHandoff = undefined;
+    mockSessionData = { agentId: 'agent-1', id: 'session-1' };
+    mockSessionIsLoading = false;
+    act(() => renderer?.update(<ChatScreen />));
+    expect(renderer!.root.findByType(ChatWorkspace)).toBe(workspace);
+    expect(renderer!.root.findByType(ChatInput)).toBe(input);
+    expect(input.props.sessionId).toBe('session-1');
   });
 
   it('starts a fresh composer session when the route switches Sessions', () => {

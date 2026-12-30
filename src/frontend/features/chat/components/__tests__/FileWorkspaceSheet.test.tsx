@@ -49,7 +49,9 @@ jest.mock('@legendapp/list/react-native', () => ({
     renderItem: (input: { item: { kind: string }; extraData: unknown }) => ReactNode;
   }) => renderItem({ item: data[0]!, extraData }),
 }));
-jest.mock('@/frontend/components/FileEntryPreview', () => ({}));
+jest.mock('@/frontend/components/FileEntryPreview', () => ({
+  useOpenFileEntry: () => ({ openFileEntry: jest.fn() }),
+}));
 jest.mock('@/frontend/components/FileFolderPicker/useCreateFileFolder', () => ({
   useCreateFileFolder: () => ({}),
 }));

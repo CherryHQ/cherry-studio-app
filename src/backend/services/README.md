@@ -78,8 +78,17 @@ dispatches it. In particular:
   exists only while data collection is consented under the current privacy policy, so revoking
   consent destroys it along with anything queued. It keeps the desktop-aligned client identity in
   `app.user.id`, which a desktop pairing replaces. Local usage facts stay in
-  `src/backend/data/services/aiUsageRecord`, which forwards each newly committed invocation
-  here; this module owns no persistence of its own.
+  `src/backend/data/services/aiUsageRecord`. Analytics watches committed session changes and
+  invocations. It reads the transcript and immutable usage ledger through `analyticsHistory`
+  to recover missed notifications. Chat never waits for analytics or writes delivery state.
+  Only the first successful top-level local text reply qualifies for the empty `activated` event.
+  The profile cache keeps the activation state, the last processed usage ID and up to 1,000
+  pending calls. Restore retains this device's queue and skips the imported ledger. Consent or
+  identity changes invalidate the previous queue. Delayed calls use their original completion
+  time to exclude calls from before the current opt-in.
+  The mobile HTTP bridge enables SDK retries on network errors and timeouts. Launch, foreground
+  and background transitions wake pending delivery. Events expire after 35 days. A lost response
+  can cause redelivery, so activation reports should deduplicate by channel and client ID.
 - `jsSandbox` adapts the native `modules/js-sandbox` runtime: run ids, concurrency slots,
   cancellation through the caller's `AbortSignal`, and outcome validation. `run` serves bounded
   computations such as local page extraction, whose callers own their limits; `startBridge` is the

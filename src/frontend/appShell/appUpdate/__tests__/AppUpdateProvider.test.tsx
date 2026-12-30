@@ -1,8 +1,10 @@
 import type { AlertConfirmOptions, ToastShowOptions } from '@cherrystudio/ui/shell';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { use, useLayoutEffect } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { cacheService } from '@/frontend/data/CacheService';
 import type {
   ApkUpdateRelease,
   AppUpdateDownload,
@@ -47,7 +49,39 @@ const mockUpdatePort = new Proxy(mockUpdate, {
 
 jest.mock('@cherrystudio/ui/shell', () => ({
   useAlert: () => ({ alert: mockAlert }),
+  useOverlayNavigation: () => ({
+    hasOverlays: () => false,
+    subscribe: () => () => {},
+  }),
   useToast: () => ({ toast: mockToast }),
+}));
+jest.mock('expo-router', () => ({
+  usePathname: () => '/',
+}));
+jest.mock('@/frontend/appShell/account', () => ({
+  isAccountRoute: (pathname: string) =>
+    jest
+      .requireActual<typeof import('@/frontend/appShell/account/accountRoute')>(
+        '@/frontend/appShell/account/accountRoute',
+      )
+      .isAccountRoute(pathname),
+  useAccount: () => ({
+    state: {
+      isSignedIn: false,
+      isEnterprise: false,
+      isRestoringSession: false,
+      isRestoringCommunitySession: false,
+      needsSignIn: false,
+      hasPrompted: true,
+      isBusy: false,
+    },
+  }),
+}));
+jest.mock('@/frontend/appShell/navigation', () => ({
+  useFirstUseAdmission: () => 'admitted',
+}));
+jest.mock('@/frontend/appShell/systemEntry', () => ({
+  useSystemEntryReceiving: () => false,
 }));
 jest.mock('@/frontend/data/BackendProvider', () => ({
   useBackendModule: () => mockUpdatePort,
@@ -66,16 +100,27 @@ jest.mock('@/frontend/appShell/privacy', () => ({
   usePrivacyConsentPending: () => mockPrivacyPending,
 }));
 let mockCoverVisible = false;
+let mockStartupIdle = false;
 const mockCoverListeners = new Set<() => void>();
+const mockIdleListeners = new Set<() => void>();
 jest.mock('@/frontend/appShell/startup', () => {
   const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
-  const subscribe = (listener: () => void) => {
+  const subscribeCover = (listener: () => void) => {
     mockCoverListeners.add(listener);
     return () => {
       mockCoverListeners.delete(listener);
     };
   };
-  return { useStartupCoverVisible: () => useSyncExternalStore(subscribe, () => mockCoverVisible) };
+  const subscribeIdle = (listener: () => void) => {
+    mockIdleListeners.add(listener);
+    return () => {
+      mockIdleListeners.delete(listener);
+    };
+  };
+  return {
+    useAfterStartupIdle: () => useSyncExternalStore(subscribeIdle, () => mockStartupIdle),
+    useStartupCoverVisible: () => useSyncExternalStore(subscribeCover, () => mockCoverVisible),
+  };
 });
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
@@ -123,15 +168,37 @@ const recordAvailable = (release: AppUpdateRelease) =>
     ...release,
   });
 
+let appStateListeners = new Set<(state: AppStateStatus) => void>();
+
+function setAppState(next: AppStateStatus) {
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: next });
+  for (const listener of [...appStateListeners]) listener(next);
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  appStateListeners = new Set();
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((type, listener: (state: AppStateStatus) => void) => {
+      if (type === 'change') appStateListeners.add(listener);
+      return {
+        remove: () => {
+          appStateListeners.delete(listener);
+        },
+      };
+    });
+  Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
   mockPrivacyPending = false;
   mockCoverVisible = false;
+  mockStartupIdle = false;
   mockUpdate.channel = 'apk';
   mockUpdate.checkRequiredVersion.mockReset().mockResolvedValue(null);
   mockUpdate.check.mockReset().mockResolvedValue({ status: 'available', ...latestRelease });
   mockUpdate.getDownload.mockReturnValue({ status: 'idle' });
   mockUpdate.install.mockResolvedValue('opened');
+  cacheService.deletePersist('app_update.last_reminder');
+  cacheService.deletePersist('app_update.notifications');
   queryClient = new QueryClient();
 });
 async function launch() {
@@ -144,6 +211,7 @@ async function launch() {
 afterEach(() => {
   act(() => renderer.unmount());
   queryClient.clear();
+  jest.restoreAllMocks();
 });
 
 test('starts the required-version query after the cover exits without rerendering the provider for no requirement', async () => {
@@ -395,16 +463,57 @@ test('domestic updates use the existing dialog and only open the store after con
   expect(mockUpdate.download).not.toHaveBeenCalled();
 });
 
-test('a supported launch stays silent without checking any release channel', async () => {
+test('a supported launch defers the optional channel check until startup idle, opens a cancelable dialog, and records the reminder', async () => {
   await launch();
   expect(mockDialog.requiredVersion).toBeNull();
   expect(requiredUpdate).toBe(false);
   expect(mockDialog.release).toBeNull();
   expect(mockUpdate.checkRequiredVersion).toHaveBeenCalledTimes(1);
   expect(mockUpdate.check).not.toHaveBeenCalled();
+
+  await act(async () => {
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  expect(mockUpdate.check).toHaveBeenCalledTimes(1);
+  expect(mockDialog.requiredVersion).toBeNull();
+  expect(mockDialog.release).toMatchObject({ id: latestRelease.id });
+  expect(cacheService.getPersist('app_update.last_reminder')).toMatchObject({
+    releaseId: latestRelease.id,
+  });
+  expect(cacheService.getPersist('app_update.notifications')).toEqual([
+    expect.objectContaining({
+      id: latestRelease.id,
+      version: latestRelease.latestVersion,
+      read: false,
+      active: true,
+    }),
+  ]);
+
+  act(() => mockDialog.actions.close());
+  expect(mockDialog.release).toBeNull();
 });
 
-test('a required launch waits for the update action and keeps its store destination on return', async () => {
+test('a supported launch with no newer release stays silent without rerendering the dialog after startup idle', async () => {
+  mockUpdate.check.mockResolvedValue({ status: 'upToDate', currentVersion: '1.0.0' });
+  await launch();
+  const renders = mockDialogRendered.mock.calls.length;
+
+  await act(async () => {
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+  expect(mockUpdate.check).toHaveBeenCalledTimes(1);
+  expect(mockDialog.release).toBeNull();
+  expect(mockDialogRendered).toHaveBeenCalledTimes(renders);
+  expect(cacheService.getPersist('app_update.last_reminder')).toBeNull();
+});
+
+test('a required launch skips the optional check even after startup idle and keeps its store destination on return', async () => {
   mockUpdate.checkRequiredVersion.mockResolvedValue('2.0.0');
   mockUpdate.channel = 'app-store';
   const store = {
@@ -417,11 +526,17 @@ test('a required launch waits for the update action and keeps its store destinat
   } as const;
   mockUpdate.check.mockResolvedValue({ status: 'available', ...store });
   await launch();
+  await act(async () => {
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
   expect(mockDialog.requiredVersion).toBe('2.0.0');
   expect(requiredUpdate).toBe(true);
   expect(mockUpdate.check).not.toHaveBeenCalled();
   await act(async () => mockDialog.actions.checkAndStart());
   expect(mockUpdate.openStore).toHaveBeenCalledWith(expect.objectContaining(store));
+  expect(cacheService.getPersist('app_update.last_reminder')).toBeNull();
   await act(async () => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
@@ -430,6 +545,42 @@ test('a required launch waits for the update action and keeps its store destinat
   expect(mockUpdate.check).toHaveBeenCalledTimes(1);
   expect(mockDialog.release).toMatchObject(store);
   focusManager.setFocused(undefined);
+});
+
+test('never prompts on foreground resume after backgrounding before startup idle or while required-version check is pending', async () => {
+  // Case 1: background + resume before useAfterStartupIdle fires.
+  await launch();
+  await act(async () => {
+    setAppState('background');
+    setAppState('active');
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockDialog.release).toBeNull();
+  act(() => renderer.unmount());
+
+  // Case 2: background + resume after startup idle while checkRequiredVersion is still in flight.
+  jest.clearAllMocks();
+  queryClient.clear();
+  mockStartupIdle = false;
+  const required = Promise.withResolvers<string | null>();
+  mockUpdate.checkRequiredVersion.mockReturnValue(required.promise);
+  await launch();
+  await act(async () => {
+    mockStartupIdle = true;
+    for (const listener of mockIdleListeners) listener();
+  });
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  await act(async () => {
+    setAppState('background');
+    setAppState('active');
+    required.resolve(null);
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(mockUpdate.check).not.toHaveBeenCalled();
+  expect(mockDialog.release).toBeNull();
 });
 
 test('browser download closes an optional dialog on success and keeps it open with a toast on failure', async () => {

@@ -580,6 +580,11 @@ export function createOxlintConfig(options?: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       'react/display-name': 'error',
+      'react/jsx-no-constructed-context-values': 'error',
+      'react/no-unstable-nested-components': [
+        'error',
+        { propNamePattern: '{render*,fallback,children}' },
+      ],
       'react/no-unescaped-entities': 'error',
       'react/require-render-return': 'error',
       'react/jsx-no-comment-textnodes': 'error',
@@ -704,20 +709,6 @@ export function createOxlintConfig(options?: {
         rules: {
           'react/set-state-in-effect': 'off',
           'react/refs': 'off',
-        },
-      },
-      {
-        files: [
-          'src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarRecents/index.tsx',
-          'src/frontend/appShell/sidebar/components/SidebarDesktopSource/index.tsx',
-          'src/frontend/features/chat/remote/conversation/index.tsx',
-        ],
-        rules: {
-          'react/no-unstable-nested-components': [
-            'warn',
-            { propNamePattern: '{render*,fallback}' },
-          ],
         },
       },
       {

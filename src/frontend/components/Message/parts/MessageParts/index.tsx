@@ -1,6 +1,6 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 
 import { useFileOcrActive } from '@/frontend/hooks/file';
 import { useI18n } from '@/frontend/i18n';
@@ -22,6 +22,7 @@ import {
 } from '../tools/MessageWebSearchContext';
 
 type MessagePartsProps = {
+  activity?: ReactNode;
   message: MessageListItem;
   renderMode?: MessagePartRenderMode;
 };
@@ -36,7 +37,7 @@ function getMessagePartKey(
   return message.data.partKeys?.[index] ?? `${message.id}-${part.type}-${index}`;
 }
 
-export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsProps) {
+export function MessageParts({ message, activity, renderMode = 'markdown' }: MessagePartsProps) {
   const { t } = useI18n();
   const parts = useMemo(
     () => omitGeneratedImageReferences(message.data.parts ?? []),
@@ -70,7 +71,11 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     part,
   }));
   const hasContent =
-    boundaries.length > 0 || body.length > 0 || dispatches.length > 0 || process.length > 0;
+    Boolean(activity) ||
+    boundaries.length > 0 ||
+    body.length > 0 ||
+    dispatches.length > 0 ||
+    process.length > 0;
   // Initial connection feedback ends when the reply has visible content, including process.
   const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;
   const isStoppedWithoutAnswer =
@@ -123,6 +128,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
               renderMode={renderMode}
             />
           ) : null}
+          {activity}
           {body.map((item, bodyIndex) => {
             const partId = getMessagePartKey(message, item.part, item.index);
             // Saving a reply can replace live part IDs. Keep each answer slot mounted

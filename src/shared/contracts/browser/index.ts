@@ -8,6 +8,7 @@ export type BrowserStep =
   | 'read'
   | 'click'
   | 'fill'
+  | 'search'
   | 'scroll'
   | 'back'
   | 'switch'
@@ -16,12 +17,13 @@ export type BrowserStep =
 
 export type BrowserActivity = Readonly<{
   turnId: string;
+  /** The opening request describes the task even while the user changes tabs or signs in. */
+  purpose?: string;
   control: BrowserControl;
   step: BrowserStep;
   site: string;
   tabId: string;
   tabIds: readonly string[];
-  history: readonly BrowserStep[];
 }>;
 
 /** The UI can take over a running page, but cannot run a model command or read its contents. */

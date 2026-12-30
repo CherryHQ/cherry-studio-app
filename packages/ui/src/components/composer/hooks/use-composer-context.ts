@@ -29,6 +29,7 @@ export type ComposerFocusContextValue = {
 
 export type ComposerMorphContextValue = {
   isMorphHeld: boolean;
+  isMorphHeldSignal: SharedValue<boolean>;
   morphShift: SharedValue<number>;
   setMorphHeld: (held: boolean) => void;
 };

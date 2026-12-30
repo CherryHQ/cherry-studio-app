@@ -8,20 +8,17 @@ import { useMemo } from 'react';
 import { describeCapabilities } from '@/frontend/appShell/devicePairing';
 import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
-import {
-  useOptionalNavigationShell,
-  useRootNavigationDockClearance,
-} from '@/frontend/appShell/navigationShell/state';
+import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import { SettingsScrollPage } from '@/frontend/components/SettingsScrollPage';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 import { useI18n } from '@/frontend/i18n';
 
+import { useDeviceConnectionsBaseRoute } from './usePairingNavigation';
+
 export function DeviceConnectionsScreen() {
   const { t } = useI18n();
   const router = useRouter();
-  const shell = useOptionalNavigationShell();
-  const isDevicesTab = shell?.activeDestination === 'devices';
-  const baseRoute = isDevicesTab ? '/devices' : '/settings/device-connections';
+  const baseRoute = useDeviceConnectionsBaseRoute();
   const dockClearance = useRootNavigationDockClearance();
   const { connections, error, isLoading, refetch } = useDesktopConnections();
   const rightActions = useMemo<HeaderToolbarAction[]>(
@@ -40,7 +37,7 @@ export function DeviceConnectionsScreen() {
 
   return (
     <SettingsScrollPage
-      bottomClearance={isDevicesTab ? dockClearance : 0}
+      bottomClearance={baseRoute === '/devices' ? dockClearance : 0}
       gap="section"
       headerProps={{ rightActions, title: t('settings.deviceConnections.title') }}
     >

@@ -7,12 +7,11 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useI18n } from '@/frontend/i18n';
 import { observeAppLifecycle } from '@/frontend/utils/appLifecycle';
-import type { NotificationListItem } from '@/shared/data/api/schemas/notifications';
 
 import { NotificationRow } from './components/NotificationRow';
-import { useNotifications } from './hooks/useNotifications';
+import { type NotificationCenterItem, useNotifications } from './hooks/useNotifications';
 
-type Day = { key: string; title: string; data: NotificationListItem[] };
+type Day = { key: string; title: string; data: NotificationCenterItem[] };
 
 export function NotificationCenterScreen() {
   const { t, format } = useI18n();
@@ -70,7 +69,7 @@ export function NotificationCenterScreen() {
     <DirectoryList.Feedback>
       <ContentState.Error
         title={t('notificationCenter.loadFailed')}
-        primaryAction={{ children: t('common.retry'), onPress: () => void refresh() }}
+        primaryAction={{ children: t('common.retry'), onPress: () => void refresh(true) }}
       />
     </DirectoryList.Feedback>
   );
@@ -97,21 +96,21 @@ export function NotificationCenterScreen() {
                 id: 'notification-center-refresh',
                 label: t('notificationCenter.refresh'),
                 disabled: loading || refreshing,
-                onPress: () => void refresh(),
+                onPress: () => void refresh(true),
               },
             ],
           },
         ]}
       />
       <DirectoryList.Pane catalog>
-        <DirectoryList.Catalog<NotificationListItem, Day>
+        <DirectoryList.Catalog<NotificationCenterItem, Day>
           key={scope}
           sections={sections}
           testID="notification-center-list"
           keyExtractor={(item) => item.id}
           extraData={scope}
           refreshing={refreshing && sections.length > 0}
-          onRefresh={() => void refresh()}
+          onRefresh={() => void refresh(true)}
           renderSectionHeader={({ section }) => (
             <Section.ListHeader first={section.key === sections[0]?.key}>
               <Section.Header accessibilityRole="header" title={section.title} />

@@ -42,16 +42,20 @@ export function useSharedSessionDesktopTasks(
  * identity when streaming text updates leave the extracted files and desktop tasks unchanged.
  */
 export function useSessionDesktopTasks(
-  sessionId: string,
+  sessionId = '',
   messages: readonly MessageListItem[] = EMPTY_MESSAGES,
 ): SessionDesktopTasksSnapshot {
   const { data } = useQuery('/agent-sessions/:sessionId/messages/resources', {
+    enabled: Boolean(sessionId),
     params: { sessionId },
     queryKey: [...queryKeys.agentSessions.messages(sessionId), 'resources'],
   });
   const { remoteSessions, fileEntryIds } = useMemo(
-    () => reconcileChatArtifactsDrawer(data, messages),
-    [data, messages],
+    () =>
+      sessionId
+        ? reconcileChatArtifactsDrawer(data, messages)
+        : { remoteSessions: [], fileEntryIds: [] },
+    [sessionId, data, messages],
   );
   const views = useDesktopTaskPipViews(remoteSessions);
   const rawSessions = useMemo(() => {
@@ -81,38 +85,23 @@ export function useSessionDesktopTasks(
   return stable;
 }
 
-function ActiveSessionDesktopTasksProvider({
+/**
+ * Keep the same parent around the transcript and composer when a draft gets its session ID.
+ * Only a live session shares a task query and observers between the drawer and quick bar.
+ */
+export function SessionDesktopTasksProvider({
   children,
   messages,
   sessionId,
 }: {
-  children?: ReactNode;
-  messages: readonly MessageListItem[];
-  sessionId: string;
-}) {
-  const snapshot = useSessionDesktopTasks(sessionId, messages);
-  const value = useMemo<SharedSessionDesktopTasks>(
-    () => ({ sessionId, fileEntryIds: snapshot.fileEntryIds, sessions: snapshot.sessions }),
-    [sessionId, snapshot],
-  );
-  return createElement(SessionDesktopTasksContext, { value }, children);
-}
-
-/**
- * Owns one shared session desktop-task query and observer set for both `ChatArtifactsDrawer` and
- * `DesktopTaskQuickBar` while keeping their surrounding chat subtree out of task-update re-renders.
- */
-export function SessionDesktopTasksProvider({
-  children,
-  enabled,
-  messages = EMPTY_MESSAGES,
-  sessionId,
-}: {
   children: ReactNode;
-  enabled: boolean;
   messages?: readonly MessageListItem[];
   sessionId?: string;
 }) {
-  if (!enabled || !sessionId) return children;
-  return createElement(ActiveSessionDesktopTasksProvider, { messages, sessionId }, children);
+  const snapshot = useSessionDesktopTasks(sessionId, messages);
+  const value = useMemo(
+    () => (sessionId ? { sessionId, ...snapshot } : null),
+    [sessionId, snapshot],
+  );
+  return createElement(SessionDesktopTasksContext, { value }, children);
 }

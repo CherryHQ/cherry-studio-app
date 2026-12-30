@@ -307,7 +307,8 @@ export function RemoteConversationBody({
     generation: number;
   }>(() => ({ agentRef: agent?.ref, generation: 0 }));
   let composerGeneration = composerAgentKey.generation;
-  if (agent?.ref && composerAgentKey.agentRef !== agent.ref) {
+  // Navigation owns the conversation identity. Only a draft Agent switch resets local pickers.
+  if (!existing && agent?.ref && composerAgentKey.agentRef !== agent.ref) {
     composerGeneration = composerAgentKey.agentRef
       ? composerAgentKey.generation + 1
       : composerAgentKey.generation;
@@ -479,7 +480,7 @@ export function RemoteConversationBody({
                   sessionId={target.sessionId}
                   interactionSnapshot={interactionSnapshot}
                   conversationStatus={conversationStatus}
-                  composerKey={existing ? 'session' : composerGeneration}
+                  composerKey={composerGeneration}
                   hasSession={Boolean(session)}
                   workspaceId={snapshot.workspaceId}
                   workspaceKind={snapshot.workspaceKind}
@@ -491,6 +492,7 @@ export function RemoteConversationBody({
                   draftId={activeDraftId}
                   draftKey={draftKey}
                   agent={agent}
+                  agentAvatarUri={assistantAvatarUri}
                   selectedModel={modelSelection.model}
                   setModel={modelSelection.setModel}
                   draftState={draft.state}
@@ -571,7 +573,7 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
     ComponentProps<typeof ConversationInteractionHost>,
     'composerDockProps' | 'isSheet' | 'sessionId'
   > & {
-    composerKey: string | number;
+    composerKey: number;
     conversationStatus: ReactNode;
     interactionSnapshot: ComponentProps<typeof ConversationInteractionHost>['snapshot'];
   }) {

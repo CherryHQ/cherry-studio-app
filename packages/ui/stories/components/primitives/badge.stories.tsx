@@ -27,8 +27,10 @@ function ThemePreview({
           <View className="flex-row flex-wrap items-center gap-2">
             <Badge label="GPT-5.6" />
             <Badge label="Local" />
+            <Badge label="Scheduled" tone="info" />
             <Badge label="Connected" tone="positive" />
             <Badge icon={TriangleAlertIcon} label="Rate limit" tone="warning" />
+            <Badge label="Offline" tone="error" />
           </View>
           <View className="max-w-48">
             <Badge label="Truncated enterprise workspace environment label" truncate />

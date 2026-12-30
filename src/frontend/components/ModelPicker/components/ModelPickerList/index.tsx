@@ -211,6 +211,7 @@ export function ModelPickerList({
 function renderProviderIcon({ provider }: ModelPickerFastScrollAnchor, size: number) {
   return (
     <ProviderAvatar
+      avatarUri={provider.avatarUri}
       builtinOnly={provider.builtinOnly}
       logoKey={provider.logoKey}
       presetProviderId={provider.presetProviderId}

@@ -67,9 +67,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
             failed.current.set(key, save);
             toast.show({
               label: t(
-                key === 'avatarUri' || key === 'avatar'
-                  ? 'agent.toast.avatarSaveFailed'
-                  : 'agent.toast.saveFailed',
+                key === 'avatar' ? 'agent.toast.avatarSaveFailed' : 'agent.toast.saveFailed',
               ),
               variant: 'danger',
             });
@@ -128,7 +126,8 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
 
       if (key === 'avatarUri') {
         if (typeof value === 'string' && value) {
-          schedule(key, () => setAgentAvatar(agentId, value));
+          // A photo, a preset and an emoji supersede one another, including on retry.
+          schedule('avatar', () => setAgentAvatar(agentId, value));
         }
       } else if (key === 'avatar') {
         if (typeof value === 'string') {

@@ -69,8 +69,9 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
           <ToolApprovalArguments value={approval.input} />
         </>
       );
+    case 'browser':
     case 'generic':
-      return <MessageDetailValue title={t('chat.tool.arguments')} value={presentation.input} />;
+      return <MessageDetailValue title={t('chat.tool.arguments')} value={approval.input} />;
   }
 }
 

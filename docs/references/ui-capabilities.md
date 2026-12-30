@@ -13,11 +13,14 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | --- | --- |
 | Standard action, stateful action, grouped chrome toolbar, fixed primary action with a hint, or custom press target | `Button`, `ButtonGroup`, `PageAction`, `TactilePressable` |
 | Selectable chip or static tag | `Chip`, `Badge` |
+| Short lists with optional numbering, rich rows and a local preview | `ContentList` |
+| Inline advice and decorative symbols | `NoticeLine`, `Glyph` |
 | Text roles, validation and editable input | `Typography`, `TextField`, `Input`, `NumericInput` |
 | Grouped settings, compact values and protected actions | `Section`, `ValueRow`, `LockedGroup`, `LockedTrigger` |
 | One choice, binary state, bounded value or calendar range | `RadioGroup`, `Switch`, `Slider`, `Stepper`, `DateRangePicker` |
 | Search within a picker, a field or a page of grouped results | `Picker`, `SearchField`, `SearchPanel` |
 | Short choices, indexed collections or icon selection | `OptionPickerBottomSheet`, `IndexedPicker`, `IconPickerBottomSheet` |
+| Controlled emoji search, categories and single selection inside a page or sheet | `EmojiGrid` |
 | Reorder by drag or edit toolbar actions accessibly | `Sortable`, `useSortableScrollController`, `ActionEditor` |
 | Sheet, scrolling sheet content, or page form with fixed actions | `BottomSheet`, `SheetContent`, `FormPage` |
 | Blocking decision, confirmation prompt or anchored explanation | `Dialog`, `useAlert`, `InfoPopover` |
@@ -37,10 +40,12 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Dictation, voice feedback and playback | `RecordingControl`, `VoiceVisualizer`, `PlaybackBar` |
 | Browse files, select folders or read documents | `FileCollection`, `FileTree`, `DocumentReader`, `FilePreview` |
 | Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
+| Interactive answer layouts, controls, charts, status and cited media | `CardContent` |
 | Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
 | Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
-| Usage trends, composition or a single limit | `Analytics`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
+| Single metrics with changes, usage trends, composition or a limit | `Analytics`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
+| Adaptive tables with rich cells, local sorting, category filtering and row actions | `Analytics` |
 
 ## Charts
 
@@ -51,11 +56,11 @@ Pure-display mobile chart primitives (no gestures, no animations):
 | Use case | Public exports |
 | --- | --- |
 | Conclusion-first header wrapper | `ChartFrame` |
-| Vertical bars (single, signed, stacked segments) with peak emphasis | `BarChart` |
+| Signed vertical bars, grouped comparisons and stacked series | `BarChart` |
 | Single or multi-series trend lines on a shared scale with global peak labels | `LineChart` |
 | Single-series area trend with gradient fill and gap breaking | `AreaChart` |
 | Donut breakdown with center total and legend shares | `DonutChart` |
-| Read-only horizontal ranking bars scaled to the largest value | `RankingBarChart` |
+| Horizontal rankings with an optional signed scale | `RankingBarChart` |
 | Compact inline sparkline beside start and end values | `SparklineChart` |
 | Shared empty state, single-value state, palette and scale helpers | `ChartEmpty`, `ChartSingleValue`, `sharedScale`, `measureAxis`, `pickBarLabelIndices`, `pickMultiSeriesKeyPoints` |
 
@@ -81,7 +86,7 @@ keep hit testing on the outer target and scale the content. Keep gesture-specifi
 | Token-backed surface with platform glass fallback | `Surface` |
 | Progressive edge blur, scroll shadow or directional fade | `ProgressiveBlur`, `ScrollShadow`, `EdgeScrim` |
 | Backdrop blur and the Android target wrapping sampled content | `BlurBackdrop`, `BlurTargetView` |
-| System support plus effect API availability, live capability hook, or iOS reduce transparency preference | `supportsLiquidGlass`, `isLiquidGlassAvailable`, `useGlassCapabilities`, `useLiveReducedTransparency` |
+| System support plus effect API availability, live capability hook, or iOS reduce transparency preference | `supportsLiquidGlass`, `useGlassCapabilities`, `useLiveReducedTransparency` |
 | Toolbar edge protection or keyboard-aware conversation edges | `EdgeGuard`, `TranscriptEdges` |
 
 ## Layout
@@ -155,6 +160,12 @@ rotor motors automatically; see [Hardware-Tiered Interaction Haptics System](./h
 | Reset transient feedback when a row is recycled | `useTransientValue`, `feedbackDuration` |
 
 ## Enforcement
+
+The generative UI renderer and its chat media and message slots use the CherryUI card components.
+`pnpm ui:check-boundaries` rejects native, layout, icon and lower-level component imports, JSX
+spreads, presentation attributes and nested style keys in those adapters. Forward validated model
+choices unchanged. CherryUI owns their defaults, including row layout, markers and button variants.
+The interactive program, shared schemas and text projections cannot render JSX or import UI components.
 
 - [Oxlint configuration](../../scripts/oxlint/cherryUiConfig.mts) defines the product and package
   boundaries for presentation, imports and motion. Keep feature state, content, actions and

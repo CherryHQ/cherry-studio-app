@@ -167,7 +167,7 @@ export function AgentCreateWorking({
   return (
     <ScrollView
       alwaysBounceVertical={false}
-      contentContainerClassName="grow justify-center px-4 py-8"
+      contentContainerClassName="px-4 py-8"
       showsVerticalScrollIndicator={false}
       testID="agent-create-working-view"
     >

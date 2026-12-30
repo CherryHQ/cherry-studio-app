@@ -206,12 +206,12 @@ export function mainModuleStackRouterOverride(
 ): Pick<ModuleStackRouter, 'getStateForAction'> {
   return {
     getStateForAction(state, action, options) {
-      const topEntry = (state as ModuleStackState).crossTabReturnEntries?.at(-1);
+      const returnKey = getCrossTabReturnKey(state);
       if (
         action.type === 'GO_BACK' &&
         (!action.target || action.target === state.key) &&
-        topEntry &&
-        state.routes[state.index]?.key === topEntry.key
+        returnKey !== undefined &&
+        state.routes[state.index]?.key === returnKey
       ) {
         // The tabs router owns the back step from a cross-tab entry.
         return RouterActionHandling.Unhandled;
@@ -253,21 +253,8 @@ export function mainModuleStackRouterOverride(
   };
 }
 
-export function withCrossTabStackOptions<TOptions extends Record<string, unknown>>(
-  options: TOptions,
-) {
-  return ({
-    navigation,
-    route,
-  }: {
-    navigation: { getState: () => Readonly<NavigationState> | undefined };
-    route: { key?: string };
-  }): TOptions & { gestureEnabled?: boolean } => {
-    if (route.key === undefined) return options;
-    const state = navigation.getState() as ModuleStackState | undefined;
-    const topEntry = state?.crossTabReturnEntries?.at(-1);
-    return topEntry?.key === route.key ? { ...options, gestureEnabled: false } : options;
-  };
+export function getCrossTabReturnKey(stack: ModuleStackState | undefined) {
+  return stack?.crossTabReturnEntries?.at(-1)?.key;
 }
 
 export function mainTabsRouterOverride(
@@ -286,8 +273,12 @@ export function mainTabsRouterOverride(
       }
 
       const payload = action.payload;
-      const isPopNavigate =
-        action.type === 'NAVIGATE' && Boolean(payload && 'pop' in payload && payload.pop === true);
+      // Expo sets pop on incoming links. With only chat in history, dismissing it
+      // would erase the return path and let Android Back close the activity.
+      const shouldDismissOnNavigate =
+        action.type === 'NAVIGATE' &&
+        Boolean(payload && 'pop' in payload && payload.pop === true) &&
+        !(previousRoute?.name === '(chat)' && state.history?.length === 1);
       const isNavigateToChat =
         action.type === 'NAVIGATE' &&
         Boolean(payload && 'name' in payload && payload.name === '(chat)');
@@ -308,7 +299,7 @@ export function mainTabsRouterOverride(
       if (!isActionHandled(result)) {
         return result;
       }
-      if (isPopTo || isPopNavigate || isNavigateToChat || isReplaceToChat) {
+      if (isPopTo || shouldDismissOnNavigate || isNavigateToChat || isReplaceToChat) {
         const dismissed = dismissTabHistory(state, result.state);
         const focusedRoute = dismissed.routes[dismissed.index];
         if (!isPopTo && hasDestinationState && focusedRoute) {

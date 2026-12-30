@@ -68,7 +68,7 @@ export type MobileAgentHostPorts = {
     discard(): void;
     notifyTranscript(sessionId: string): void;
   };
-  /** Throwing, idempotent delivery. Pi retains a receipt until this writer succeeds. */
+  /** True only after commit, including replay of a previously recorded request. */
   recordDurableUsage?(
     owner: RuntimeUsageOwner,
     report: RuntimeUsageReport,
@@ -77,7 +77,7 @@ export type MobileAgentHostPorts = {
       agentName: string | null;
       assistantMessageId: string | null;
     },
-  ): Promise<void>;
+  ): Promise<boolean>;
   agents: AgentDefinitionSource;
   appLanguage: () => LanguageVarious;
   documentParserMode: () => DocumentParserMode;

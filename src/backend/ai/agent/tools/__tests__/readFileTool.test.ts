@@ -1035,10 +1035,12 @@ describe('readFileTool', () => {
     );
 
     const oversized = createFiles('x', READ_FILE_MAX_SOURCE_BYTES + 1);
-    expectError(
-      await execute(createReadFileTool(oversized, IN_SCOPE), { file_entry_id: FILE_ID }),
-      'limit',
-    );
+    const result = await execute(createReadFileTool(oversized, IN_SCOPE), {
+      file_entry_id: FILE_ID,
+      limit: 1,
+    });
+    expectError(result, 'limit');
+    expectError(result, 'scan_text');
     expect(oversized.readAsBytes).not.toHaveBeenCalled();
 
     const binary = createFiles(Uint8Array.from([65, 0, 66]));

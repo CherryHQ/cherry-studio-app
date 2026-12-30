@@ -102,7 +102,7 @@ export function ProviderValueSheet({
             accessibilityLabel={label}
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCapitalize === 'sentences'}
-            autoFocus
+            autoFocus={open}
             disabled={isSaving}
             keyboardType={keyboardType}
             multiline={multiline}

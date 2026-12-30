@@ -5,11 +5,12 @@ import {
   SelectionIndicator,
   Typography,
 } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 
+import { SkillMark } from '@/frontend/components/SkillMark';
 import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
@@ -145,7 +146,24 @@ function CherryinSkill({ id }: { id: string }) {
         )
       }
     >
-      <Typography.Body selectable>{description}</Typography.Body>
+      <ContentStack gap="group">
+        <Inline gap="group">
+          <SkillMark
+            domain={data.domain}
+            githubRepoUrl={data.githubRepoUrl}
+            icon={data.icon}
+            size="large"
+            sourceUrl={data.sourceUrl}
+          />
+          <ContentStack gap="tight" size="remaining">
+            <Typography.SectionTitle accessibilityRole="header" selectable>
+              {name}
+            </Typography.SectionTitle>
+            {data.author ? <Typography.Description>{data.author}</Typography.Description> : null}
+          </ContentStack>
+        </Inline>
+        <Typography.Body selectable>{description}</Typography.Body>
+      </ContentStack>
       <Section title={t('skills.detail.about')}>
         <Section.Item
           label={t('skills.detail.author')}

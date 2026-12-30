@@ -6,7 +6,9 @@ import type { ViewInstance } from 'react-native';
 
 import { useOpenFileEntry, FileEntryIcon } from '@/frontend/components/FileEntryPreview';
 import { useFileEntryPages } from '@/frontend/hooks/file';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
+import type { ResolvedFile } from '@/shared/contracts/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { useCreateFileFolder } from '../useCreateFileFolder';
@@ -18,12 +20,11 @@ type WorkspaceRow =
   | { kind: 'files'; folderId: string; depth: number; hasChildFolders: boolean };
 
 type WorkspaceListExtraData = {
-  allowFilePreview: boolean;
+  previewFile?: (file: ResolvedFile) => void;
   expandedIds: ReadonlySet<string>;
   isActive: boolean;
   selectedId: string | null;
   isSaving: boolean;
-  onOpenPreview?: () => void;
   onSelect: (id: string | null) => void | Promise<void>;
   onToggle: (id: string) => void;
 };
@@ -71,6 +72,12 @@ export function FileWorkspaceFolderSheet({
   const { t } = useI18n();
   const focused = useIsFocused();
   const isSheetOpen = open && focused;
+  // The sheet body renders in a root portal. Capture navigation in the owning screen.
+  const { openFileEntry } = useOpenFileEntry();
+  const previewFile = useCommittedCallback((file: ResolvedFile) => {
+    // Only an in-place preview would be covered by this sheet.
+    if (openFileEntry(file) === 'pane') onOpenPreview?.();
+  });
   const { requestCreate, isCreating } = useCreateFileFolder(null);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(() => {
@@ -107,12 +114,11 @@ export function FileWorkspaceFolderSheet({
   }, []);
   const listExtraData = useMemo<WorkspaceListExtraData>(
     () => ({
-      allowFilePreview,
+      previewFile: allowFilePreview ? previewFile : undefined,
       expandedIds,
       isActive: isSheetOpen,
       selectedId: selectedFolderId,
       isSaving,
-      onOpenPreview,
       onSelect,
       onToggle: toggleFolder,
     }),
@@ -122,7 +128,7 @@ export function FileWorkspaceFolderSheet({
       isSheetOpen,
       selectedFolderId,
       isSaving,
-      onOpenPreview,
+      previewFile,
       onSelect,
       toggleFolder,
     ],
@@ -194,12 +200,11 @@ function renderWorkspaceRow({ item, extraData }: LegendListRenderItemProps<Works
     return (
       <WorkspaceFolderFiles
         key={item.folderId}
-        allowFilePreview={data.allowFilePreview}
         depth={item.depth}
         enabled={data.isActive}
         folderId={item.folderId}
         hasChildFolders={item.hasChildFolders}
-        onOpenPreview={data.onOpenPreview}
+        previewFile={data.previewFile}
       />
     );
   }
@@ -276,22 +281,19 @@ function workspaceRowType(row: WorkspaceRow) {
 }
 
 function WorkspaceFolderFiles({
-  allowFilePreview,
   depth,
   enabled,
   folderId,
   hasChildFolders,
-  onOpenPreview,
+  previewFile,
 }: {
-  allowFilePreview: boolean;
   depth: number;
   enabled: boolean;
   folderId: string;
   hasChildFolders: boolean;
-  onOpenPreview?: () => void;
+  previewFile?: (file: ResolvedFile) => void;
 }) {
   const { t } = useI18n();
-  const { openFileEntry } = useOpenFileEntry();
   const query = useFileEntryPages({ folderId, enabled });
 
   return (
@@ -305,18 +307,13 @@ function WorkspaceFolderFiles({
             disabled={!item.uri}
             preview={<FileEntryIcon item={item} inline />}
             action={
-              allowFilePreview
+              previewFile
                 ? {
                     label: item.uri
                       ? t('workspace.preview', { name })
                       : `${name}, ${t('filePreview.unavailable')}`,
                     onPress: () => {
-                      // Give way only to a preview that would sit beneath this sheet.
-                      if (
-                        item.uri &&
-                        openFileEntry({ entry: item.entry, uri: item.uri }) === 'pane'
-                      )
-                        onOpenPreview?.();
+                      if (item.uri) previewFile({ entry: item.entry, uri: item.uri });
                     },
                     testID: `file-workspace-preview-${item.entry.id}`,
                   }

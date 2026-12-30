@@ -59,12 +59,22 @@ translates messages, and responds to agent tool/user-question sheets.
 
 ### Interactive browsing
 
-- After approving a browser task in chat, keep typing a draft. The page must stay hidden until
-  you tap `testID:browser-activity`. Pause with `testID:browser-pause` or stop with `testID:browser-stop`.
-- In `testID:browser-panel` the blue frame glows during agent control and stays still during manual control.
-  Tap the status on the floating toolbar to move it away from a link. Tap `testID:browser-take` to
-  interact privately. Hide and reopen the sheet. It must retain the same page and manual control.
-  Tap `testID:browser-resume` to hand back or `testID:browser-panel-stop` to end browsing.
+- In default mode, the opening prompt names the website and purpose. After a successful open,
+  additional tabs at the same origin in that turn need no new approval. A new turn asks again.
+  Automatic approval skips the opening prompt. Both modes keep the task to one origin and four tabs.
+- A simple same-origin search can open results without handing over the page. Signing in and
+  submitting other forms still require user control.
+- Watch `testID:browser-activity` inside the current assistant reply. Scrolling, navigating and
+  switching tabs should update the same live preview. Check that the input stays clear while typing
+  and that browser calls contribute neither tool rows nor counts to the transcript.
+- Tap the preview to open `testID:browser-panel`. The same tab should expand without reloading.
+  The floating bar shows the original task and who has control. Tap the task to move the bar
+  between the bottom and top edges without changing control or resizing the page.
+  The assistant keeps control until you tap `testID:browser-take` or accept a request to sign in.
+  Close the panel during manual control. The preview should hide the page. Reopen the panel and
+  check that the page is still private and editable. Tap `testID:browser-resume` to hand it back.
+- After the turn ends, only the answer and any unrelated work should remain. Reopening the chat
+  must not restore a live page from a saved tool call.
 - Check backgrounding, switching conversations and returning. No automatic handback, duplicate
   click or cross-session activity should occur. Capture requires a separate in-app decision.
 

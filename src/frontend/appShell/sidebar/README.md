@@ -39,10 +39,13 @@ current local chat, so its previews can add files to that chat.
 
 The floating dock insets from the sidebar's leading safe area only. The column sits at the window's
 leading edge, so a trailing safe area such as an iPhone Duo's status bar never reaches it.
-`Drawer.Body` ends its scroll viewport above the measured dock and bottom padding. Only the list's
-last 16 points fade on a plain background. With a photo the list stops 8 points above the
-controls, leaving the artwork visible across the dock. `Drawer.Panel` wraps `Drawer.Body`, `Drawer.Header`,
-and `Drawer.Footer` in a `ProgressiveBlur.Scope`. On iOS 26+, `Drawer.Header` attaches official
+On a plain background, `Drawer.Body` extends beneath the transparent floating `Drawer.Footer` with
+bottom padding that keeps the final row reachable above the dock; with a photo, the list clips
+above the controls while the artwork stays visible behind them. `Drawer.Footer` mounts a subtle
+bottom `ProgressiveBlur` and native `ProgressiveBlur.EdgeContainer`, leaving the dock row
+transparent between the left and right pill surfaces. `Drawer.Panel` wraps `Drawer.Body`,
+`Drawer.Header`, and `Drawer.Footer` in a `ProgressiveBlur.Scope`. On iOS 26+, `Drawer.Header`
+attaches official
 UIKit `UIScrollEdgeElementContainerInteraction` via `ProgressiveBlur.EdgeContainer` to
 `Drawer.Body`'s `UIScrollView`; on Android API 31+, `Drawer.Header`'s `ProgressiveBlur` and
 floating `Surface` buttons sample `Drawer.Body`'s single GPU `RenderNode`.
@@ -147,9 +150,9 @@ renaming and removal stay in Settings. The Conversations/Agents menu only switch
 `SidebarDesktopSource` owns only connection framing.
 The original local sidebar is the visual and interaction baseline across sources. Agent headers
 keep the full-width avatar/name/disclosure row. The bottom dock groups the avatar, subscription
-or usage action and Settings on the left. The group shares a glass capsule only over a photo.
-The separate New chat button on the right opens a
-draft for the current source. In wide-rail mode the rail owns account and Settings actions.
+or usage action and Settings in one `chrome` pill capsule on the left, paired with the separate New
+chat pill on the right over the transparent floating dock row. In wide-rail mode the rail owns
+account and Settings actions.
 
 The avatar opens sign-in or the account menu. Eligible guests and free accounts can open the
 subscription page directly. Once Cloud confirms a paid entitlement, the dock and menu use the

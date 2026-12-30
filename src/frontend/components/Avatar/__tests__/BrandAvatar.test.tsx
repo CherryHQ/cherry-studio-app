@@ -180,6 +180,67 @@ describe('BrandAvatar', () => {
     );
   });
 
+  it('uses a caller-supplied avatarUri in ProviderAvatar without querying local provider storage', () => {
+    mockUseProviderAvatar.mockReturnValue('file:///local.png');
+
+    render(
+      <ProviderAvatar
+        avatarUri="file:///remote-agent.webp"
+        builtinOnly
+        providerId="local-agent:claude"
+        providerName="Claude Code"
+      />,
+    );
+
+    expect(mockUseProviderAvatar).toHaveBeenCalledWith(undefined);
+    expect(mockPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ uri: 'file:///remote-agent.webp' }),
+    );
+  });
+
+  it('uses iconModelId when provided and falls back to fallbackAvatarUri only when built-in icons miss', () => {
+    render(
+      <ModelAvatar
+        builtinOnly
+        fallbackAvatarUri="file:///remote-agent.webp"
+        iconModelId="claude"
+        model={{ modelId: 'sonnet', name: 'Sonnet', providerId: 'local-agent:claude' }}
+      />,
+    );
+
+    expect(mockIcon).toHaveBeenCalled();
+    expect(mockPhoto).not.toHaveBeenCalled();
+
+    jest.clearAllMocks();
+    render(
+      <ModelAvatar
+        builtinOnly
+        fallbackAvatarUri="file:///remote-agent.webp"
+        model={{ modelId: 'default', name: 'Default', providerId: 'local-agent:claude' }}
+      />,
+    );
+
+    expect(mockIcon).not.toHaveBeenCalled();
+    expect(mockPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({ uri: 'file:///remote-agent.webp' }),
+    );
+
+    jest.clearAllMocks();
+    mockResolveProviderIcon.mockReturnValue({ dark: 2, light: 1 });
+    render(
+      <ModelAvatar
+        builtinOnly
+        fallbackAvatarUri="file:///remote-agent.webp"
+        model={{ modelId: 'custom-unknown', name: 'Custom', providerId: 'openai' }}
+      />,
+    );
+
+    expect(mockPhoto).not.toHaveBeenCalled();
+    expect(mockIcon).toHaveBeenCalledWith(
+      expect.objectContaining({ source: expect.objectContaining({ light: 1 }) }),
+    );
+  });
+
   function render(element: React.ReactElement) {
     act(() => {
       renderer = create(element);

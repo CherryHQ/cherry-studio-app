@@ -69,7 +69,9 @@ export function buildAgentDto(
   return {
     ok: true,
     value: {
-      ...(isCreateAgentAvatarLiteral(form.avatar) ? { avatar: form.avatar } : {}),
+      ...(!form.avatarUri && isCreateAgentAvatarLiteral(form.avatar)
+        ? { avatar: form.avatar }
+        : {}),
       ...(form.mode === 'standard' && form.defaultSshProfileId
         ? { defaultSshProfileId: form.defaultSshProfileId }
         : {}),

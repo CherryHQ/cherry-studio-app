@@ -207,7 +207,6 @@ export const BUILT_IN_TOOL_CATALOG = {
   http_request: spec('ask'),
   browser_open: spec('ask', {
     delegatable: false,
-    autoApprovalEligible: false,
     platforms: ['ios', 'android'],
   }),
   browser_use: spec('auto', {

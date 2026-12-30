@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { type SharedValue, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { toolbarMetrics } from './toolbar-metrics';
+
 /** Preserve the last measured header under an overlay. Selection temporarily replaces the input. */
 export function useTranscriptInsets({
   reportedHeaderHeight,
@@ -30,6 +32,9 @@ export function useTranscriptInsets({
   // A newly opened transcript starts at the most recent turn.
   const scrollProgress = useSharedValue(1);
   const { top: statusBarInset } = useSafeAreaInsets();
+  // The avatar and name pill hang below the navigation bar. Inline headers already own their space.
+  const topInset =
+    topInsetOverride ?? Math.max(headerHeight, statusBarInset + toolbarMetrics.hangingRowHeight);
   const bottomAccessoryHeight = useDerivedValue(
     () => selectionFooterHeight ?? composerInset?.get() ?? 0,
   );
@@ -42,6 +47,6 @@ export function useTranscriptInsets({
     statusBarInset,
     bottomAccessoryHeight,
     visualBottomAccessoryHeight,
-    contentTopInset: (topInsetOverride ?? headerHeight) + speechInset,
+    contentTopInset: topInset + speechInset,
   };
 }

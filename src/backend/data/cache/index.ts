@@ -145,6 +145,18 @@ export class CacheService extends BaseService {
     ) as BackendPersistCacheSchema[K];
   }
 
+  /** Callers that need a durable checkpoint must distinguish a failed read from an empty key. */
+  ensurePersisted(key: BackendPersistCacheKey): void {
+    this.assertReady();
+    if (this.failedPersistKeys.has(key)) {
+      this.setPersist(key, this.getPersist(key));
+      if (this.failedPersistKeys.has(key)) throw new Error(`Failed to persist cache key "${key}"`);
+    } else if (!this.persist.has(key)) {
+      // A read error at startup leaves the key absent. Retry before using its default.
+      this.loadPersistKey(key);
+    }
+  }
+
   setPersist<K extends BackendPersistCacheKey>(key: K, value: BackendPersistCacheSchema[K]): void {
     this.assertReady();
     const oldValue = this.getPersist(key);
@@ -234,10 +246,29 @@ export class CacheService extends BaseService {
   }
 
   resetForRestore(): void {
-    for (const key of this.storage.getAllKeys()) this.storage.delete(key);
+    // The receiving device keeps its analytics identity and unacknowledged reports.
+    for (const key of this.storage.getAllKeys()) {
+      if (key !== 'analytics.delivery') this.storage.delete(key);
+    }
     this.memory.clear();
     this.persist.clear();
     this.failedPersistKeys.clear();
+  }
+
+  private loadPersistKey(key: BackendPersistCacheKey): void {
+    const stored = this.storage.getString(key);
+    if (stored === undefined) return;
+    try {
+      const value = JSON.parse(stored) as BackendPersistCacheSchema[typeof key];
+      if (deepEqual(value, DefaultBackendPersistCache[key])) {
+        this.storage.delete(key);
+      } else {
+        this.persist.set(key, value);
+      }
+    } catch (error) {
+      logger.error(`Dropping corrupted backend cache entry "${key}"`, error as Error);
+      this.storage.delete(key);
+    }
   }
 
   private loadPersist(): void {
@@ -245,28 +276,10 @@ export class CacheService extends BaseService {
     const schemaKeys = Object.keys(DefaultBackendPersistCache) as BackendPersistCacheKey[];
 
     for (const key of schemaKeys) {
-      let stored: string | undefined;
       try {
-        stored = this.storage.getString(key);
+        this.loadPersistKey(key);
       } catch (error) {
         logger.error(`Failed to read backend cache key "${key}"`, error as Error);
-        continue;
-      }
-
-      if (stored === undefined) {
-        continue;
-      }
-
-      try {
-        const value = JSON.parse(stored) as BackendPersistCacheSchema[typeof key];
-        if (deepEqual(value, DefaultBackendPersistCache[key])) {
-          this.storage.delete(key);
-        } else {
-          this.persist.set(key, value);
-        }
-      } catch (error) {
-        logger.error(`Dropping corrupted backend cache entry "${key}"`, error as Error);
-        this.storage.delete(key);
       }
     }
 

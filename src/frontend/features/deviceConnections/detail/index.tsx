@@ -11,7 +11,6 @@ import {
 import { RouteHeader } from '@/frontend/appShell/header';
 import { remoteChatHref } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
-import { useOptionalNavigationShell } from '@/frontend/appShell/navigationShell/state';
 import { useCloseCoveredSidebar } from '@/frontend/appShell/sidebar';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
 import { SettingsScrollPage } from '@/frontend/components/SettingsScrollPage';
@@ -23,14 +22,14 @@ import {
 import { useI18n } from '@/frontend/i18n';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 
+import { useDeviceConnectionsBaseRoute } from '../usePairingNavigation';
+
 export function DeviceConnectionDetailScreen() {
   const { connectionId } = useLocalSearchParams<{ connectionId?: string }>();
   const { t } = useI18n();
   const router = useRouter();
-  const shell = useOptionalNavigationShell();
+  const baseRoute = useDeviceConnectionsBaseRoute();
   const closeCoveredSidebar = useCloseCoveredSidebar();
-  const baseRoute =
-    shell?.activeDestination === 'devices' ? '/devices' : '/settings/device-connections';
   const { alert } = useAlert();
   const { toast } = useToast();
   const { connection, error, isLoading, refetch } = useDesktopConnection(connectionId);

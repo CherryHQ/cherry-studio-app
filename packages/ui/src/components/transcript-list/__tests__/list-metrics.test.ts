@@ -1,5 +1,6 @@
 import {
   getMessageListScrollProgress,
+  getScrollButtonDistance,
   isMessageListLiveTailInView,
   isScrollToBottomButtonHidden,
   SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
@@ -29,26 +30,30 @@ describe('isMessageListLiveTailInView', () => {
 });
 
 describe('isScrollToBottomButtonHidden', () => {
+  test('does not count elastic overscroll as readable content above the first row', () => {
+    for (const offset of [0, -1, -64]) {
+      expect(getScrollButtonDistance(offset, 380, 400)).toBe(0);
+      expect(getScrollButtonDistance(offset, 432, 400)).toBe(32);
+      expect(getScrollButtonDistance(offset, 433, 400)).toBe(33);
+    }
+  });
+
   test('hides the button within the threshold of the live edge and reveals it beyond that', () => {
     const viewport = 800;
     const content = 2000;
     const atEnd = content - viewport;
 
-    expect(isScrollToBottomButtonHidden(atEnd, content, viewport)).toBe(true);
-    expect(
+    const hidden = (distance: number, wasHidden: boolean) =>
       isScrollToBottomButtonHidden(
-        atEnd - SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
-        content,
-        viewport,
-      ),
-    ).toBe(true);
-    expect(
-      isScrollToBottomButtonHidden(
-        atEnd - SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD - 1,
-        content,
-        viewport,
-      ),
-    ).toBe(false);
+        getScrollButtonDistance(atEnd - distance, content, viewport),
+        wasHidden,
+      );
+    const edge = SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD;
+    expect(hidden(0, false)).toBe(true);
+    expect(hidden(edge, false)).toBe(true);
+    expect(hidden(edge + 1, false)).toBe(false);
+    expect(hidden(edge + 1, true)).toBe(true);
+    expect(hidden(edge + 2, true)).toBe(false);
   });
 });
 

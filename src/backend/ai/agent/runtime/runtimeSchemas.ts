@@ -29,6 +29,15 @@ export const RuntimeContextCheckpointSchema: z.ZodType<RuntimeContextCheckpoint>
   .object({
     version: z.literal(1),
     anchorTurnId: z.string().min(1),
+    promptMode: z.enum(['managed', 'raw']).optional(),
+    summaryBoundaryUserMessageId: z.string().min(1).optional(),
+    replayFromUserMessageId: z.string().min(1).optional(),
     payload: RuntimeJsonValueSchema,
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ promptMode, summaryBoundaryUserMessageId: summary, replayFromUserMessageId: replay }) => {
+      if (!promptMode) return !summary && !replay;
+      return !summary || !replay || summary === replay;
+    },
+  );

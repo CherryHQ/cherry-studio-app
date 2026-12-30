@@ -2,12 +2,8 @@ export { SurfaceStatusBar as AppStatusBar } from '@cherrystudio/ui/shell';
 export { BackgroundKeyboardDismissBridge } from './BackgroundKeyboardDismissBridge';
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
-export { MainTabsNavigator } from './MainTabsNavigator';
-export {
-  mainModuleStackRouterOverride,
-  mainTabsRouterOverride,
-  withCrossTabStackOptions,
-} from './mainTabsRouter';
+export { MainTabsNavigator, useModuleStackOptions } from './MainTabsNavigator';
+export { mainModuleStackRouterOverride, mainTabsRouterOverride } from './mainTabsRouter';
 export { NavCardBadge } from './NavCardBadge';
 export { NavigationShellProvider } from './NavigationShellProvider';
 export { NavIcon } from './NavIcon';

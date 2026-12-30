@@ -88,7 +88,9 @@ describe('Composer Liquid Glass (iOS 26+)', () => {
     expect(glassViews[0].props.isInteractive).toBeUndefined();
 
     const shadow = renderer!.root.find(
-      (node) => node.type === View && node.props.className === 'ios:shadow-field android:shadow-sm',
+      (node) =>
+        node.type === View &&
+        node.props.className === 'shadow-sm shadow-constant-black/8 dark:shadow-constant-black/35',
     );
     expect(shadow.findByType('GlassView' as never)).toBe(glassViews[0]);
     expect(StyleSheet.flatten(shadow.props.style)).toMatchObject({

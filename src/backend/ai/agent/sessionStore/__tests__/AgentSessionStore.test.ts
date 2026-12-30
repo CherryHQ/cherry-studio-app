@@ -2141,10 +2141,173 @@ describe('SqliteAgentSessionStore conformance', () => {
       referencedFileEntryIds: expect.arrayContaining([INPUT_FILE_ID, ARTIFACT_FILE_ID]),
     });
     expect(tail.history.map((message) => message.turnId)).toEqual([second.turnId, second.turnId]);
+    expect(await store.hasTextOnlyPrefix(session.id, second.userMessage.id)).toBe(false);
 
     const missingAnchor = await store.loadRuntimeTurnContext(session.id, 'missing-turn');
     expect(missingAnchor.anchorFound).toBe(false);
     expect(missingAnchor.history).toHaveLength(4);
+  });
+
+  test('walks earlier settled snapshots without crossing the branch or reusing a retry target', async () => {
+    const { id } = await harness.createEmptySession({ agentId });
+    const first = await settleTurn(store, id, 'first');
+    const second = await settleTurn(store, id, 'second');
+    const third = await settleTurn(store, id, 'third');
+    for (const turn of [first, second, third]) {
+      await store.saveContextCheckpoint(turn.assistantMessage.id, turn.turnId, {
+        version: 1,
+        anchorTurnId: turn.turnId,
+        payload: { kind: 'pi-durable-context-v1', promptMode: 'raw', messages: [] },
+      });
+    }
+    const through = second.assistantMessage.id;
+    const cursor = { beforeAssistantMessageId: through, promptMode: 'raw' as const };
+    expect(
+      await store.getLatestContextCheckpoint(id, undefined, through, undefined, cursor),
+    ).toMatchObject({ assistantMessageId: first.assistantMessage.id });
+    expect(
+      await store.getLatestContextCheckpoint(
+        id,
+        first.assistantMessage.id,
+        through,
+        undefined,
+        cursor,
+      ),
+    ).toBeNull();
+    expect(
+      await store.getLatestContextCheckpoint(id, undefined, through, undefined, {
+        ...cursor,
+        beforeAssistantMessageId: third.assistantMessage.id,
+      }),
+    ).toBeNull();
+    // The first row has a legacy envelope. An incompatible modern row in front
+    // of it should only be loaded if its summary may be portable.
+    const newer = {
+      version: 1 as const,
+      anchorTurnId: second.turnId,
+      promptMode: 'managed' as const,
+      payload: 'other',
+    };
+    const older = (options?: {
+      nativeSinceUserMessageId?: string;
+      rejectedSummaryBoundary?: string;
+    }) =>
+      store.getLatestContextCheckpoint(id, undefined, undefined, undefined, {
+        ...cursor,
+        beforeAssistantMessageId: third.assistantMessage.id,
+        ...options,
+      });
+    await store.saveContextCheckpoint(through, second.turnId, newer);
+    expect((await older())?.assistantMessageId).toBe(first.assistantMessage.id);
+    await store.saveContextCheckpoint(through, second.turnId, {
+      ...newer,
+      summaryBoundaryUserMessageId: second.userMessage.id,
+    });
+    expect((await older())?.assistantMessageId).toBe(through);
+    expect(
+      (await older({ rejectedSummaryBoundary: second.userMessage.id }))?.assistantMessageId,
+    ).toBe(first.assistantMessage.id);
+    expect(await older({ nativeSinceUserMessageId: second.userMessage.id })).toBeNull();
+    await store.saveContextCheckpoint(through, second.turnId, { ...newer, promptMode: 'raw' });
+    expect(
+      (await older({ nativeSinceUserMessageId: second.userMessage.id }))?.assistantMessageId,
+    ).toBe(through);
+  });
+
+  test.each(['managed', 'raw'] as const)(
+    'one fallback query skips incompatible old snapshots when returning to %s',
+    async (promptMode) => {
+      const { id } = await harness.createEmptySession({ agentId });
+      const save = async (mode: 'raw' | 'managed') => {
+        const turn = await settleTurn(store, id, mode);
+        await store.saveContextCheckpoint(turn.assistantMessage.id, turn.turnId, {
+          version: 1,
+          anchorTurnId: turn.turnId,
+          payload: {
+            kind: 'pi-durable-context-v1',
+            ...(mode === 'raw' ? { promptMode: 'raw' } : {}),
+            messages: [],
+          },
+        });
+        return turn.assistantMessage.id;
+      };
+      const matching = await save(promptMode);
+      const other = promptMode === 'raw' ? 'managed' : 'raw';
+      await save(other);
+      await save(other);
+      const beforeAssistantMessageId = await save(other);
+      const cursor = { beforeAssistantMessageId, promptMode };
+      const candidate = await store.getLatestContextCheckpoint(
+        id,
+        undefined,
+        undefined,
+        undefined,
+        cursor,
+      );
+      expect(candidate?.assistantMessageId).toBe(matching);
+    },
+  );
+
+  test('a tool result disqualifies only summaries whose source includes that tool', async () => {
+    const { id } = await harness.createEmptySession({ agentId });
+    await settleTurn(store, id, 'plain text');
+    const tool = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: id,
+      userParts: [{ id: 'q', type: 'text', text: 'Run script', state: 'done' }],
+    });
+    await store.finalizeAssistantMessage({
+      assistantMessageId: tool.assistantMessage.id,
+      status: 'success',
+      parts: [
+        {
+          id: 'script',
+          type: 'dynamic-tool',
+          toolCallId: 'call',
+          toolRef: { source: 'builtin', capabilityId: 'run_js' },
+          toolName: 'codemode',
+          title: 'Run JS',
+          state: 'output-available',
+          input: { code: 'return 1' },
+          output: { value: { output: '1' }, artifacts: [] },
+        },
+      ],
+      usage: null,
+      error: null,
+      contextCheckpoint: null,
+      runtimeStats: { runtimeTiming: terminalTiming() },
+    });
+    const later = await settleTurn(store, id, 'continue');
+    expect(await store.hasTextOnlyPrefix(id, tool.userMessage.id)).toBe(true);
+    expect(await store.hasTextOnlyPrefix(id, later.userMessage.id)).toBe(false);
+  });
+
+  test('a smaller checkpoint replays its first retained question through the selected answer, inclusively', async () => {
+    const { id } = await harness.createEmptySession({ agentId });
+    const first = await settleTurn(store, id, 'summarized');
+    const retained = await settleTurn(store, id, 'retained');
+    const owner = await settleTurn(store, id, 'checkpoint owner');
+    const later = await settleTurn(store, id, 'after checkpoint');
+    expect(await store.hasTextOnlyPrefix(id, retained.userMessage.id)).toBe(true);
+    const tail = await store.loadRuntimeTurnContext(id, owner.turnId, undefined, {
+      replayFromUserMessageId: retained.userMessage.id,
+    });
+    expect(tail.anchorFound).toBe(true);
+    expect(tail.history.map((message) => message.id)).toEqual(
+      [retained, owner, later].flatMap((turn) => [turn.userMessage.id, turn.assistantMessage.id]),
+    );
+    for (const replayFromUserMessageId of [
+      later.userMessage.id,
+      retained.assistantMessage.id,
+      'missing',
+    ]) {
+      const fallback = await store.loadRuntimeTurnContext(id, owner.turnId, undefined, {
+        replayFromUserMessageId,
+      });
+      expect(fallback.anchorFound).toBe(false);
+      expect(fallback.history[0]?.id).toBe(first.userMessage.id);
+    }
   });
 
   test('stores a checkpoint on the assistant terminal write and reads the newest candidate', async () => {
@@ -3953,6 +4116,24 @@ describe('SqliteAgentSessionStore message tree', () => {
     expect(await store.getMessage(sessionId, second.userMessage.id)).toMatchObject({
       parentId: first.assistantMessage.id,
     });
+  });
+
+  test('a split summary can only resume after the anchor on the requested path', async () => {
+    const first = await settleTurn(store, sessionId, 'before');
+    const anchor = await settleTurn(store, sessionId, 'anchor');
+    const later = await settleTurn(store, sessionId, 'outside the requested history');
+    for (const resumeTurnId of [first.turnId, anchor.turnId, later.turnId]) {
+      const context = await store.loadRuntimeTurnContext(
+        sessionId,
+        anchor.turnId,
+        anchor.assistantMessage.id,
+        { resumeTurnId },
+      );
+      expect(context.anchorFound).toBe(false);
+      expect(context.history.map((message) => message.id)).toEqual(
+        await ids(anchor.assistantMessage.id),
+      );
+    }
   });
 
   test('file grants follow the requested prefix instead of later attachments', async () => {

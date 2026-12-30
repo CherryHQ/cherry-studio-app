@@ -1,10 +1,4 @@
-import {
-  Button,
-  Catalog,
-  ContentState,
-  EmptyIllustration,
-  Spinner,
-} from '@cherrystudio/ui/components';
+import { Catalog, ContentState, EmptyIllustration } from '@cherrystudio/ui/components';
 import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -16,12 +10,10 @@ import { useI18n } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 import { MarketplaceList } from '../components/MarketplaceList';
-import { SKILL_SOURCE_TITLES, SkillDiscoveryState } from '../skills/MarketplaceSkills';
-import {
-  type SkillDiscoverySource,
-  useSettledQuery,
-  useSkillDiscovery,
-} from '../skills/useSkillDiscovery';
+import { SkillCatalogState } from '../skills/SkillCatalogState';
+import { formatSkillCategoryLabel } from '../skills/skillCategories';
+import { useSkillCatalogView } from '../skills/useSkillCatalogView';
+import { SKILL_SOURCE_TITLES, type SkillDiscoverySource } from '../skills/useSkillDiscovery';
 import {
   TEMPLATE_COLLECTION_TITLE_KEYS,
   type TemplateCollectionId,
@@ -29,50 +21,59 @@ import {
 } from '../templates/templateCategories';
 import { useTemplateEntries } from '../templates/useTemplateEntries';
 
-/** Everything in one section of the Marketplace: a Skill source's results or an Agent category. */
+/** Everything in one section of the Marketplace: a Skill source/category or an Agent category. */
 export function MarketplaceBrowseScreen() {
   const params = useLocalSearchParams<{
+    category?: string | string[];
     id?: string | string[];
     kind?: string | string[];
     query?: string | string[];
   }>();
   const id = getSingleRouteParam(params.id) ?? '';
   const kind = getSingleRouteParam(params.kind);
+  const category = getSingleRouteParam(params.category) ?? '';
   const initialQuery = getSingleRouteParam(params.query) ?? '';
   if (kind === 'skills' || (!kind && !Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id))) {
     const source: SkillDiscoverySource = id === 'skills-sh' ? 'skills-sh' : 'cherryin';
     return (
       <SkillSourceList
+        category={source === 'cherryin' ? category : ''}
         initialQuery={initialQuery}
-        key={`${source}:${initialQuery}`}
+        key={`${source}:${category}:${initialQuery}`}
         source={source}
       />
     );
   }
-  const category: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
+  const templateCategory: TemplateCollectionId = Object.hasOwn(TEMPLATE_COLLECTION_TITLE_KEYS, id)
     ? (id as TemplateCollectionId)
     : 'other';
-  return <TemplateCategoryList category={category} key={category} />;
+  return <TemplateCategoryList category={templateCategory} key={templateCategory} />;
 }
 
 function SkillSourceList({
+  category,
   initialQuery,
   source,
 }: {
+  category: string;
   initialQuery: string;
   source: SkillDiscoverySource;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState(initialQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const search = useSettledQuery(query);
-  const isSettling = query.trim() !== search;
-  const discovery = useSkillDiscovery(source, search);
-  const { query: pages } = discovery;
-  const allowSearchDrag = isSearchFocused || query.trim().length > 0;
+  const view = useSkillCatalogView({ category, query, source });
+  const allowSearchDrag = isSearchFocused || view.hasQuery;
+  const title = category ? formatSkillCategoryLabel(category, t) : SKILL_SOURCE_TITLES[source];
+  const staleNote = view.isStale ? (
+    <Catalog.Retry label={t('common.retry')} onPress={view.onRetry}>
+      {t('marketplace.skills.cached')}
+    </Catalog.Retry>
+  ) : null;
+
   return (
     <>
-      <RouteHeader title={SKILL_SOURCE_TITLES[source]} />
+      <RouteHeader title={title} />
       <InlineSearch
         onBlur={() => setIsSearchFocused(false)}
         onChangeText={setQuery}
@@ -82,30 +83,18 @@ function SkillSourceList({
       <PageContainer flex gutter="none" surface="background">
         <MarketplaceList
           alwaysBounceVertical={allowSearchDrag}
-          empty={<SkillDiscoveryState discovery={discovery} isSettling={isSettling} />}
-          entries={isSettling ? [] : discovery.entries}
-          footer={
-            isSettling ? null : pages.isFetchingNextPage ? (
-              <Catalog.Pagination loading>
-                <Spinner accessibilityLabel={t('skills.loading')} size="sm" />
-              </Catalog.Pagination>
-            ) : pages.isFetchNextPageError ? (
-              <Catalog.Pagination>
-                <Button onPress={() => void pages.fetchNextPage()} size="sm" variant="ghost">
-                  {t('common.retry')}
-                </Button>
-              </Catalog.Pagination>
-            ) : null
+          empty={
+            <SkillCatalogState
+              error={view.error}
+              hasQuery={view.isLink || view.hasQuery || Boolean(view.activeCategory)}
+              isLoading={view.isLoading}
+              onRetry={view.onRetry}
+            />
           }
-          onEndReached={() => {
-            if (
-              !isSettling &&
-              pages.hasNextPage &&
-              !pages.isFetching &&
-              !pages.isFetchNextPageError
-            )
-              void pages.fetchNextPage();
-          }}
+          entries={view.entries}
+          header={staleNote}
+          onRefresh={view.onRefresh}
+          refreshing={view.isRefreshing}
           testID="marketplace-browse"
         />
       </PageContainer>

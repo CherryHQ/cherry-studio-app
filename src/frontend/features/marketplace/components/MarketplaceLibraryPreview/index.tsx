@@ -1,4 +1,3 @@
-import ToolCaseIcon from '@cherrystudio/app-icons/icons/tool-case';
 import { ContentState, Catalog, EmptyIllustration } from '@cherrystudio/ui/components';
 import { avatarMetrics } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -6,6 +5,7 @@ import type { ReactElement } from 'react';
 
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { SkillMark } from '@/frontend/components/SkillMark';
 import { useAgentsApi } from '@/frontend/hooks/agent';
 import { useSkillsApi } from '@/frontend/hooks/skill';
 import { useI18n } from '@/frontend/i18n';
@@ -38,7 +38,7 @@ export function MarketplaceSkillLibraryPreview() {
           }
           testID={`marketplace-installed-skill-${skill.id}`}
         >
-          <Catalog.Mark icon={ToolCaseIcon} />
+          <SkillMark sourceUrl={skill.sourceUrl} />
         </Catalog.LibraryItem>
       ))}
       onOpen={() =>

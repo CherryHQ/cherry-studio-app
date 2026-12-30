@@ -4,18 +4,16 @@ import { Stack } from 'expo-router';
 import {
   mainModuleStackRouterOverride,
   NavRouteHeaderScope,
-  withCrossTabStackOptions,
+  useModuleStackOptions,
 } from '@/frontend/appShell/navigationShell';
 
 export default function MoreStackLayout() {
   const appearance = useStackAppearance();
+  const screenOptions = useModuleStackOptions(appearance.moduleStack);
 
   return (
     <NavRouteHeaderScope destination="more">
-      <Stack
-        screenOptions={withCrossTabStackOptions(appearance.moduleStack)}
-        UNSTABLE_router={mainModuleStackRouterOverride}
-      />
+      <Stack screenOptions={screenOptions} UNSTABLE_router={mainModuleStackRouterOverride} />
     </NavRouteHeaderScope>
   );
 }

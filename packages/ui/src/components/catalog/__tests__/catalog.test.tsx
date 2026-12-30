@@ -39,7 +39,15 @@ jest.mock('../../../materials/glass-capability', () => ({
 jest.mock('uniwind', () => ({
   useResolveClassNames: (className: string) =>
     className === 'pt-2' ? { paddingTop: 8 } : { flex: 1 },
+  withUniwind: (component: unknown) => component,
 }));
+
+jest.mock('../../image', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  return {
+    Image: (props: object) => createElement('CatalogMarkImage', props),
+  };
+});
 
 jest.mock('../../../layout/reading-frame', () => ({
   useReadingWidthConstrained: () => mockWide,
@@ -286,5 +294,62 @@ describe('Catalog', () => {
     expect(primaryButton.findAllByProps({ testID: 'trailing-endpoint' })).toHaveLength(0);
     act(() => primaryButton.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders Catalog.Mark image over fallback icon and falls back cleanly when image load fails', () => {
+    const FallbackIcon = (props: { className?: string }) => (
+      <Text testID="mark-fallback">{props.className}</Text>
+    );
+    act(() => {
+      renderer = create(
+        <Catalog.Mark
+          icon={FallbackIcon}
+          imageUri="https://github.com/anthropics.png?size=96"
+          size="large"
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'mark-fallback' }).props.children).toContain(
+      'size-8',
+    );
+    const image = renderer!.root.find(
+      (node) => node.props?.source?.uri === 'https://github.com/anthropics.png?size=96',
+    );
+    expect(image.props.cachePolicy).toBe('memory-disk');
+    expect(image.props.recyclingKey).toBe('https://github.com/anthropics.png?size=96');
+
+    act(() => image.props.onError());
+    expect(
+      renderer!.root.findAll(
+        (node) => node.props?.source?.uri === 'https://github.com/anthropics.png?size=96',
+      ),
+    ).toHaveLength(0);
+    expect(renderer!.root.findByProps({ testID: 'mark-fallback' })).toBeDefined();
+  });
+
+  it('renders Catalog.FilterBar items and forwards selection changes', () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <Catalog.FilterBar
+          accessibilityLabel="Categories"
+          items={[
+            { label: 'All', testID: 'cat-all', value: '' },
+            { label: 'Design', testID: 'cat-design', value: 'Design' },
+          ]}
+          leading={<Text testID="source-trigger">CherryIN</Text>}
+          onValueChange={onValueChange}
+          value=""
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'source-trigger' })).toBeDefined();
+    const designChip = renderer!.root.find(
+      (node) => node.props?.testID === 'cat-design' && typeof node.props?.onPress === 'function',
+    );
+    act(() => designChip.props.onPress());
+    expect(onValueChange).toHaveBeenCalledWith('Design');
   });
 });

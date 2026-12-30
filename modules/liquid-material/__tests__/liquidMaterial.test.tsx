@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import React from 'react';
 import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -120,5 +123,21 @@ describe('@cherrystudio/liquid-material', () => {
     const glassNode = renderer!.root.findByType('LiquidGlassSurfaceView' as never);
     expect(glassNode.props.tintColor).toBe(0xff121212 | 0);
     expect(glassNode.props.specularColor).toBe(0xffffffff | 0);
+  });
+
+  test('iOS LiquidBackdropHostView skips scroll-view scanning when no edge or consumer needs binding', () => {
+    const swiftSource = readFileSync(
+      resolve(__dirname, '../ios/LiquidBackdropHostView.swift'),
+      'utf8',
+    );
+    expect(swiftSource).toContain('func hasConsumers(for id: String) -> Bool');
+    expect(swiftSource).toContain('private var needsScrollViewBinding: Bool');
+    expect(swiftSource).toContain('host.scheduleScrollViewScan()');
+    expect(swiftSource).toContain(
+      'if isHostEnabled && window != nil && needsScrollViewBinding && (resolvedScrollView == nil || resolvedScrollView?.window == nil)',
+    );
+    expect(swiftSource).toContain(
+      'guard window != nil, isHostEnabled, needsScrollViewBinding else',
+    );
   });
 });

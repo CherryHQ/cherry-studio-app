@@ -7,6 +7,7 @@ import { createOfficeTransformCode } from '../transformOfficeFile';
 import { runOfficeJob, runOfficeJobSync } from './_officeJob';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+const S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
@@ -264,4 +265,87 @@ test('script mutations of its inputs cannot replace the untouched comparison bas
     SOURCE,
   );
   await expect(runOfficeJob(code, [source])).rejects.toThrow('unknown-relationship');
+});
+
+function workbookArchive(sheetXml: string) {
+  return zipSync(
+    Object.fromEntries(
+      Object.entries({
+        '[Content_Types].xml': `<Types xmlns="${CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+        '_rels/.rels': `<Relationships xmlns="${REL}"><Relationship Id="main" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+        'xl/workbook.xml': `<workbook xmlns="${S}" xmlns:r="${R}"><sheets><sheet name="Sheet1" sheetId="1" r:id="s1"/></sheets></workbook>`,
+        'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${REL}"><Relationship Id="s1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+        'xl/worksheets/sheet1.xml': `<worksheet xmlns="${S}"><sheetData>${sheetXml}</sheetData></worksheet>`,
+      }).map(([name, value]) => [name, strToU8(value)]),
+    ),
+  );
+}
+
+test('rejects worksheet formulas that start with "=" while allowing valid "=" expressions', () => {
+  const broken = workbookArchive(
+    '<row r="1"><c r="A1"><f>=SUM(B1:B2)</f><v>3</v></c><c r="A2"><f>  &#x3d;B1+B2</f><v>3</v></c></row>',
+  );
+  expect(check(broken, undefined, 100, 'xlsx')).toMatchObject({
+    errors: 2,
+    findings: [
+      expect.objectContaining({
+        rule: 'leading-equals-formula',
+        part: 'xl/worksheets/sheet1.xml',
+        location: 'A1',
+        severity: 'error',
+      }),
+      expect.objectContaining({
+        rule: 'leading-equals-formula',
+        part: 'xl/worksheets/sheet1.xml',
+        location: 'A2',
+        severity: 'error',
+      }),
+    ],
+  });
+
+  const valid = workbookArchive(
+    '<row r="1"><c r="A1"><f>IF(B1&lt;0,0,B1&#x3d;C1)</f><v>1</v></c><c r="A2"><f t="shared" si="0"/></c></row>',
+  );
+  expect(check(valid, undefined, 100, 'xlsx')).toMatchObject({ errors: 0, findings: [] });
+});
+
+test('comparison preserves untouched baseline leading-equals formulas while rejecting new ones', () => {
+  const original = workbookArchive('<row r="1"><c r="A1"><f>=SUM(B1:B2)</f><v>3</v></c></row>');
+  const untouched = workbookArchive(
+    '<row r="1"><c r="A1"><f>=SUM(B1:B2)</f><v>3</v></c><c r="C1"><f>B1+B2</f><v>3</v></c></row>',
+  );
+  expect(check(untouched, original, 100, 'xlsx')).toMatchObject({
+    errors: 0,
+    existing: 1,
+    findings: [],
+  });
+
+  const introduced = workbookArchive(
+    '<row r="1"><c r="A1"><f>=SUM(B1:B2)</f><v>3</v></c><c r="C1"><f>=B1+B2</f><v>3</v></c></row>',
+  );
+  expect(check(introduced, original, 100, 'xlsx')).toMatchObject({
+    errors: 1,
+    existing: 1,
+    findings: [
+      expect.objectContaining({
+        rule: 'leading-equals-formula',
+        part: 'xl/worksheets/sheet1.xml',
+        location: 'C1',
+      }),
+    ],
+  });
+});
+
+test('blocks SheetJS script output when a formula includes a leading "="', async () => {
+  const script = `
+    const sheet = XLSX.utils.aoa_to_sheet([[1], [2]]);
+    sheet.A3 = { t: 'n', f: '=SUM(A1:A2)', v: 3 };
+    sheet['!ref'] = 'A1:A3';
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, 'Data');
+    return XLSX.write(book, { bookType: 'xlsx', type: 'array' });
+  `;
+  await expect(runOfficeJob(createOfficeScriptCode('xlsx', script, {}))).rejects.toThrow(
+    'leading-equals-formula',
+  );
 });

@@ -419,9 +419,9 @@ function SidebarContent({
           <SidebarBody dockHeight={dockHeight} photo={photo} />
           <SidebarHeader overPhoto={Boolean(photo)} />
           <SidebarFooter
-            overPhoto={Boolean(photo)}
             accountMenuCovered={isSearching}
             covered={isSearching || (isOverlay && isRouteCovered)}
+            dockHeight={dockHeight}
             onDockHeightChange={setDockHeight}
           />
         </Drawer.Panel>

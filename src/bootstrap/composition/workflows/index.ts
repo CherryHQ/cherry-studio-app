@@ -404,6 +404,7 @@ export function createBackend(
   });
   const skillStorageWrites = new Set<Promise<unknown>>();
   let skillsStopped = false;
+  let disposeSkillMarketplace: (() => Promise<void>) | null = null;
   const getSkills = deferModule(() => {
     const {
       createSkillMarketplace,
@@ -423,6 +424,7 @@ export function createBackend(
         source: getCherryinSkills(),
       }),
     );
+    disposeSkillMarketplace = () => getSkillMarketplace.peek()?.dispose() ?? Promise.resolve();
     return createSkillsModule({
       marketplace: createLazyServicePort(getSkillMarketplace),
       withStorageWrite(write) {
@@ -741,7 +743,10 @@ export function createBackend(
         kind: 'beforeHost',
         run: async () => {
           skillsStopped = true;
-          await Promise.allSettled([...skillStorageWrites]);
+          await Promise.allSettled([
+            ...skillStorageWrites,
+            disposeSkillMarketplace?.() ?? Promise.resolve(),
+          ]);
         },
       },
     },

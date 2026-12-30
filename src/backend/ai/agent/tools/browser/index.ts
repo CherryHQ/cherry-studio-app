@@ -1,6 +1,7 @@
 import * as z from 'zod';
 
 import { browserAction, type BrowserRuntime } from '@/backend/services/browser';
+import { BUILT_IN_TOOL_CATALOG } from '@/shared/data/builtInTools/catalog';
 
 import {
   createCallErrorToolResult,
@@ -20,7 +21,7 @@ Manual interaction is OVER. Respond to the user's post-return request now, using
 
 export type BrowserAccess = Pick<
   BrowserRuntime,
-  'isAvailable' | 'open' | 'use' | 'capture' | 'activity'
+  'isAvailable' | 'checkOpenAccess' | 'open' | 'use' | 'capture' | 'activity'
 >;
 
 const handover = z
@@ -52,7 +53,7 @@ export function createBrowserTools(
   acceptsImages: boolean,
 ): RuntimeTool[] {
   function tool<T>(
-    name: string,
+    name: 'browser_open' | 'browser_use' | 'browser_capture',
     displayName: string,
     description: string,
     schema: z.ZodType<T>,
@@ -67,8 +68,8 @@ export function createBrowserTools(
       displayName,
       description,
       inputSchema: toRuntimeInputSchema(schema),
-      approval: name === 'browser_use' ? 'auto' : 'ask',
-      autoApprovalEligible: false,
+      approval: BUILT_IN_TOOL_CATALOG[name].defaultApproval,
+      autoApprovalEligible: BUILT_IN_TOOL_CATALOG[name].autoApprovalEligible,
       // Opening a page is a first-class action. The other commands require an approved page.
       deferred: name !== 'browser_open',
       async execute({ input, signal, turnId }) {
@@ -133,24 +134,31 @@ export function createBrowserTools(
     };
   }
 
+  const openSite = tool(
+    'browser_open',
+    'Open website',
+    'Open silently using the app browser session. Include requested scroll and control. Sign-in pauses automatically. Open tabs one at a time, up to four at one origin per turn. Use browser_use for existing tabs.',
+    open,
+    async ({ url, purpose, scroll, next }, scope) => {
+      let result = await browser.open(scope, url, purpose);
+      if (scroll && result.kind === 'page' && !('handover' in result)) {
+        result = await browser.use(scope, { action: 'scroll', direction: scroll });
+      }
+      return finish(scope, result, next, true);
+    },
+  );
+  openSite.checkTurnAccess = (input, turnId) => {
+    const parsed = open.safeParse(input);
+    if (!parsed.success) return { block: toolValidationError(parsed.error) };
+    return browser.checkOpenAccess(sessionId, turnId, parsed.data.url);
+  };
+  openSite.approvalInput = (input) => ({ site: new URL(open.parse(input).url).origin, input });
   const tools = [
-    tool(
-      'browser_open',
-      'Open website',
-      'Open silently using the app browser session. Include requested scroll and control. Sign-in pauses automatically. Up to four tabs at one approved origin.',
-      open,
-      async ({ url, scroll, next }, scope) => {
-        let result = await browser.open(scope, url);
-        if (scroll && result.kind === 'page' && !('handover' in result)) {
-          result = await browser.use(scope, { action: 'scroll', direction: scroll });
-        }
-        return finish(scope, result, next, true);
-      },
-    ),
+    openSite,
     tool(
       'browser_use',
       'Use website',
-      'Operate the approved live page. Read for current revision and numeric refs. Click same-site links and disclosure controls, fill only public search fields, scroll, go back or switch tabs (1-based). Changes include a fresh page when ready. If navigation is still pending, read again instead of repeating an action. For immediate user control after any command include next="handover". The call waits until handback and returns the new viewport. Never enter secrets, submit, pay, or send.',
+      'Operate the approved live page. Read for current revision and numeric refs. Click same-origin links, disclosure controls or tabs. For role search use action search with public query text to open results directly. For searchbox use fill only. Scroll, go back or switch browser tabs (1-based). Changes include a fresh page when ready. If navigation is pending, read again instead of repeating an action. Include next="handover" for immediate user control and wait for the new viewport. Never enter secrets, submit forms, pay, or send.',
       usePage,
       async ({ command, next }, scope) => finish(scope, await browser.use(scope, command), next),
     ),
@@ -167,6 +175,12 @@ export function createBrowserTools(
         artifacts: [],
       }),
     );
+    screenshot.checkTurnAccess = (_, turnId) => {
+      const page = browser.activity(sessionId);
+      return page?.turnId === turnId && page.tabId && page.control === 'agent'
+        ? undefined
+        : { block: 'A screenshot needs an active page under agent control in this turn.' };
+    };
     screenshot.approvalInput = (input) => ({
       site: browser.activity(sessionId)?.site ?? '',
       input,

@@ -3,68 +3,67 @@ import { File, Paths } from 'expo-file-system';
 import { z } from 'zod';
 
 import {
+  type DualSlotSnapshotSlot,
+  readDualSlotSnapshot,
+  type StoredDualSlotSnapshot,
+  writeDualSlotSnapshot,
+} from '@/backend/utils/dualSlotSnapshot';
+import {
   AgentTemplateCatalogSchema,
   type AgentTemplateCatalog,
   type AgentTemplateLanguage,
 } from '@/shared/data/types/agentTemplate';
 
 const logger = loggerService.withContext('AgentTemplateSnapshot');
+const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
 const SnapshotSchema = z.strictObject({
   schemaVersion: z.literal(1),
   fetchedAt: z.number().int().positive(),
   isComplete: z.boolean(),
   catalog: AgentTemplateCatalogSchema,
 });
-const slots = ['a', 'b'] as const;
-export type AgentTemplateSnapshot = z.infer<typeof SnapshotSchema> & {
-  slot: (typeof slots)[number];
-};
+export type AgentTemplateSnapshot = StoredDualSlotSnapshot<z.infer<typeof SnapshotSchema>>;
 
-function snapshotFile(language: AgentTemplateLanguage, slot: AgentTemplateSnapshot['slot']) {
+function snapshotFile(language: AgentTemplateLanguage, slot: DualSlotSnapshotSlot) {
   return new File(Paths.document, 'agent-templates', `${language}-${slot}.json`);
 }
 
-export async function readAgentTemplateSnapshot(
+export function readAgentTemplateSnapshot(
   language: AgentTemplateLanguage,
 ): Promise<AgentTemplateSnapshot | null> {
-  const snapshots: AgentTemplateSnapshot[] = [];
-  for (const slot of slots) {
-    try {
-      const file = snapshotFile(language, slot);
-      if (!file.exists) continue;
-      if (file.size > 10 * 1024 * 1024) throw new Error('Saved template catalog is too large');
-      const snapshot = SnapshotSchema.parse(JSON.parse(await file.text()));
-      if (snapshot.catalog.language !== language)
-        throw new Error('Saved template language mismatch');
-      snapshots.push({ ...snapshot, slot });
-    } catch (error) {
-      logger.warn('Could not read a saved template catalog', error as Error, {
+  return readDualSlotSnapshot({
+    fileForSlot: (slot) => snapshotFile(language, slot),
+    maxBytes: MAX_SNAPSHOT_BYTES,
+    onSlotError: (slot, error) => {
+      logger.warn('Could not read a saved template catalog', error, {
         language,
         snapshotSlot: slot,
       });
-    }
-  }
-  return snapshots.sort((left, right) => right.fetchedAt - left.fetchedAt)[0] ?? null;
+    },
+    parse: (value) => {
+      const snapshot = SnapshotSchema.parse(value);
+      if (snapshot.catalog.language !== language) {
+        throw new Error('Saved template language mismatch');
+      }
+      return snapshot;
+    },
+  });
 }
 
 /** The inactive slot preserves the last valid catalog through interrupted writes. */
-export async function writeAgentTemplateSnapshot(
+export function writeAgentTemplateSnapshot(
   catalog: AgentTemplateCatalog,
   previous: AgentTemplateSnapshot | null,
   isComplete = true,
 ): Promise<AgentTemplateSnapshot> {
-  const slot = previous?.slot === 'a' ? 'b' : 'a';
-  const snapshot = {
-    schemaVersion: 1 as const,
-    fetchedAt: Math.max(Date.now(), (previous?.fetchedAt ?? 0) + 1),
-    isComplete,
-    catalog,
-  };
-  const destination = snapshotFile(catalog.language, slot);
-  destination.parentDirectory.create({ intermediates: true, idempotent: true });
-  const temporary = new File(destination.parentDirectory, `${destination.name}.tmp`);
-  temporary.create({ overwrite: true });
-  temporary.writeSync(JSON.stringify(snapshot));
-  await temporary.move(destination, { overwrite: true });
-  return { ...snapshot, slot };
+  return writeDualSlotSnapshot({
+    buildPayload: (fetchedAt) => ({
+      schemaVersion: 1 as const,
+      fetchedAt,
+      isComplete,
+      catalog,
+    }),
+    fileForSlot: (slot) => snapshotFile(catalog.language, slot),
+    previous,
+  });
 }

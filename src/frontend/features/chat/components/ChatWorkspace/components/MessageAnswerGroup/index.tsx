@@ -1,6 +1,6 @@
 import { AnswerCarousel } from '@cherrystudio/ui/components';
 import { ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -18,13 +18,15 @@ import { MessageAnswerCards, useAnswerGroup } from '../MessageAnswerCards';
 export function MessageAnswerGroup({
   children,
   message,
-}: PropsWithChildren<{ message: MessageListItem }>) {
+  activity,
+}: PropsWithChildren<{ message: MessageListItem; activity?: ReactNode }>) {
   const [areCardsEnabled] = usePreference('chat.multi_model.cards_enabled');
 
   if (areCardsEnabled) {
     return (
       <>
         <MessageAnswerCards message={message} />
+        {activity}
         <ContentStack gap="compact" size="fullWidth">
           {children}
         </ContentStack>
@@ -35,7 +37,9 @@ export function MessageAnswerGroup({
   return (
     <>
       <AnswerNavigation message={message} />
-      <AssistantMessage message={message}>{children}</AssistantMessage>
+      <AssistantMessage message={message} activity={activity}>
+        {children}
+      </AssistantMessage>
     </>
   );
 }

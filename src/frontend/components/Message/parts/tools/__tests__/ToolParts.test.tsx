@@ -9,7 +9,6 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { toAgentMessageDisplayParts } from '../../../agentParts';
 import { MessagePartRenderer } from '../../MessagePartRenderer';
 import { partitionMessageParts } from '../../partitionMessageParts';
-import { BrowserToolPart } from '../BrowserToolPart';
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
 import { MessageWebSearchContext, useMessageWebSearchStore } from '../MessageWebSearchContext';
@@ -301,6 +300,57 @@ describe('tool message detail sheets', () => {
     await render(<GenericToolPart part={makeToolPart({ toolName: 'calculator' })} />);
 
     expect(findByTestID('tool-part-trigger').props.title).toBe('calculator');
+  });
+
+  it.each([
+    ['query_data', 'Duplicate header.'],
+    ['library_authorize_file', 'File version is stale.'],
+    ['create_workspace_folder', 'A new folder name is required.'],
+  ])(
+    'flags a rejected %s call and keeps the error in its detail sheet',
+    async (toolName, message) => {
+      const part = makeToolPart({
+        toolName,
+        toolRef: { source: 'builtin', capabilityId: toolName },
+        output: { status: 'error', message },
+      });
+      await render(<GenericToolPart part={part} />);
+      const trigger = findByTestID('tool-part-trigger');
+      expect(trigger.props).toMatchObject({
+        statusText: 'chat.tool.callError',
+        statusTone: 'danger',
+      });
+      await act(async () => trigger.props.onPress());
+      expect(findByTestID('mock-code-block').props.code).toContain(message);
+    },
+  );
+
+  it('leaves an unrelated tool with a matching name and payload alone', async () => {
+    const part = makeToolPart({
+      toolName: 'query_data',
+      output: { status: 'error', message: 'External data' },
+    });
+    await render(<GenericToolPart part={part} />);
+    expect(findByTestID('tool-part-trigger').props.statusText).toBeUndefined();
+  });
+
+  it('shows a saved file error from the summary without loading the full result', async () => {
+    const part = makeToolPart({
+      toolName: 'read_archive',
+      toolRef: { source: 'builtin', capabilityId: 'read_archive' },
+      deferredToolResult: {
+        sessionId: 's',
+        messageId: 'm',
+        toolCallId: 'call-1',
+        partId: 'p',
+        byteLength: 40000,
+      },
+      output: { status: 'error' },
+    });
+    mockReadToolOutput.mockClear();
+    await render(<GenericToolPart part={part} />);
+    expect(findByTestID('tool-part-trigger').props.statusText).toBe('chat.tool.callError');
+    expect(mockReadToolOutput).not.toHaveBeenCalled();
   });
 
   it('renders structured generic output as a highlighted JSON block', async () => {
@@ -1302,39 +1352,5 @@ it('renders fetch copy for projected and partitioned aliased web_fetch tools', a
   const trigger = renderer.root.findByProps({ testID: 'web-search-tool-part-trigger' });
   expect(trigger.props.title).toBe('chat.builtinTool.web.fetch');
   expect(trigger.props.statusText).toBe('chat.webSearch.fetching');
-  await act(async () => renderer.unmount());
-});
-
-it('shows only the site and page receipt after browsing without exposing the query or page refs', async () => {
-  let renderer!: ReactTestRenderer;
-  await act(async () => {
-    renderer = create(
-      <BrowserToolPart
-        part={makeToolPart({
-          toolName: 'browser_open',
-          input: { url: 'https://example.org/private?q=hidden', purpose: 'Read the documentation' },
-          output: {
-            status: 'page',
-            site: 'https://example.org',
-            title: 'Docs',
-            tab: 2,
-            tabs: 3,
-            revision: 'old-ref',
-          },
-        })}
-      />,
-    );
-  });
-  const trigger = renderer.root.findByProps({ testID: 'browser-tool-part-trigger' });
-  expect(trigger.props.title).toBe('browser.open · example.org');
-  await act(async () => {
-    trigger.props.onPress();
-  });
-  const text = JSON.stringify(renderer.toJSON());
-  expect(text).toContain('Read the documentation');
-  expect(text).toContain('Docs');
-  expect(text).toContain('2/3');
-  expect(text).not.toContain('private?q');
-  expect(text).not.toContain('old-ref');
   await act(async () => renderer.unmount());
 });

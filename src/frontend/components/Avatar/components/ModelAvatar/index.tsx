@@ -9,8 +9,12 @@ type ModelAvatarProps = {
   /** Compact identity rows prefer the maker's mark over model-specific artwork. */
   artwork?: 'model' | 'brand';
   model: Pick<Model, 'modelId' | 'name' | 'providerId'> & { id?: string };
+  /** Canonical model ID hint when `model.modelId` is a runtime alias (e.g. local CLI models). */
+  iconModelId?: string;
   /** Optional provider metadata refines custom-provider icon resolution. */
   provider?: Pick<Provider, 'id' | 'logoKey' | 'presetProviderId'>;
+  /** Caller-supplied fallback photo URI used when neither model nor built-in provider icons match. */
+  fallbackAvatarUri?: string;
   builtinOnly?: boolean;
   size?: number;
 };
@@ -26,12 +30,14 @@ type ModelAvatarProps = {
 export function ModelAvatar({
   artwork = 'model',
   model,
+  iconModelId,
   provider,
+  fallbackAvatarUri,
   builtinOnly,
   size,
 }: ModelAvatarProps) {
   const { iconSource, isProviderFallback, modelIconSource } = resolveModelIconSources(
-    model.modelId,
+    iconModelId ?? model.modelId,
     provider?.presetProviderId ?? provider?.id ?? model.providerId,
     artwork,
     provider?.logoKey,
@@ -39,11 +45,14 @@ export function ModelAvatar({
   const providerAvatarUri = useProviderAvatar(
     isProviderFallback && !builtinOnly ? (provider?.id ?? model.providerId) : undefined,
   );
+  const photoUri = isProviderFallback
+    ? (providerAvatarUri ?? (!iconSource ? fallbackAvatarUri : undefined))
+    : undefined;
 
   return (
     <BrandAvatar label={model.name} size={size}>
-      {isProviderFallback && providerAvatarUri ? (
-        <BrandAvatar.Photo uri={providerAvatarUri} />
+      {photoUri ? (
+        <BrandAvatar.Photo uri={photoUri} />
       ) : iconSource ? (
         <BrandAvatar.Icon
           recyclingKey={model.id ?? JSON.stringify([model.providerId, model.modelId])}

@@ -34,14 +34,17 @@ import { useResolveClassNames } from 'uniwind';
 import { ConversationEdgeContext } from '../../../../materials/conversation-edge';
 import { EdgeScrim } from '../../../../materials/edge-scrim';
 import { useNativeLiquidGlass } from '../../../../materials/use-glass-capabilities';
+import { useLiquidBackdropId } from '../../../../utils/liquid-backdrop-context';
 import { ProgressiveBlur } from '../../../progressive-blur';
+import { resolveAndroidGlassSurface } from '../../../surface/surface-frame/android-glass-surface';
 import {
   composerHorizontalScreenInset,
-  previewBottomInset,
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '../../utils/composer-dock-layout';
 import { useComposerExpansion } from '../composer-expansion';
+
+export { ComposerClearance } from '../composer-clearance';
 
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
 const COMPOSER_DOCK_FADE_OVERLAP = 1;
@@ -109,9 +112,11 @@ export function ComposerDock({
 }: ComposerDockProps) {
   const { bottom } = useSafeAreaInsets();
   const edge = use(ConversationEdgeContext);
-  const usesNativeLiquidGlass = useNativeLiquidGlass();
+  const scopedBackdropId = useLiquidBackdropId();
+  const usesGlassSurface =
+    useNativeLiquidGlass() || resolveAndroidGlassSurface(scopedBackdropId) !== null;
   const backgroundClassName =
-    !surface || edge || usesNativeLiquidGlass
+    !surface || edge || usesGlassSurface
       ? undefined
       : surface === 'conversation'
         ? 'bg-chat-background'
@@ -135,6 +140,7 @@ export function ComposerDock({
   const contentInset = expansion?.meta.contentInset;
   const dockLift = expansion?.meta.dockLift;
   const editorMorphing = expansion?.meta.editorMorphing;
+  const pendingEditorGrowth = expansion?.meta.pendingEditorGrowth;
   const editorMorphShift = expansion?.meta.editorMorphShift;
   const sheetOffset = expansion?.meta.sheetOffset;
   const keyboardFlightDelta = expansion?.meta.keyboardFlightDelta;
@@ -174,13 +180,17 @@ export function ComposerDock({
     },
   );
 
-  // The list uses the settled compact footprint. Intermediate editor layout events only move
-  // visual accessories. Manual expansion separately keeps the compact footprint reserved.
+  // The editor keeps the Android toolbar reserved until native layout catches up
+  // or reflow cancels the growth. Manual expansion also keeps the compact inset frozen.
   useAnimatedReaction(
     () =>
-      isExpandable && !isPresented && !editorMorphing?.get() ? compactDockHeight?.get() : undefined,
+      isExpandable && !isPresented && !editorMorphing?.get() && !pendingEditorGrowth?.get()
+        ? compactDockHeight?.get()
+        : undefined,
     (height) => {
-      if (height !== undefined && height !== contentInset?.get()) contentInset?.set(height);
+      if (height !== undefined && contentInset && height !== contentInset.get()) {
+        contentInset.set(height);
+      }
     },
   );
 
@@ -286,6 +296,7 @@ export function ComposerDock({
       ) : null}
       {isExpandable ? (
         <View
+          ref={expansion.meta.compactRef}
           collapsable={false}
           className={isPresented ? 'overflow-hidden rounded-t-4xl' : undefined}
           onLayout={layoutHandler}
@@ -399,74 +410,6 @@ function ComposerDockFade({
   );
 }
 
-const clearanceClasses = {
-  fill: 'flex-1',
-  greeting: 'flex-1 items-center justify-center px-6',
-  empty: 'flex-1 items-center justify-center px-8',
-  notice: 'flex-1 justify-center gap-3 px-8',
-} as const;
-
-type ComposerClearanceProps = PropsWithChildren<{
-  layout?: 'fill' | 'greeting' | 'empty' | 'notice';
-  /** Space kept above the floating composer's compact height. */
-  contentBottomInset?: number;
-}>;
-
-/** A centered state that stays above the floating composer without rerendering as it resizes. */
-export function ComposerClearance({
-  children,
-  layout = 'fill',
-  contentBottomInset = layout === 'empty' ? previewBottomInset : 0,
-}: ComposerClearanceProps) {
-  const composer = useComposerExpansion()?.meta;
-  const composerInset = composer?.contentInset;
-  const dockLift = composer?.dockLift;
-  const liveDockHeight = composer?.compactDockHeight;
-  const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
-  const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
-  // Split static resting padding from per-frame GPU translation so keyboard frames never
-  // trigger Fabric layout commits.
-  const paddingStyle = useAnimatedStyle(() => ({
-    paddingBottom: contentBottomInset + (composerInset?.get() ?? 0),
-  }));
-  const translateStyle = useAnimatedStyle(() => {
-    const settledHeight = composerInset?.get() ?? 0;
-    const lift =
-      dockLift?.get() ??
-      Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
-    const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
-    const translateY = -(lift + heightDelta) / 2;
-    return {
-      transform: [{ translateY: translateY === 0 ? 0 : translateY }],
-    };
-  });
-
-  // Shrink-wrap centered states inside a non-collapsing boundary so translating them during
-  // keyboard motion does not invalidate the full-screen LiquidBackdropHostView bounds.
-  return (
-    <Animated.View className={clearanceClasses[layout]} style={paddingStyle}>
-      {layout === 'fill' ? (
-        <Animated.View className="flex-1" style={translateStyle}>
-          {children}
-        </Animated.View>
-      ) : (
-        <View
-          collapsable={false}
-          className={layout === 'notice' ? 'w-full' : 'w-full items-center'}
-        >
-          <Animated.View
-            className={layout === 'notice' ? 'w-full gap-3' : 'w-full items-center'}
-            style={translateStyle}
-          >
-            {children}
-          </Animated.View>
-        </View>
-      )}
-    </Animated.View>
-  );
-}
-
-/** Continue a sheet's dark surface behind the composer without obscuring its expansion. */
 export function ComposerSheetBackdrop() {
   const { bottom } = useSafeAreaInsets();
   return (

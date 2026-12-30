@@ -45,6 +45,8 @@ async function render(skills: readonly SkillListItem[]) {
 }
 
 beforeEach(() => {
+  mockSetAgentAvatar.mockReset();
+  mockSetAgentAvatar.mockResolvedValue(undefined);
   mockReplaceAgentSkills.mockReset();
   mockReplaceAgentSkills.mockResolvedValue(undefined);
   mockToastShow.mockClear();
@@ -154,8 +156,6 @@ it('retains a failed toggle for retry and releases it after a successful refresh
 });
 
 it('saves a valid emoji avatar and ignores invalid avatar strings', async () => {
-  mockSetAgentAvatar.mockReset();
-  mockSetAgentAvatar.mockResolvedValue(undefined);
   await render([]);
 
   await act(async () => {
@@ -167,6 +167,40 @@ it('saves a valid emoji avatar and ignores invalid avatar strings', async () => 
     snapshot.saveField('avatar', '🚀');
   });
   expect(mockSetAgentAvatar).toHaveBeenCalledWith('agent-1', { emoji: '🚀' });
+});
+
+it('discards a failed photo upload when an emoji replaces it before retry', async () => {
+  mockSetAgentAvatar.mockRejectedValueOnce(new Error('photo unavailable'));
+  await render([]);
+  await act(async () => snapshot.saveField('avatarUri', 'file:///old-photo.png'));
+  expect(snapshot.hasFailedSave).toBe(true);
+  expect(mockToastShow).toHaveBeenCalledWith({
+    label: 'agent.toast.avatarSaveFailed',
+    variant: 'danger',
+  });
+  await act(async () => snapshot.saveField('avatar', '👩🏽‍💻'));
+  expect(snapshot.hasFailedSave).toBe(false);
+  await act(async () => snapshot.retry());
+  expect(mockSetAgentAvatar.mock.calls).toEqual([
+    ['agent-1', 'file:///old-photo.png'],
+    ['agent-1', { emoji: '👩🏽‍💻' }],
+  ]);
+});
+
+it('keeps only the latest avatar while an earlier write is pending', async () => {
+  const first = deferred();
+  mockSetAgentAvatar.mockReturnValueOnce(first.promise);
+  await render([]);
+  await act(async () => {
+    snapshot.saveField('avatar', '🚀');
+    snapshot.saveField('avatarUri', 'file:///skipped.png');
+    snapshot.saveField('avatar', 'cherry-ip:fox:cobalt');
+  });
+  await act(async () => first.resolve());
+  expect(mockSetAgentAvatar.mock.calls).toEqual([
+    ['agent-1', { emoji: '🚀' }],
+    ['agent-1', { preset: 'fox', color: 'cobalt' }],
+  ]);
 });
 
 function skill(id: string, isEnabled: boolean): SkillListItem {

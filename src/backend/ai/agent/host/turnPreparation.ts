@@ -64,6 +64,7 @@ import type {
 } from '../runtime';
 import type {
   AgentSessionStore,
+  StoredRuntimeContextCheckpoint,
   StoredRuntimeTurnContext,
   SubagentStore,
 } from '../sessionStore/AgentSessionStore';
@@ -140,7 +141,10 @@ export type TurnPreparationDependencies = {
   imageGeneration?: AgentImageGenerationPort;
   /** The Host keeps the engine binding; preparation consumes that local Runtime. */
   runtime: Pick<AgentRuntime, 'descriptor' | 'preflightModel'> &
-    Pick<DurableAgentRuntime, 'isContextCheckpointCompatible'>;
+    Pick<
+      DurableAgentRuntime,
+      'isContextCheckpointCompatible' | 'projectContextSummary' | 'contextCheckpointResumeTurnId'
+    >;
   runtimeTools: AgentRuntimeToolResolver;
   /** Optional so tests and hosts without a Skill library prepare turns unchanged. */
   skills?: SkillScopeSource;
@@ -156,7 +160,10 @@ export type TurnPreparationDependencies = {
     Partial<
       Pick<
         AgentSessionStore,
-        'loadDispatchedDesktopSessions' | 'getMessage' | 'getSessionAutoModelChoice'
+        | 'loadDispatchedDesktopSessions'
+        | 'getMessage'
+        | 'getSessionAutoModelChoice'
+        | 'hasTextOnlyPrefix'
       >
     > & {
       subagents?: Pick<SubagentStore, 'parentId'> & Partial<Pick<SubagentStore, 'list'>>;
@@ -211,7 +218,7 @@ export type TurnPlan = {
   /** Request-local `library_read_file` edit grants preserved across approval refreshes. */
   approvedLibraryReads?: Set<string>;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
-  /** True when rebuilding full history without a usable checkpoint after prior compaction/rejection. */
+  /** Replayed usage may have been measured with a different prompt or compacted prefix. */
   contextTokensStale?: boolean;
   runtimeContentAttachments: RuntimeAttachmentContents;
   sessionTitle: string;
@@ -325,6 +332,7 @@ async function resolveInheritedContext(
   own: StoredRuntimeTurnContext,
   ownCheckpoint: RuntimeContextCheckpoint | null,
   ownContextTokensStale: boolean,
+  promptMode: 'managed' | 'raw',
   signal: AbortSignal,
 ): Promise<{
   storedTurnContext: StoredRuntimeTurnContext;
@@ -384,7 +392,7 @@ async function resolveInheritedContext(
     signal,
     undefined,
     origin.parentId,
-    { includeReferencedFiles: true },
+    { includeReferencedFiles: true, promptMode },
   );
   return {
     storedTurnContext: {
@@ -421,13 +429,14 @@ export async function prepareTurn(
   const { session, configuredAgent } =
     preloadedAgent ?? (await loadTurnAgent(dependencies, parsed, signal, scope.workspaceFolderId));
 
+  const promptMode = configuredAgent.mode === 'pure' ? 'raw' : 'managed';
   const ownContext = await loadTurnContext(
     dependencies,
     sessionId,
     signal,
     excludeCheckpointMessageId,
     scope.through,
-    configuredAgent.mode === 'pure' ? { promptMode: 'raw' } : undefined,
+    { promptMode },
   );
   const { storedTurnContext, runtimeContextCheckpoint, contextTokensStale } =
     await resolveInheritedContext(
@@ -436,6 +445,7 @@ export async function prepareTurn(
       ownContext.storedTurnContext,
       ownContext.runtimeContextCheckpoint,
       ownContext.contextTokensStale,
+      promptMode,
       signal,
     );
 
@@ -494,63 +504,84 @@ export async function loadTurnContext(
 }> {
   const { promptMode = 'managed', ...storeOptions } = options ?? {};
   const hasStoreOptions = storeOptions.includeReferencedFiles !== undefined;
-  const storedContextCandidate = await raceAbort(
-    hasStoreOptions
-      ? dependencies.store.getLatestContextCheckpoint(
-          sessionId,
-          excludeCheckpointMessageId,
-          through,
+  const { store, runtime } = dependencies;
+  let before: string | undefined;
+  let rejectedSummaryBoundary: string | undefined;
+  let requestedCheckpoint: RuntimeContextCheckpoint | null = null;
+  let skippedCandidate = false;
+  for (;;) {
+    const candidate: StoredRuntimeContextCheckpoint | null = await raceAbort(
+      before
+        ? store.getLatestContextCheckpoint(sessionId, excludeCheckpointMessageId, through, signal, {
+            beforeAssistantMessageId: before,
+            promptMode,
+            rejectedSummaryBoundary,
+            nativeSinceUserMessageId: requestedCheckpoint?.replayFromUserMessageId,
+          })
+        : hasStoreOptions
+          ? store.getLatestContextCheckpoint(sessionId, excludeCheckpointMessageId, through, signal)
+          : store.getLatestContextCheckpoint(sessionId, excludeCheckpointMessageId, through),
+      signal,
+    );
+    if (!candidate || candidate.assistantMessageId === before) break;
+    before = candidate.assistantMessageId;
+    const { checkpoint, issue } = validateRuntimeContextCheckpointCandidate(candidate.checkpoint);
+    if (!checkpoint) {
+      logger.warn('Agent context checkpoint rejected', {
+        code: issue,
+        checkpointMessageId: before,
+        sessionId,
+      });
+    } else if (
+      runtime?.isContextCheckpointCompatible?.(checkpoint, promptMode) ??
+      (checkpoint.promptMode ?? 'managed') === promptMode
+    ) {
+      requestedCheckpoint = checkpoint;
+      break;
+    } else if (!requestedCheckpoint) {
+      const summary = runtime?.projectContextSummary?.(checkpoint, promptMode);
+      if (
+        summary?.replayFromUserMessageId &&
+        store.hasTextOnlyPrefix &&
+        (await raceAbort(
+          store.hasTextOnlyPrefix(sessionId, summary.replayFromUserMessageId, signal),
           signal,
-        )
-      : dependencies.store.getLatestContextCheckpoint(
-          sessionId,
-          excludeCheckpointMessageId,
-          through,
-        ),
-    signal,
-  );
-  const checkpointValidation = storedContextCandidate
-    ? validateRuntimeContextCheckpointCandidate(storedContextCandidate.checkpoint)
-    : null;
-  const checkpointIncompatible = Boolean(
-    checkpointValidation?.checkpoint &&
-    dependencies.runtime?.isContextCheckpointCompatible?.(
-      checkpointValidation.checkpoint,
-      promptMode,
-    ) === false,
-  );
-  const requestedCheckpoint = checkpointIncompatible
-    ? null
-    : (checkpointValidation?.checkpoint ?? null);
+        ))
+      ) {
+        // Prefer a native snapshot if it already includes some of the retained turns.
+        // An older one would replay more history than the verified summary.
+        requestedCheckpoint = summary;
+      } else {
+        rejectedSummaryBoundary = summary?.replayFromUserMessageId ?? rejectedSummaryBoundary;
+      }
+    }
+    skippedCandidate = true;
+  }
+
+  const anchor = requestedCheckpoint?.anchorTurnId ?? null;
+  const replayFromUserMessageId = requestedCheckpoint?.replayFromUserMessageId;
+  const resumeTurnId = requestedCheckpoint
+    ? runtime?.contextCheckpointResumeTurnId?.(requestedCheckpoint)
+    : undefined;
   const storedTurnContext = await raceAbort(
-    hasStoreOptions
-      ? dependencies.store.loadRuntimeTurnContext(
-          sessionId,
-          requestedCheckpoint?.anchorTurnId ?? null,
-          through,
-          { ...storeOptions, signal },
-        )
-      : dependencies.store.loadRuntimeTurnContext(
-          sessionId,
-          requestedCheckpoint?.anchorTurnId ?? null,
-          through,
-        ),
+    hasStoreOptions || replayFromUserMessageId || resumeTurnId
+      ? store.loadRuntimeTurnContext(sessionId, anchor, through, {
+          ...storeOptions,
+          signal,
+          replayFromUserMessageId,
+          resumeTurnId,
+        })
+      : store.loadRuntimeTurnContext(sessionId, anchor, through),
     signal,
   );
-  const runtimeContextIssue =
-    checkpointValidation?.issue ??
-    (requestedCheckpoint && !storedTurnContext.anchorFound
-      ? 'CONTEXT_CHECKPOINT_ANCHOR_INVALID'
-      : null);
-  if (runtimeContextIssue) {
+  if (requestedCheckpoint && !storedTurnContext.anchorFound) {
     logger.warn('Agent context checkpoint rejected; replaying full history', {
-      code: runtimeContextIssue,
-      checkpointMessageId: storedContextCandidate?.assistantMessageId,
+      code: 'CONTEXT_CHECKPOINT_ANCHOR_INVALID',
+      anchorTurnId: requestedCheckpoint.anchorTurnId,
       sessionId,
     });
   }
-  const resolvedCheckpoint =
-    requestedCheckpoint && storedTurnContext.anchorFound ? requestedCheckpoint : null;
+  const resolvedCheckpoint = storedTurnContext.anchorFound ? requestedCheckpoint : null;
   const hasPriorCompaction = storedTurnContext.history.some((message) =>
     message.parts.some(
       (part) => part.type === 'data-compaction-anchor' && part.data.status !== 'skipped',
@@ -559,12 +590,14 @@ export async function loadTurnContext(
   return {
     storedTurnContext,
     runtimeContextCheckpoint: resolvedCheckpoint,
+    // Tail measurements may include another mode's prompt or a different compacted prefix.
     contextTokensStale:
-      resolvedCheckpoint === null &&
-      (runtimeContextIssue !== null ||
-        checkpointIncompatible ||
-        excludeCheckpointMessageId !== undefined ||
-        hasPriorCompaction),
+      skippedCandidate ||
+      Boolean(replayFromUserMessageId) ||
+      (!resolvedCheckpoint &&
+        (requestedCheckpoint !== null ||
+          excludeCheckpointMessageId !== undefined ||
+          hasPriorCompaction)),
   };
 }
 
@@ -611,6 +644,7 @@ export async function prepareInitialTurn(
     emptyContext,
     null,
     false,
+    configuredAgent.mode === 'pure' ? 'raw' : 'managed',
     signal,
   );
 
@@ -767,6 +801,7 @@ export async function prepareQueuedTurn(
     documentParserMode,
     hasMessages: true,
     history,
+    runtimeContextCheckpoint: null,
     inputParts: parts,
     resources,
     sessionTitle: session.name,
@@ -816,6 +851,7 @@ export async function prepareQueuedTurn(
   }
 
   assertAttachmentRequestSupported(runtime, parts, history, resources, modelPreflight, agent.mode);
+  const { tools, webTools } = activeConfiguration;
   const runtimeContentAttachments = await resolveRuntimeContentAttachments(
     dependencies.files,
     parts,
@@ -826,8 +862,8 @@ export async function prepareQueuedTurn(
     documentParserMode,
     model,
     agent.mode,
+    tools,
   );
-  const { tools, webTools } = activeConfiguration;
   const { model: inferenceModel, autoRouting } = await resolveTurnInferenceAndAutoRouting({
     dependencies,
     agent,
@@ -851,7 +887,6 @@ export async function prepareQueuedTurn(
     ...(inheritedFiles.length ? { inheritedFileEntryIds: inheritedFiles } : {}),
     inferenceSnapshot,
     modelPreflight,
-    runtimeContextCheckpoint: null,
     runtimeContentAttachments,
     tools,
     mcpNamespaces: activeConfiguration.mcpNamespaces ?? [],
@@ -975,6 +1010,8 @@ export async function prepareResolvedTurn(
         documentParserMode,
         hasMessages: storedTurnContext.hasMessages,
         history: storedTurnContext.history,
+        runtimeContextCheckpoint,
+        contextTokensStale,
         inputParts: parts,
         resources,
         sessionTitle: session.name,
@@ -1342,6 +1379,7 @@ export async function prepareResolvedTurn(
     documentParserMode,
     agent.model,
     agent.mode,
+    tools,
     readContent,
   );
 
@@ -1636,6 +1674,8 @@ function createImageTurnPlan(
     | 'documentParserMode'
     | 'hasMessages'
     | 'history'
+    | 'runtimeContextCheckpoint'
+    | 'contextTokensStale'
     | 'inputParts'
     | 'resources'
     | 'sessionTitle'
@@ -1654,7 +1694,6 @@ function createImageTurnPlan(
       imageGeneration: imageGeneration.settings,
     }),
     modelPreflight: null,
-    runtimeContextCheckpoint: null,
     runtimeContentAttachments: new Map(),
     tools: [],
     mcpNamespaces: [],

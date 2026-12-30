@@ -29,11 +29,11 @@ The app shell retains its dedicated `@cherrystudio/ui/shell` entry point.
 Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
 edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
 (`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
-`supportsLiquidGlass()` checks both system and effect API availability.
-`isLiquidGlassAvailable()` exposes the system check alone. `useGlassCapabilities()` combines those
-hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce Transparency preference;
-`false` on platforms without that OS API) and exposes `canUseGlassMaterial`. Android GPU
-support also qualifies for that flag. Only native iOS glass needs an opaque ancestor on mount.
+`supportsLiquidGlass()` checks both system and effect API availability. `useGlassCapabilities()`
+combines those hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce
+Transparency preference; `false` on platforms without that OS API) and exposes
+`canUseGlassMaterial`. Android GPU support also qualifies for that flag. Only native iOS glass needs
+an opaque ancestor on mount.
 
 `EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
 a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
@@ -93,6 +93,14 @@ by default. Use `align="stretch"` for equal-height columns or `wrap` for a row o
 Use `size="remaining"` for a shrinking text column beside fixed actions, `size="viewport"` for
 a vertically constrained scrolling region and `size="fill"` for unconstrained flex space.
 Leave gutters and card insets on the outer container.
+
+Use `ContentList` for short lists inside the current scroll view. Each child becomes one row.
+Choose `marker="number"`, `"bullet"` or the default `"none"`. Pass
+`preview={{ count, expandLabel, collapseLabel }}` for local expansion. Collapsing unmounts the
+extra rows. Keep any edits that should survive in their owner outside those rows.
+`ContentList.Item` takes a title, optional description, leading visual and formatted value.
+Bullets and numbers replace decorative leading visuals. Both align with the first line of the title.
+Place a badge or action in its children. Trailing content wraps below the title on narrow screens.
 
 | `gap` | `detail` | `tight` | `snug` | `compact` | `control` | `item` | `group` | `panel` | `section` | `page` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -804,6 +812,13 @@ enabled.
 </TactilePressable>
 ```
 
+`EmojiGrid` renders localized emoji sections in a bounded container. Its host controls the
+query, matching sections and selected value. The category bar follows the first visible section.
+Search flattens the supplied matches into a single grid. The optional `emojiPicker` slot on
+`AvatarPresetPickerSheet` adds a secondary action below the character controls. It opens the
+grid inside the same sheet, with a back action to return to presets. Closing the sheet resets
+the view without changing the caller's selection.
+
 `Picker.Search` places a controlled `SearchField` in the page, a sheet, an embedded slot or a
 toolbar (with an optional trailing action). `SearchField` also supports `variant="glass"` for
 floating optical capsules over scrolling surfaces alongside its default `surface` and `subtle`
@@ -1001,7 +1016,7 @@ borderless resting capsule (`bg-secondary border-transparent`), selected border 
 (`border-border-selected bg-secondary-active`), tactile press scaling, and `opacity-40` disabled
 parity. Static metadata annotations belong to `Badge` (`Badge`, `Badge.Icon`, `Badge.Status`,
 `Badge.Action`, `Badge.Slot`), which pairs inline `rounded-md` continuous geometry with `rounded-full`
-status and action pills.
+status and action pills. Use `Badge.Inline` for plain status text beside values or in a dense table.
 
 ```tsx
 import { Badge, Chip } from '@cherrystudio/ui/components';
@@ -1014,8 +1029,9 @@ import { Badge, Chip } from '@cherrystudio/ui/components';
 ```
 
 `Chip.Selectable` toggles when the whole chip is pressed and remains controlled by the caller.
-Read-only status tags use `<Badge label="..." />` (with optional `tone="positive"` / `"warning"`,
-`accessible`, or `truncate`) or `<Badge.Status label="..." />`.
+Read-only status tags use `<Badge label="..." />` with a `neutral`, `info`, `success`, `warning`
+or `error` tone. Existing `positive` badges share the success treatment. Set `accessible` for a
+standalone label and `truncate` for tight spaces. Use `Badge.Status` for a positive status with a dot.
 
 `ContentState` is the platform-neutral Loading, Empty, and Error family for content surfaces. Its
 explicit variants avoid boolean state combinations while sharing the content hierarchy, optional
@@ -1468,8 +1484,9 @@ Animations stop offscreen when unmounted, in the background, and when Reduce Mot
 Use `Spinner color="foreground" size="sm"` in place of a toolbar icon.
 
 `EmptyIllustration` selects a decorative scene sized for a page, section or panel. The feature owns
-the translated explanation and actions. Use `NoticeLine` for a selectable advisory, `RecoveryNotice`
-for a retry within a row or banner and its `error` variant for a failed field group. Supply a
+the translated explanation and actions. Use `NoticeLine` for a selectable advisory with an optional
+`title` and an `info`, `success`, `warning` or `danger` tone. Use `RecoveryNotice` for a retry
+within a row or banner and its `error` variant for a failed field group. Supply a
 controlled retry state and keep the command, failure interpretation and navigation in product code.
 
 `ZoomableImage` preserves the whole hit area while subtracting a host-supplied bottom balance
@@ -1515,13 +1532,15 @@ including its selected background.
 
 Use `Drawer.Body` with a header and optional virtual list. It provides one scroll owner and measures
 visible branches in content coordinates. Pass the host header height to `Drawer.Header` and
-`Drawer.Body`. Pass the height reported by `Drawer.Footer` to the body so the scroll viewport
-ends above the controls. Omit the height when the dock is absent. The footer aligns its
-controls to the composer. Use `Drawer.Button` for taps in the pan gesture arena.
-Group the dock avatar and its adjacent actions in one `AvatarTrigger.Capsule`. Set `overPhoto`
-from the same photo as the body so the group gets a local contrast surface only over artwork. Use
-`AvatarTrigger variant="dock"` for the menu anchor and `AvatarTrigger.CapsuleButton` for
-each direct action so they keep separate touch targets and accessibility states.
+`Drawer.Body`. Pass the height reported by `Drawer.Footer` to both `Drawer.Body` and `Drawer.Footer`
+so plain lists scroll beneath the transparent floating dock with enough bottom padding for the final
+row to clear it, while custom photos keep the artwork visible behind the controls. Omit the height
+when the dock is absent. The footer aligns its controls to the composer. Use `Drawer.Button` for
+taps in the pan gesture arena. Group the dock avatar and its adjacent actions in one
+`AvatarTrigger.Capsule` so they share one interactive `chrome` pill surface beside the standalone
+new-chat pill. Use `AvatarTrigger variant="dock"` for the menu anchor and
+`AvatarTrigger.CapsuleButton` for each direct action so they keep separate touch targets and
+accessibility states.
 Pair `Drawer.Button variant="dockAction"` with `Drawer.Glyph` and `Drawer.Caption role="dock"`
 for the standalone labeled action.
 
@@ -1762,6 +1781,9 @@ consistent left Y-axis when shown, and clean empty/edge states.
 - `ChartFrame`: lightweight conclusion-first header wrapper (`title`, `value`, `subtitle`, `legend`).
 - `BarChart`: single, signed zero-baseline, and stacked `segments` vertical bars capped at `24pt`
   width with peak emphasis and direct value labels (omits redundant Y-axis when values are shown).
+  For two or three named series, pass `series` and one `{ key, label, values }` per category.
+  Use `mode="grouped"` for signed comparisons on one scale or `mode="stacked"` for
+  nonnegative parts. A missing part leaves a gap for the entire stack.
 - `LineChart`: one to three series on a shared scale with solid/dashed/dotted strokes, gap breaking
   at `null`, and global key-point value labels across all series.
 - `AreaChart`: single-series area chart with a 20%→0% vertical gradient fade to zero, gap breaking,
@@ -1769,11 +1791,20 @@ consistent left Y-axis when shown, and clean empty/edge states.
 - `DonutChart`: 144pt donut with center total, clockwise proportional arcs, chromatic categorical
   palette, legend reflow, and read-only `ValueRow` fallback for zero/negative/missing values.
 - `RankingBarChart`: read-only horizontal bars scaled to the largest positive value, with exact
-  right-aligned tabular amounts.
+  right-aligned tabular amounts. Pass `signed` to draw gains and losses from one zero line.
+  The caller supplies the order.
 - `SparklineChart`: inline trend line beside start and end values, centered flat for constant
   series, stacking below values at large font sizes.
 
 Progress rings used by loading/import screens remain in `components/ring-chart` as `RingChart`.
+
+Use `CardContent` inside `InteractionCard.Inline` for generated answers. Supply validated values,
+localized labels and callbacks. The package owns the row and page layout, control labels, search,
+disclosure, chart summaries, icons, status styling and media presentation. Keep protocol state,
+permissions, attachment resolution and submission in the caller. Forward the validated row to
+`CardContent.Row` as `flow` and give ordered instructions to `CardContent.Steps`. Pass chart samples,
+formatters and a localized `dataLabel` to `CardContent.Chart`. Plots have expandable readings even
+when labels do not fit. Rankings already show each value. Invalid plots show the readings directly.
 
 `InteractionCard.Inline` inherits its background and gutters from the message by default. Pass
 `surface="panel"` for an explicitly requested separate background and inset. Its busy state
@@ -1786,6 +1817,18 @@ shapes and resolves bound values. For an existing image, `AttachmentImage` accep
 read-only markers in normalized image coordinates. The host resolves the attachment and opens
 the full image viewer.
 
+Use `Analytics.Metric` for a standalone result. Pass `change={{ label: '20%', trend: 'up', tone: 'error' }}`
+when a rise is unfavorable. The component displays the direction independently of the tone.
+Use `Analytics.Table` for short comparisons. Supply `text` for every cell, optionally paired with
+`badge` to display that text as a status. Supply a raw number or an object such as
+`sortValue={{ amount: 90, unit: 'min' }}` for measured values. Use `null` for a missing amount.
+CherryUI aligns numeric values and only offers sorting within comparable columns. Units,
+currencies and periods must agree across all nonmissing measurements, even in filtered rows.
+Pass localized `sort.label` and `sort.withFilterLabel` for the disclosure and `ascending`,
+`descending` and `reset` for the sort cycle. Use `filter` for one category column.
+The table keeps column widths stable across filters and groups each record into label/value
+pairs when the full set of columns cannot fit. An optional `action` stays with its row.
+Only the action is interactive. Use `CardContent.Action` to inherit the compact size.
 Use `Analytics.Trend` with `Analytics.Plot` for synchronized views of the same period.
 The host supplies the selected index, display units and labels for assistive technology.
 `Analytics.Ranking` promotes the first three items while `Analytics.Samples` compares
@@ -1862,9 +1905,12 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
 
-`WebSurface.Activity` opens a live task without stealing focus. `WebSurface.Stage` keeps the same
-page mounted, blocking user input until manual control is granted. The host owns navigation,
-permission and lifecycle. The blue activity outline is passive and stops on handover.
+`WebSurface.Activity` fits a live mobile viewport inside a single read-only target in the running
+reply. The site stays visible while a cover protects private or suspended pages. On press, the host
+moves the retained native tab into `WebSurface.Stage`. The stage blocks page input until manual
+control is granted. Tapping the task label moves the floating controls between the bottom and top
+edges. Handback reports the unobscured vertical range of the page. The host owns navigation,
+permissions and tab lifetime, and supplies the page to only one surface at a time.
 
 `WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
 fragment into a short strip and takes the host's content security policy.

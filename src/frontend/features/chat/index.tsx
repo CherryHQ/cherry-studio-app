@@ -39,7 +39,7 @@ import { agentPolicy } from '@/shared/data/managedPolicy';
 import { getChatModelPurpose } from '@/shared/utils/modelPurpose';
 
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
-import { BrowserActivityBar } from './components/BrowserActivityBar';
+import { BrowserPreviewProvider } from './components/BrowserPreviewProvider';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
 import { createSelectionMention } from './components/ChatInput/utils/selectionMentions';
@@ -352,10 +352,7 @@ function ResolvedChatContent({
   const composerFloatingAccessory = useMemo(
     () =>
       !isPreview && sessionId ? (
-        <>
-          <BrowserActivityBar key={sessionId} sessionId={sessionId} />
-          <DesktopTaskQuickBar key={`desktop-${sessionId}`} sessionId={sessionId} />
-        </>
+        <DesktopTaskQuickBar key={sessionId} sessionId={sessionId} />
       ) : null,
     [isPreview, sessionId],
   );
@@ -441,9 +438,8 @@ function ResolvedChatContent({
                     <SessionReadReceipt sessionId={sessionId} />
                   ) : null}
                   <SessionDesktopTasksProvider
-                    enabled={!isPreview && Boolean(sessionId)}
                     messages={liveResourceMessages}
-                    sessionId={sessionId}
+                    sessionId={isPreview ? undefined : sessionId}
                   >
                     <FullScreenLayerHost>
                       {/* Native background taps yield to scrolling and excluded message content. */}
@@ -466,51 +462,55 @@ function ResolvedChatContent({
                             </StateRegion>
                           </Composer.Clearance>
                         ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
-                          <ChatWorkspace
-                            executionSource="local"
-                            subscriptionModelSource={
-                              hasComposer ? subscriptionModelSource : undefined
-                            }
-                            turnNavigator={turnNavigator}
-                            onQuoteTargetRestored={
-                              quoteNavigation.navigation
-                                ? quoteNavigation.onTargetRestored
-                                : undefined
-                            }
-                            onQuoteWindowReady={
-                              quoteNavigation.navigation ? quoteNavigation.onReady : undefined
-                            }
-                            onQuoteTakeover={quoteNavigation.cancel}
-                            feedbackHintBottomOffset={composerHeight}
-                            isTranslationEnabled
-                            renderUsage={renderLocalUsage}
-                            snapshot={snapshot}
-                            messages={messages}
-                            pendingSend={controls.pendingSend}
-                            enteringUserMessageId={controls.enteringUserMessageId}
-                            onPendingSendDisplayed={controls.completePendingSend}
-                            assistantAvatar={agent.agent?.avatar}
-                            assistantAvatarUri={agent.agent?.avatarUri}
-                            assistantName={agent.agent?.name}
-                            isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
-                            isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
-                            artifactsMessages={liveResourceMessages}
-                            contentBottomInset={contentBottomInset}
-                            draftModelSetup={
-                              hasComposer && target.kind === 'draft' && agent.agent
-                                ? {
-                                    modelId: agent.agent.model,
-                                    purpose: getChatModelPurpose(agent.agent.mode),
-                                    returnTo: chatReturnToHref(target),
-                                  }
-                                : undefined
-                            }
-                            forkBoundaryMessageId={session.data?.forkBoundaryMessageId ?? undefined}
-                            forkedFromSessionId={session.data?.forkedFromSessionId ?? undefined}
-                            keyboardOffset={keyboardOffset}
-                            messageWindow={messageWindow}
-                            sessionId={sessionId}
-                          />
+                          <BrowserPreviewProvider sessionId={isPreview ? undefined : sessionId}>
+                            <ChatWorkspace
+                              executionSource="local"
+                              subscriptionModelSource={
+                                hasComposer ? subscriptionModelSource : undefined
+                              }
+                              turnNavigator={turnNavigator}
+                              onQuoteTargetRestored={
+                                quoteNavigation.navigation
+                                  ? quoteNavigation.onTargetRestored
+                                  : undefined
+                              }
+                              onQuoteWindowReady={
+                                quoteNavigation.navigation ? quoteNavigation.onReady : undefined
+                              }
+                              onQuoteTakeover={quoteNavigation.cancel}
+                              feedbackHintBottomOffset={composerHeight}
+                              isTranslationEnabled
+                              renderUsage={renderLocalUsage}
+                              snapshot={snapshot}
+                              messages={messages}
+                              pendingSend={controls.pendingSend}
+                              enteringUserMessageId={controls.enteringUserMessageId}
+                              onPendingSendDisplayed={controls.completePendingSend}
+                              assistantAvatar={agent.agent?.avatar}
+                              assistantAvatarUri={agent.agent?.avatarUri}
+                              assistantName={agent.agent?.name}
+                              isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
+                              isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
+                              artifactsMessages={liveResourceMessages}
+                              contentBottomInset={contentBottomInset}
+                              draftModelSetup={
+                                hasComposer && target.kind === 'draft' && agent.agent
+                                  ? {
+                                      modelId: agent.agent.model,
+                                      purpose: getChatModelPurpose(agent.agent.mode),
+                                      returnTo: chatReturnToHref(target),
+                                    }
+                                  : undefined
+                              }
+                              forkBoundaryMessageId={
+                                session.data?.forkBoundaryMessageId ?? undefined
+                              }
+                              forkedFromSessionId={session.data?.forkedFromSessionId ?? undefined}
+                              keyboardOffset={keyboardOffset}
+                              messageWindow={messageWindow}
+                              sessionId={sessionId}
+                            />
+                          </BrowserPreviewProvider>
                         ) : (
                           <ChatEmptyState contentBottomInset={contentBottomInset} />
                         )}

@@ -39,7 +39,16 @@ internal final class LiquidBackdropRegistry {
     var list = (consumers[id] ?? []).filter { $0.view != nil && $0.view !== consumer }
     list.append(WeakConsumer(consumer))
     consumers[id] = list
-    consumer.bindScrollView(hosts[id]?.host?.resolvedScrollView)
+    if let host = hosts[id]?.host {
+      if let scrollView = host.resolvedScrollView, scrollView.window != nil {
+        consumer.bindScrollView(scrollView)
+      } else {
+        consumer.bindScrollView(nil)
+        host.scheduleScrollViewScan()
+      }
+    } else {
+      consumer.bindScrollView(nil)
+    }
   }
 
   func unregisterConsumer(_ consumer: LiquidScrollEdgeEffectView, id: String) {
@@ -50,6 +59,17 @@ internal final class LiquidBackdropRegistry {
     } else {
       consumers[id] = list
     }
+  }
+
+  func hasConsumers(for id: String) -> Bool {
+    guard var list = consumers[id] else { return false }
+    list = list.filter { $0.view != nil }
+    if list.isEmpty {
+      consumers.removeValue(forKey: id)
+      return false
+    }
+    consumers[id] = list
+    return true
   }
 
   func scrollView(for id: String) -> UIScrollView? {
@@ -116,6 +136,16 @@ public final class LiquidBackdropHostView: ExpoView {
     }
   }
 
+  private var needsScrollViewBinding: Bool {
+    if let mode = navigationBarTopEdge, mode != "none" {
+      return true
+    }
+    if let id = registeredId, LiquidBackdropRegistry.shared.hasConsumers(for: id) {
+      return true
+    }
+    return false
+  }
+
   public override func didMoveToWindow() {
     super.didMoveToWindow()
     if window != nil {
@@ -123,7 +153,9 @@ public final class LiquidBackdropHostView: ExpoView {
         registeredId = id
         LiquidBackdropRegistry.shared.registerHost(self, id: id)
       }
-      scheduleScrollViewScan()
+      if needsScrollViewBinding {
+        scheduleScrollViewScan()
+      }
     } else {
       if let oldId = registeredId {
         LiquidBackdropRegistry.shared.unregisterHost(self, id: oldId)
@@ -136,18 +168,20 @@ public final class LiquidBackdropHostView: ExpoView {
 
   public override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
-    scheduleScrollViewScan()
+    if needsScrollViewBinding {
+      scheduleScrollViewScan()
+    }
   }
 
   public override func layoutSubviews() {
     super.layoutSubviews()
-    if resolvedScrollView == nil || resolvedScrollView?.window == nil {
+    if needsScrollViewBinding && (resolvedScrollView == nil || resolvedScrollView?.window == nil) {
       scheduleScrollViewScan()
     }
   }
 
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if isHostEnabled && window != nil && (resolvedScrollView == nil || resolvedScrollView?.window == nil) {
+    if isHostEnabled && window != nil && needsScrollViewBinding && (resolvedScrollView == nil || resolvedScrollView?.window == nil) {
       refreshScrollViewBinding()
     }
     return super.hitTest(point, with: event)
@@ -164,20 +198,21 @@ public final class LiquidBackdropHostView: ExpoView {
   }
 
   private func scheduleDeferredRetryIfNeeded() {
-    guard !retryScheduled, window != nil, isHostEnabled, resolvedScrollView == nil else { return }
+    guard !retryScheduled, window != nil, isHostEnabled, needsScrollViewBinding, resolvedScrollView == nil else { return }
     retryScheduled = true
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
       guard let self else { return }
       self.retryScheduled = false
-      if self.resolvedScrollView == nil || self.resolvedScrollView?.window == nil {
+      if self.needsScrollViewBinding && (self.resolvedScrollView == nil || self.resolvedScrollView?.window == nil) {
         self.refreshScrollViewBinding()
       }
     }
   }
 
   private func refreshScrollViewBinding() {
-    guard window != nil, isHostEnabled else {
+    guard window != nil, isHostEnabled, needsScrollViewBinding else {
       clearNavigationBarBinding()
+      resolvedScrollView = nil
       if let id = registeredId {
         LiquidBackdropRegistry.shared.updateScrollView(nil, for: id)
       }

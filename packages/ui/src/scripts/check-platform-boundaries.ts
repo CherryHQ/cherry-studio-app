@@ -12,6 +12,7 @@ import {
 } from 'oxc-parser';
 
 import uiPackage from '../../package.json';
+import { checkCardAdapter } from './check-card-adapter';
 
 /**
  * Enforce only mechanically decidable UI boundaries. Whether a platform split is truly imposed is
@@ -56,9 +57,16 @@ const platformImportExemptions: Record<string, Record<string, string>> = {
 };
 
 type ModuleReference = {
+  dynamic?: boolean;
   line: number;
   specifier: string;
 };
+
+const expoGlassEffectOwners = new Set([
+  'packages/ui/src/materials/glass-capability.ts',
+  'packages/ui/src/components/surface/surface-frame/surface-frame.ios.tsx',
+  'packages/ui/src/components/surface/surface-group-frame/surface-group-frame.ios.tsx',
+]);
 
 async function listTypeScriptFiles(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true });
@@ -169,8 +177,8 @@ function staticStringLiteral(
 function getModuleReferences(program: Program, source: string): ModuleReference[] {
   const references: ModuleReference[] = [];
 
-  function addReference(start: number, specifier: string) {
-    references.push({ line: lineOf(source, start), specifier });
+  function addReference(start: number, specifier: string, dynamic = false) {
+    references.push({ dynamic, line: lineOf(source, start), specifier });
   }
 
   new Visitor({
@@ -185,19 +193,23 @@ function getModuleReferences(program: Program, source: string): ModuleReference[
     },
     TSImportEqualsDeclaration(node) {
       if (node.moduleReference.type === 'TSExternalModuleReference') {
-        addReference(node.moduleReference.expression.start, node.moduleReference.expression.value);
+        addReference(
+          node.moduleReference.expression.start,
+          node.moduleReference.expression.value,
+          true,
+        );
       }
     },
     ImportExpression(node) {
       const literal = staticStringLiteral(node.source);
-      if (literal) addReference(literal.start, literal.value);
+      if (literal) addReference(literal.start, literal.value, true);
     },
     CallExpression(node) {
       if (node.callee.type !== 'Identifier' || node.callee.name !== 'require') return;
       const [argument] = node.arguments;
       if (!argument || argument.type === 'SpreadElement') return;
       const literal = staticStringLiteral(argument);
-      if (literal) addReference(literal.start, literal.value);
+      if (literal) addReference(literal.start, literal.value, true);
     },
   }).visit(program);
 
@@ -238,6 +250,13 @@ const publicUiImports = new Map(
   ]),
 );
 
+// Generated answers accept semantic component data. Geometry, glyphs and native controls
+// belong inside CherryUI, including the attachment and citation slots supplied by chat.
+const cardAdapters =
+  /^src\/frontend\/features\/chat\/components\/(?:GenerativeUI|ChatWorkspace\/context\/(?:CardMedia|ChatMessageBlocks))\//;
+const cardData =
+  /^src\/(?:frontend\/components\/Message\/interactive|shared\/(?:data\/types\/generativeUI|utils\/interactive))\//;
+
 async function checkAppImports(targets?: string[]) {
   const violations: string[] = [];
   const usedExemptions = new Set<string>();
@@ -248,7 +267,38 @@ async function checkAppImports(targets?: string[]) {
 
     const source = await readFile(file, 'utf8');
     const program = parseStrict(file, source);
-    for (const { line, specifier } of getModuleReferences(program, source)) {
+    const isAdapter = cardAdapters.test(relativePath);
+    const isCardData = cardData.test(relativePath);
+    if (isAdapter) {
+      checkCardAdapter(program, (start, message) => {
+        violations.push(`${relativePath}:${lineOf(source, start)} ${message}`);
+      });
+    } else if (isCardData) {
+      new Visitor({
+        JSXOpeningElement(node) {
+          violations.push(
+            `${relativePath}:${lineOf(source, node.start)} keep card data free of JSX`,
+          );
+        },
+      }).visit(program);
+    }
+    for (const { dynamic, line, specifier } of getModuleReferences(program, source)) {
+      if (
+        (isAdapter || isCardData) &&
+        (isPackageImport(specifier, 'react-native') ||
+          specifier.startsWith('react-native-') ||
+          isPackageImport(specifier, 'uniwind') ||
+          isPackageImport(specifier, '@expo/vector-icons') ||
+          isPackageImport(specifier, '@cherrystudio/app-icons') ||
+          (isPackageImport(specifier, '@cherrystudio/ui') &&
+            (dynamic ||
+              specifier !==
+                (isAdapter ? '@cherrystudio/ui/components' : '@cherrystudio/ui/markdown'))))
+      ) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier}; render through CherryUI card adapters`,
+        );
+      }
       const exemptionReason = platformImportExemptions[relativePath]?.[specifier];
       if (exemptionReason) {
         usedExemptions.add(`${relativePath}:${specifier}`);
@@ -316,14 +366,22 @@ async function checkPrivateAdapters(targets?: string[]) {
   const violations: string[] = [];
 
   for (const file of productionFiles) {
-    const relativePath = path.relative(repoRoot, file);
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
     const source = await readFile(file, 'utf8');
     const program = parseStrict(file, source);
     const isZeroSkiaScope = isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
-    for (const { line, specifier } of getModuleReferences(program, source)) {
+    for (const { dynamic, line, specifier } of getModuleReferences(program, source)) {
       if (isPackageImport(specifier, 'heroui-native')) {
         violations.push(
           `${relativePath}:${line} imports ${specifier}; heroui-native has been retired in favor of CherryUI primitives`,
+        );
+      }
+      if (
+        isPackageImport(specifier, 'expo-glass-effect') &&
+        (!expoGlassEffectOwners.has(relativePath) || dynamic)
+      ) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier}; use supportsLiquidGlass, useGlassCapabilities, or Surface from '@cherrystudio/ui/materials'`,
         );
       }
       if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {

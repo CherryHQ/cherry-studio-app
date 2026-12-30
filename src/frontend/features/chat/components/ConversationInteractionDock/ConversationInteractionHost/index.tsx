@@ -656,10 +656,12 @@ function ActiveConversationInteractionOverlay({
       ? `${sourceLabel} · ${baseCollapsedTitle}`
       : baseCollapsedTitle;
 
-  const healthConsentText =
+  const consentText =
     showLocalApproval && healthDataSharing && recipient.data
       ? t('health.sharingConsent', { provider: recipient.data.name })
-      : undefined;
+      : localApproval?.toolName === 'browser_open'
+        ? t('browser.openConsent')
+        : undefined;
 
   const healthStatusChildren =
     showLocalApproval && healthDataSharing && !recipient.data ? (
@@ -701,7 +703,7 @@ function ActiveConversationInteractionOverlay({
           canApprove={canApproveLocal}
           canRespond={canRespondApproval}
           collapsed={collapsed}
-          consentText={healthConsentText}
+          consentText={consentText}
           isError={approvalInput.isError}
           isLoading={approvalInput.isPending}
           isOpen={showLocalApproval}

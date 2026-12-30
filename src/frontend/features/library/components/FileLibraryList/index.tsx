@@ -47,6 +47,9 @@ type FileLibraryListProps = {
   filter: FileLibraryFilter;
   isSearching?: boolean;
   isSearchPending?: boolean;
+  isUploading?: boolean;
+  onUploadFiles?: () => Promise<void>;
+  onUploadPhotos?: () => Promise<void>;
   openLibraryFile: (file: ResolvedFile) => Promise<void>;
   searchQuery?: string;
 };
@@ -87,6 +90,9 @@ export function FileLibraryList({
   filter,
   isSearching = false,
   isSearchPending = false,
+  isUploading = false,
+  onUploadFiles,
+  onUploadPhotos,
   openLibraryFile,
   searchQuery = '',
 }: FileLibraryListProps) {
@@ -262,6 +268,8 @@ export function FileLibraryList({
     ],
   );
 
+  const canUploadFilesFromEmpty = !isEditing && !isSearching && filter !== 'sharing';
+  const canUploadPhotosFromEmpty = canUploadFilesFromEmpty && filter !== 'document';
   // A kind tab with nothing in it yet is still filling itself, so it shows the
   // same placeholders as the first load rather than claiming the library is
   // empty.
@@ -274,19 +282,53 @@ export function FileLibraryList({
             title={t('library.loadFailed')}
           />
         </FileCollection.Feedback>
-      ) : isSearchPending || isLoading || isLoadingMore ? (
+      ) : isSearchPending || isLoading || isLoadingMore || isPlaceholderData ? (
         <FileCollection.Loading testID="file-library-skeleton" />
       ) : (
         <FileCollection.Feedback>
           <ContentState.Empty
             icon={<EmptyIllustration scene={isSearching ? 'search' : 'collection'} />}
+            primaryAction={
+              canUploadFilesFromEmpty && onUploadFiles
+                ? {
+                    children: t('library.upload.files'),
+                    disabled: isUploading,
+                    onPress: () => void onUploadFiles(),
+                    testID: 'file-library-empty-upload-files',
+                  }
+                : undefined
+            }
             prominence="prominent"
+            secondaryAction={
+              canUploadPhotosFromEmpty && onUploadPhotos
+                ? {
+                    children: t('library.upload.photos'),
+                    disabled: isUploading,
+                    onPress: () => void onUploadPhotos(),
+                    testID: 'file-library-empty-upload-photos',
+                  }
+                : undefined
+            }
             testID="file-library-empty"
             title={t(isSearching ? 'library.searchEmpty' : 'library.empty')}
           />
         </FileCollection.Feedback>
       ),
-    [error, isLoading, isLoadingMore, isSearchPending, isSearching, refresh, t],
+    [
+      canUploadFilesFromEmpty,
+      canUploadPhotosFromEmpty,
+      error,
+      isLoading,
+      isLoadingMore,
+      isPlaceholderData,
+      isSearchPending,
+      isSearching,
+      isUploading,
+      onUploadFiles,
+      onUploadPhotos,
+      refresh,
+      t,
+    ],
   );
   const listFooter = useMemo(
     () =>

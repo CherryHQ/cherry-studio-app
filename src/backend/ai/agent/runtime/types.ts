@@ -275,6 +275,12 @@ export type RuntimeHistoryTurn = {
 export type RuntimeContextCheckpoint = {
   version: 1;
   anchorTurnId: string;
+  /** Old snapshots stored mode inside the opaque payload. New headers allow branch filtering. */
+  promptMode?: 'managed' | 'raw';
+  /** A whole-turn compaction can be projected onto this boundary after source validation. */
+  summaryBoundaryUserMessageId?: string;
+  /** A bounded prefix instead of a full snapshot. Replay this user input inclusively. */
+  replayFromUserMessageId?: string;
   payload: RuntimeJsonValue;
 };
 
@@ -319,6 +325,11 @@ export type RuntimeTool = {
   /** Settings advertised by a tool that must still match when the execution is restored. */
   executionSettingsKey?: string;
   approval: 'auto' | 'ask' | 'deny';
+  /** Live built-in access for this turn only. Absent access keeps the configured approval. */
+  checkTurnAccess?: (
+    input: RuntimeJsonValue,
+    turnId: string,
+  ) => 'granted' | { block: string } | undefined;
   /** Escalate an auto-approved tool to a user decision for this exact input. */
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */

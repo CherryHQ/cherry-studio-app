@@ -1,6 +1,7 @@
 export { CherryIpAvatar, type CherryIpAvatarProps } from '@cherrystudio/ui/components';
 
 export { AgentAvatar } from './components/AgentAvatar';
+export { AgentAvatarButton } from './components/AgentAvatarButton';
 export { AgentAvatarPickerSheet } from './components/AgentAvatarPickerSheet';
 export { AvatarImagePicker } from './components/AvatarImagePicker';
 export { ModelAvatar } from './components/ModelAvatar';

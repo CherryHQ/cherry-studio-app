@@ -8,7 +8,7 @@ import { InfoPopover } from '../info-popover';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 import { Composition } from './composition';
-import { Amount, Column, Columns, Figure, PairTrack, Value } from './details';
+import { Amount, Column, Columns, Figure, Metric, PairTrack, Value } from './details';
 import { Ranking, Samples } from './ranking';
 import { Records, RecordHeader, RecordFooter, RecordRow, DisclosureRow } from './records';
 import {
@@ -47,8 +47,8 @@ function Heading({
   );
 }
 
-type Metric = { id: string; label: string; value: string; unit: string; caption: string };
-function Metrics({ header, items }: { header: ReactNode; items: readonly Metric[] }) {
+type MetricItem = { id: string; label: string; value: string; unit: string; caption: string };
+function Metrics({ header, items }: { header: ReactNode; items: readonly MetricItem[] }) {
   return (
     <View className="gap-6 rounded-3xl border-continuous bg-card p-5">
       {header}
@@ -96,6 +96,7 @@ export const Analytics = {
   DetailsLink,
   Ranking,
   Composition,
+  Metric,
   Metrics,
   Samples,
   Figure,

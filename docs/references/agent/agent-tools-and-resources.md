@@ -208,11 +208,25 @@ never matches words in the request. Pi renders detailed resource guidance when t
 tool is present on the model's current request. The system prompt lists deferred names, including
 the provider's `codemode` name for JavaScript.
 
-When browsing is allowed, `browser_open` is directly visible and requires approval. Its optional
-initial scroll and transfer of control can share that approval. A successful open offers
-`browser_use` from the authorized catalog for further actions. A failed open or denial cannot
-offer it. Page content cannot request tool exposure. Handback reads the current viewport before
-the tool returns and further actions still check session ownership and control.
+When browsing is allowed, `browser_open` is available directly to the model. In default mode the first open asks
+to browse the site for this turn, including visible text from signed-in pages. Automatic approval
+allows that open without asking. The app profile retains website data across chats. Only a live
+browser task that has returned a page can authorize further opens in the same Session and turn,
+at the same origin. The runtime checks access before prompting and again at execution. It blocks
+other origins and a fifth tab before prompting. Stopping ends access for the turn. Finishing the
+turn closes the tabs, and restoring a transcript cannot grant access.
+
+The opening call can include an initial scroll and transfer of control. A successful open offers
+`browser_use` for further actions. A failed open, a denial or page content cannot offer it.
+For simple same-origin GET searches, `search` navigates with just the supplied query. Other search
+boxes support `fill` only. The browser hands off unsupported controls and sign-in to the user.
+Handback reads the current viewport and further actions still check ownership and control.
+`browser_capture` requires a separate in-app approval for each screenshot, even in automatic mode.
+
+The pending reply for the active Session and turn shows the live native tab. Opening the preview
+moves that tab to the panel. During manual control the transcript hides the page, and closing the
+panel does not hand it back. Browser receipts stay in the conversation data but are excluded from
+message rendering and tool counts. Rendering the preview never requests a screenshot.
 
 Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model

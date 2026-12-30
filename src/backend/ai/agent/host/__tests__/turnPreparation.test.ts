@@ -18,6 +18,7 @@ import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { FileEntryIdSchema, FileEntrySchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { MAX_DOCUMENT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
 import {
@@ -42,6 +43,7 @@ import { buildAgentSystemPrompt } from '../agentSystemPrompt';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
 import type { SkillTurnEntry, SkillTurnScope } from '../skillScope';
 import {
+  loadTurnContext,
   prepareDurableTurn,
   prepareInitialTurn,
   prepareQueuedTurn,
@@ -474,9 +476,11 @@ describe('turn preparation', () => {
         search: unavailable,
         searchSkillsSh: unavailable,
         getBuiltInOffer: unavailable,
-        listCherryin: unavailable,
+        readCachedCherryinCatalog: unavailable,
+        refreshCherryinCatalog: unavailable,
         getCherryin: unavailable,
-        popular: unavailable,
+        readCachedPopular: unavailable,
+        refreshPopular: unavailable,
         resolve: unavailable,
         inspect: unavailable,
         install: unavailable,
@@ -687,6 +691,67 @@ describe('turn preparation', () => {
     ).toEqual([reference]);
     expect(readBytes).toHaveBeenCalledTimes(1);
   });
+
+  test.each([
+    ['app.log', 'text/plain', 'scan_text'],
+    ['orders.csv', 'text/csv', 'query_data'],
+    ['orders.sqlite', 'application/octet-stream', 'query_data'],
+    ['orders.db', 'application/vnd.sqlite3', 'query_data'],
+    ['bundle.zip', 'application/zip', 'read_archive'],
+  ])('guides large %s references only to available tools', async (name, mediaType, expected) => {
+    const harness = createHarness();
+    const file = fact(FILE_ENTRY_ID, name, mediaType, 8 * 1024 * 1024);
+    harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+    harness.getSystemTools.mockResolvedValue([
+      tool('read_file', 'auto'),
+      { ...tool(expected, 'auto'), deferred: true },
+    ]);
+    const input = {
+      ...textInput(),
+      parts: [{ type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType }],
+    };
+    const signal = new AbortController().signal;
+    const plan = await prepareTurn(harness.dependencies, input, signal);
+    const attachment = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+    expect(attachment).toMatchObject({ text: expect.stringContaining(expected) });
+    expect(attachment).toMatchObject({ text: expect.not.stringContaining('read_file') });
+    harness.getSystemTools.mockResolvedValue([tool(expected, 'deny')]);
+    const denied = await prepareTurn(harness.dependencies, input, signal);
+    expect(denied.runtimeContentAttachments.get(FILE_ENTRY_ID)).toMatchObject({
+      text: expect.not.stringContaining(expected),
+    });
+    expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [MAX_DOCUMENT_ATTACHMENT_BYTES, 'auto', expect.stringMatching(/query_data.*"sqlite"/)],
+    [MAX_DOCUMENT_ATTACHMENT_BYTES + 1, 'auto', expect.stringContaining('MiB SQLite limit')],
+    [1024, 'deny', expect.not.stringContaining('query_data')],
+  ] as const)(
+    'SQLite guidance respects size %i and query permission %s',
+    async (size, approval, expectedText) => {
+      const harness = createHarness();
+      const file = fact(FILE_ENTRY_ID, 'orders.sqlite3', 'application/octet-stream', size);
+      harness.files.resolveAvailable = async () => new Map([[FILE_ENTRY_ID, file]]);
+      harness.getSystemTools.mockResolvedValue([
+        tool('query_data', approval),
+        tool('read_file', 'auto'),
+        tool('scan_text', 'auto'),
+      ]);
+      const plan = await prepareTurn(
+        harness.dependencies,
+        {
+          ...textInput(),
+          parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: file.mediaType }],
+        },
+        new AbortController().signal,
+      );
+      const part = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+      expect(part).toMatchObject({ text: expectedText });
+      expect(part).toMatchObject({ text: expect.not.stringMatching(/read_file|scan_text/) });
+      expect(harness.files.readAsBytes).not.toHaveBeenCalled();
+    },
+  );
 
   test('the tool can continue beyond the sent excerpt without another read until the revision changes', async () => {
     const harness = createHarness();
@@ -1226,7 +1291,7 @@ describe('turn preparation', () => {
   test('tool availability is independent of the spelling or language of a request', async () => {
     const harness = createHarness();
     const catalog = [
-      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: false },
+      { ...tool('browser_open', 'ask'), deferred: false, autoApprovalEligible: true },
       { ...tool('browser_use', 'auto'), deferred: true },
       { ...tool('browser_capture', 'deny'), deferred: true },
       tool('read_file', 'auto'),
@@ -1239,7 +1304,11 @@ describe('turn preparation', () => {
         new AbortController().signal,
       );
       expect(plan.tools).toEqual(
-        expect.arrayContaining([...catalog.slice(0, 3), { ...catalog[3], deferred: true }]),
+        expect.arrayContaining([
+          { ...catalog[0], approval: 'auto' },
+          ...catalog.slice(1, 3),
+          { ...catalog[3], deferred: true },
+        ]),
       );
     }
   });
@@ -1602,6 +1671,84 @@ describe('turn preparation', () => {
       prepareQueuedTurn(harness.dependencies, textInput(), [], pureConfiguration, signal),
     ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
   });
+
+  test('returning to a mode reuses its previous checkpoint and ignores usage measured in the other mode', async () => {
+    const harness = createHarness();
+    const checkpoint = { version: 1 as const, anchorTurnId: 'previous', payload: 'managed' };
+    harness.getLatestContextCheckpoint
+      .mockResolvedValueOnce({
+        assistantMessageId: 'new',
+        checkpoint: { ...checkpoint, anchorTurnId: 'other', payload: 'raw' },
+      })
+      .mockResolvedValueOnce({ assistantMessageId: 'old', checkpoint });
+    harness.dependencies.runtime.isContextCheckpointCompatible = (saved, mode) =>
+      saved.payload === mode;
+    harness.dependencies.runtime.projectContextSummary = (saved) => ({
+      ...saved,
+      replayFromUserMessageId: 'question',
+      payload: 'summary',
+    });
+    harness.dependencies.store.hasTextOnlyPrefix = async () => true;
+    const { signal } = new AbortController();
+    const result = await loadTurnContext(
+      harness.dependencies,
+      SESSION_ID,
+      signal,
+      'retry',
+      'branch',
+    );
+    expect(result.runtimeContextCheckpoint).toEqual(checkpoint);
+    expect(result.contextTokensStale).toBe(true);
+    expect(harness.getLatestContextCheckpoint).toHaveBeenCalledWith(
+      SESSION_ID,
+      'retry',
+      'branch',
+      signal,
+      {
+        beforeAssistantMessageId: 'new',
+        promptMode: 'managed',
+        nativeSinceUserMessageId: 'question',
+      },
+    );
+    expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, 'previous', 'branch');
+  });
+
+  test.each([true, false])(
+    'cross-mode recovery requires a verified text prefix (%s)',
+    async (textOnly) => {
+      const harness = createHarness();
+      const saved = { version: 1 as const, anchorTurnId: 'last', payload: 'managed history' };
+      const summary = { ...saved, payload: 'summary', replayFromUserMessageId: 'keep' };
+      harness.getLatestContextCheckpoint.mockResolvedValueOnce({
+        assistantMessageId: 'answer',
+        checkpoint: saved,
+      });
+      harness.dependencies.runtime.isContextCheckpointCompatible = () => false;
+      harness.dependencies.runtime.projectContextSummary = (_checkpoint, mode) =>
+        mode === 'raw' ? summary : null;
+      harness.dependencies.store.hasTextOnlyPrefix = async (session, from) =>
+        textOnly && session === SESSION_ID && from === 'keep';
+      const { signal } = new AbortController();
+      const result = await loadTurnContext(
+        harness.dependencies,
+        SESSION_ID,
+        signal,
+        undefined,
+        'branch',
+        { promptMode: 'raw' },
+      );
+      expect(result.runtimeContextCheckpoint).toEqual(textOnly ? summary : null);
+      expect(result.contextTokensStale).toBe(true);
+      if (textOnly) {
+        expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, 'last', 'branch', {
+          signal,
+          replayFromUserMessageId: 'keep',
+        });
+      } else {
+        expect(harness.loadRuntimeTurnContext).toHaveBeenCalledWith(SESSION_ID, null, 'branch');
+      }
+    },
+  );
 
   test('pure mode ignores an incompatible managed checkpoint and replays full history cleanly', async () => {
     const harness = createHarness();
@@ -2815,6 +2962,17 @@ describe('Skill turn preparation', () => {
     expect(plan.workflowInstructions).toEqual([
       { key: 'workflow:plugin:feishu-1', text: expect.stringContaining('Feishu workflow body') },
     ]);
+
+    // A fork must also evaluate the parent's checkpoint in the receiving agent's mode.
+    harness.getAgent.mockResolvedValueOnce({ ...AGENT, mode: 'pure' });
+    const pure = await prepareTurn(
+      harness.dependencies,
+      textInput(),
+      new AbortController().signal,
+      undefined,
+      { delegated: true },
+    );
+    expect(pure.runtimeContextCheckpoint).toBeNull();
 
     // Follow-up turns on the native lane also restore parent workflow & skill instructions.
     const followUp = await prepareDurableTurn(
