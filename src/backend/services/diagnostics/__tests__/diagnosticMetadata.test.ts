@@ -1471,3 +1471,93 @@ test('drops private hostnames, IPv4 addresses, and long numeric IDs in error and
   );
   expect(log?.facts).toEqual({ providerId: 'openai' });
 });
+
+test.each(['searchKeywords', 'fetchUrls'] as const)(
+  'preserves Web search input failed template and %s capability without leaking private fields',
+  (capability) => {
+    const raw = createLogRecord('warn', 'Web search input failed', 'WebSearchService', {}, [
+      {
+        providerId: 'deepseek',
+        capability,
+        input: 'private user search query',
+        kind: 'http',
+        message: 'private raw error message',
+        code: 'http_error',
+        status: 404,
+      },
+    ]);
+    const expectedFacts = {
+      providerId: 'deepseek',
+      capability,
+      code: 'http_error',
+      status: 404,
+      'error.code': 'http_error',
+      'http.status_code': 404,
+    };
+    const projected = projectDiagnosticLog(raw);
+    expect(projected?.message).toBe('Web search input failed');
+    expect(projected?.facts).toEqual(expectedFacts);
+    expect(projectDiagnosticLog(projected!)?.facts).toEqual(expectedFacts);
+  },
+);
+
+test('drops unknown web search capability values during projection and re-projection', () => {
+  const raw = createLogRecord('warn', 'Web search input failed', 'WebSearchService', {}, [
+    {
+      providerId: 'deepseek',
+      capability: 'private-custom-value',
+      code: 'http_error',
+      status: 404,
+    },
+  ]);
+  const expectedFacts = {
+    providerId: 'deepseek',
+    code: 'http_error',
+    status: 404,
+    'error.code': 'http_error',
+    'http.status_code': 404,
+  };
+  const projected = projectDiagnosticLog(raw);
+  expect(projected?.message).toBe('Web search input failed');
+  expect(projected?.facts).toEqual(expectedFacts);
+  expect(
+    projectDiagnosticLog({
+      ...projected!,
+      facts: { ...projected!.facts, capability: 'private-custom-value' },
+    })?.facts,
+  ).toEqual(expectedFacts);
+});
+
+test.each([
+  ['WebSearchService', 'Web search configuration lookup failed', 'Application warning'],
+  ['BuiltInToolSource', 'Web search provider lookup failed', 'Application warning'],
+  ['OtherModule', 'Web search input failed', 'Web search input failed'],
+] as const)(
+  'drops valid web search capability on non-target event %s / %s during projection and re-projection',
+  (moduleName, message, expectedMessage) => {
+    const raw = createLogRecord('warn', message, moduleName, {}, [
+      {
+        providerId: 'deepseek',
+        capability: 'searchKeywords',
+        code: 'http_error',
+        status: 404,
+      },
+    ]);
+    const expectedFacts = {
+      providerId: 'deepseek',
+      code: 'http_error',
+      status: 404,
+      'error.code': 'http_error',
+      'http.status_code': 404,
+    };
+    const projected = projectDiagnosticLog(raw);
+    expect(projected?.message).toBe(expectedMessage);
+    expect(projected?.facts).toEqual(expectedFacts);
+    expect(
+      projectDiagnosticLog({
+        ...projected!,
+        facts: { ...projected!.facts, capability: 'searchKeywords' },
+      })?.facts,
+    ).toEqual(expectedFacts);
+  },
+);
