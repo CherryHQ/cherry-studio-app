@@ -80,9 +80,14 @@ export function InteractiveConnect({
     primaryAction = review.requiresDisconnect
       ? {
           label: t('plugins.authorization.manageConnection'),
-          disabled: !!task,
-          onPress: () =>
-            router.dismissTo({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } }),
+          onPress: () => {
+            const destination = {
+              pathname: '/plugins/[pluginId]',
+              params: { pluginId: entry.id },
+            } as const;
+            if (task) router.push(destination);
+            else router.dismissTo(destination);
+          },
         }
       : {
           label: t('plugins.authorization.confirmConnection'),

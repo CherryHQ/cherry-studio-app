@@ -36,10 +36,11 @@ export type ServiceStep =
       key: boolean;
       keyUrl?: string;
       authorized: boolean;
+      localCatalog?: boolean;
     }
   | { type: 'plugin'; entry: PluginCatalogEntry }
   | { type: 'enable-plugin'; entry: PluginCatalogEntry; serverId: string; revision: string }
-  | { type: 'mcp'; canAuthorize: boolean };
+  | { type: 'mcp'; canAuthorize: boolean; renewal?: 'oauth' | 'headers' };
 
 // Native callers only. No credential-bearing operation is exported to the Agent.
 export interface ServiceSetupModule {

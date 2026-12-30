@@ -267,6 +267,23 @@ afterEach(() => {
 });
 
 describe('getServerInfo', () => {
+  it('rejects a connection changed between card approval and OAuth discovery', async () => {
+    const server = makeServer();
+    const { service } = makeService([server]);
+    const begin = jest.spyOn(McpOAuthRuntime.prototype, 'begin');
+    try {
+      await expect(
+        service.beginOAuth(
+          { serverId: server.id, name: server.name, endpointUrl: server.endpointUrl },
+          { expectedUpdatedAt: 'stale', check: jest.fn() },
+        ),
+      ).rejects.toThrow();
+      expect(begin).not.toHaveBeenCalled();
+    } finally {
+      await service._doStop();
+    }
+  });
+
   it('rejects managed connection authorization before OAuth discovery starts', async () => {
     const server = makeServer({ isManaged: true });
     const begin = jest.spyOn(McpOAuthRuntime.prototype, 'begin');
@@ -350,6 +367,31 @@ describe('getServerInfo', () => {
     }
   });
 
+  it('cancelling the card during OAuth verification discards the new grant before saving', async () => {
+    const { service } = makeService([]);
+    jest.spyOn(McpOAuthRuntime.prototype, 'complete').mockResolvedValue({
+      input: { name: 'OAuth', endpointUrl: 'https://example.com/mcp' },
+      authorizationId: 'unsaved-grant',
+      check: jest.fn(),
+      clientId: 'client',
+      previous: undefined,
+    });
+    const remove = jest.spyOn(McpOAuthRuntime.prototype, 'remove').mockResolvedValue();
+    const save = jest
+      .spyOn(mcpServerService, 'saveOAuthConnection')
+      .mockResolvedValue(makeServer());
+    jest.spyOn(service, 'verifyToolAccess').mockImplementation(async () => {
+      service.cancelOAuth('attempt');
+    });
+    try {
+      await expect(service.completeOAuth('attempt', 'callback')).rejects.toBeDefined();
+      expect(save).not.toHaveBeenCalled();
+      expect(remove).toHaveBeenCalledWith('unsaved-grant');
+    } finally {
+      await service._doStop();
+    }
+  });
+
   it('accounts for OAuth completion through inspection and joins cleanup on stop', async () => {
     jest.spyOn(McpOAuthRuntime.prototype, 'complete').mockResolvedValue({
       input: { name: 'OAuth', endpointUrl: 'https://example.com/mcp' },
@@ -398,6 +440,20 @@ describe('getServerInfo', () => {
     });
     expect(client.close).toHaveBeenCalled();
     expect(client.listTools).not.toHaveBeenCalled();
+  });
+
+  it('rejects a replacement grant when only initialization succeeds and releases the temporary client', async () => {
+    const client = makeClient(makeRawTools(['example']));
+    client.listTools.mockRejectedValueOnce(new Error('access denied'));
+    mockCreateMCPClient.mockResolvedValue(client);
+    const { service } = makeService([]);
+    await expect(
+      service.verifyToolAccess(
+        { endpointUrl: 'https://x.example/mcp' },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('access denied');
+    expect(client.close).toHaveBeenCalled();
   });
 
   it('passes custom request headers to the HTTP transport', async () => {

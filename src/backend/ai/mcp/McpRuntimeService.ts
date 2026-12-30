@@ -312,7 +312,10 @@ function isMcpToolCallingClient(client: McpRuntimeClient): client is McpToolCall
 export class McpRuntimeService extends BaseService implements McpModule {
   readonly pluginAuthorizations: PluginAuthorizationManager;
   private readonly oauth = new McpOAuthRuntime();
-  private readonly oauthCompletions = new Map<string, Promise<McpServer>>();
+  private readonly oauthCompletions = new Map<
+    string,
+    { result: Promise<McpServer>; abort: AbortController }
+  >();
   private readonly lifetime = new AbortController();
   private readonly temporaryOperations = new Set<Promise<unknown>>();
   private foreground = AppState.currentState === 'active';
@@ -327,24 +330,35 @@ export class McpRuntimeService extends BaseService implements McpModule {
     this.pluginAuthorizations = new PluginAuthorizationManager(undefined, undefined, traces);
   }
 
-  async beginOAuth(input: McpOAuthStartInput) {
+  async beginOAuth(
+    input: McpOAuthStartInput,
+    approval?: { expectedUpdatedAt?: string; check: () => void },
+  ) {
     this.lifetime.signal.throwIfAborted();
     const previous = input.serverId ? await mcpServerService.getById(input.serverId) : undefined;
     this.lifetime.signal.throwIfAborted();
     if (previous?.origin === 'builtin') throw new McpAuthorizationError('configuration');
     denyUnless(managedResourcePolicy(previous).canEdit('oauth'), 'mcp.beginOAuth');
-    return this.oauth.begin(input, previous);
+    if (approval && previous?.updatedAt !== approval.expectedUpdatedAt)
+      throw new McpAuthorizationError('configuration');
+    approval?.check();
+    return this.oauth.begin(input, previous, approval?.check);
   }
 
   completeOAuth(attemptId: string, callbackUrl: string): Promise<McpServer> {
     this.lifetime.signal.throwIfAborted();
     const current = this.oauthCompletions.get(attemptId);
-    if (current) return current;
+    if (current) return current.result;
     storageMutationGate.assertWritable();
-    const completion = this.saveOAuthConnection(attemptId, callbackUrl).finally(() => {
+    const abort = new AbortController();
+    const completion = this.saveOAuthConnection(
+      attemptId,
+      callbackUrl,
+      AbortSignal.any([this.lifetime.signal, abort.signal]),
+    ).finally(() => {
       this.oauthCompletions.delete(attemptId);
     });
-    this.oauthCompletions.set(attemptId, completion);
+    this.oauthCompletions.set(attemptId, { result: completion, abort });
     return completion;
   }
 
@@ -357,17 +371,25 @@ export class McpRuntimeService extends BaseService implements McpModule {
     return attemptId ? this.completeOAuth(attemptId, callbackUrl) : undefined;
   }
 
-  private async saveOAuthConnection(attemptId: string, callbackUrl: string): Promise<McpServer> {
+  private async saveOAuthConnection(
+    attemptId: string,
+    callbackUrl: string,
+    signal: AbortSignal,
+  ): Promise<McpServer> {
     const completed = await this.oauth.complete(attemptId, callbackUrl);
     const oauth = { authorizationId: completed.authorizationId, clientId: completed.clientId };
     try {
-      this.lifetime.signal.throwIfAborted();
-      await this.getServerInfo({
+      signal.throwIfAborted();
+      completed.check?.();
+      const config = {
         endpointUrl: completed.input.endpointUrl,
         headers: completed.input.headers,
         oauth,
-      });
-      this.lifetime.signal.throwIfAborted();
+      };
+      if (completed.check) await this.verifyToolAccess(config, signal);
+      else await this.getServerInfo(config);
+      signal.throwIfAborted();
+      completed.check?.();
       storageMutationGate.assertWritable();
       const server = await mcpServerService.saveOAuthConnection(
         {
@@ -377,7 +399,8 @@ export class McpRuntimeService extends BaseService implements McpModule {
         },
         oauth,
         completed.previous,
-        this.lifetime.signal,
+        signal,
+        completed.check,
       );
       this.invalidateServer(server.id);
       if (completed.previous?.origin !== 'builtin' && completed.previous?.oauth) {
@@ -392,7 +415,8 @@ export class McpRuntimeService extends BaseService implements McpModule {
   }
 
   cancelOAuth(attemptId: string): void {
-    if (!this.oauthCompletions.has(attemptId)) this.oauth.cancel(attemptId);
+    this.oauthCompletions.get(attemptId)?.abort.abort();
+    this.oauth.cancel(attemptId);
   }
 
   async disconnectOAuth(serverId: string): Promise<McpServer> {
@@ -783,6 +807,18 @@ export class McpRuntimeService extends BaseService implements McpModule {
     });
   }
 
+  /** Some services accept initialize but restrict tools/list. Test the new grant before replacing the old one. */
+  async verifyToolAccess(config: McpConnectionConfig, signal: AbortSignal): Promise<void> {
+    await this.withTemporaryClient(
+      config,
+      'MCP authorization',
+      async (client, bound) => {
+        await listAllTools(client, bound);
+      },
+      signal,
+    );
+  }
+
   /** Initialization metadata used to name a server before its first save. */
   async getServerInfo(config: McpConnectionConfig): Promise<McpServerInfo> {
     return this.withTemporaryClient(config, 'MCP server info', (client) => ({
@@ -809,7 +845,10 @@ export class McpRuntimeService extends BaseService implements McpModule {
     // Abort token exchanges first. Then join outer completion/inspection work while persistence
     // dependencies remain alive; failed completions can still remove their newly created grant.
     await this.oauth.stop();
-    await Promise.allSettled([...this.oauthCompletions.values(), ...this.temporaryOperations]);
+    await Promise.allSettled([
+      ...Array.from(this.oauthCompletions.values(), (item) => item.result),
+      ...this.temporaryOperations,
+    ]);
     await this.pluginAuthorizations.stop();
   }
 
@@ -1123,10 +1162,11 @@ export class McpRuntimeService extends BaseService implements McpModule {
   private async withTemporaryClient<TValue>(
     config: McpConnectionConfig,
     label: string,
-    operation: (client: McpRuntimeClient) => Promise<TValue> | TValue,
+    operation: (client: McpRuntimeClient, signal: AbortSignal) => Promise<TValue> | TValue,
+    signal?: AbortSignal,
   ): Promise<TValue> {
     this.lifetime.signal.throwIfAborted();
-    const pending = this.runTemporaryClient(config, label, operation);
+    const pending = this.runTemporaryClient(config, label, operation, signal);
     this.temporaryOperations.add(pending);
     try {
       return await pending;
@@ -1138,9 +1178,14 @@ export class McpRuntimeService extends BaseService implements McpModule {
   private async runTemporaryClient<TValue>(
     config: McpConnectionConfig,
     label: string,
-    operation: (client: McpRuntimeClient) => Promise<TValue> | TValue,
+    operation: (client: McpRuntimeClient, signal: AbortSignal) => Promise<TValue> | TValue,
+    signal?: AbortSignal,
   ): Promise<TValue> {
-    const bound = createBoundedSignal(TOOLS_FETCH_TIMEOUT_MS, this.lifetime.signal);
+    const lifetime = signal
+      ? AbortSignal.any([signal, this.lifetime.signal])
+      : this.lifetime.signal;
+    lifetime.throwIfAborted();
+    const bound = createBoundedSignal(TOOLS_FETCH_TIMEOUT_MS, lifetime);
     const trace = this.traces?.startTrace('mcp.connect', undefined, {
       'mcp.connection.temporary': true,
     });
@@ -1155,7 +1200,7 @@ export class McpRuntimeService extends BaseService implements McpModule {
       );
       bound.signal.throwIfAborted();
       trace?.end('ok');
-      return await operation(client);
+      return await operation(client, bound.signal);
     } catch (error) {
       endMcpTrace(trace, error, bound.signal, bound.didTimeout());
       if (bound.didTimeout()) {

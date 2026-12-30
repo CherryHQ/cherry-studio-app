@@ -11,13 +11,15 @@ import { clearInitialURL } from 'expo-linking';
 import { useFocusEffect } from 'expo-router';
 import { useState } from 'react';
 
+import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { PluginConnect, type PluginConnectLayoutProps } from '@/frontend/components/PluginConnect';
 import { ProviderAccountSection } from '@/frontend/components/ProviderConfiguration';
 import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
-import { useI18n } from '@/frontend/i18n';
+import { useI18n, type TextKey } from '@/frontend/i18n';
 import { openAuthBrowserSession, openInAppBrowser } from '@/frontend/utils/openExternalUrl';
+import { ModelPullError } from '@/shared/contracts/models';
 import {
   ServicePlanSchema,
   type ServiceApproval,
@@ -51,7 +53,7 @@ export function ServiceSetupDock({
     return parsed.success ? { approvalId: approval.approvalId, plan: parsed.data } : undefined;
   });
   const [step, setStep] = useState<ServiceStep>();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<TextKey>();
   const [stopped, setStopped] = useState(false);
   const { run, abort, isRunning } = useAsyncAction();
   const response = useAsyncAction();
@@ -72,13 +74,17 @@ export function ServiceSetupDock({
   const advance = (operation?: Operation) => {
     if (!request) return;
     void run(async ({ signal, isCurrent }) => {
-      setFailed(false);
-      let error = false;
+      setFailure(undefined);
+      let error: TextKey | undefined;
       if (operation) {
         try {
           await operation(signal);
-        } catch {
-          error = true;
+        } catch (cause) {
+          const reason = cause instanceof ModelPullError ? cause.failure.reasonCode : undefined;
+          error =
+            reason === 'auth'
+              ? 'onboarding.model.error.authentication'
+              : (aiFailureReasonTitleKey(reason) ?? 'chat.connection.failed');
         }
       }
       if (!isCurrent()) return;
@@ -87,11 +93,19 @@ export function ServiceSetupDock({
         if (!isCurrent()) return;
         setStep(next);
         if (next.type === 'ready') await respond(true);
-        else setFailed(error);
+        else
+          setFailure(
+            error &&
+              next.type === 'provider' &&
+              next.authorized &&
+              error === 'chat.connection.failed'
+              ? 'chat.connection.saved'
+              : error,
+          );
       } catch {
         if (isCurrent()) {
           setStep(undefined);
-          setFailed(true);
+          setFailure('remoteAgent.interactionUnavailable');
         }
       }
     });
@@ -108,7 +122,7 @@ export function ServiceSetupDock({
       ? t(`plugins.catalog.${step.entry.id}.name`)
       : plan?.name;
   const title = name ? t('plugins.connectTitle', { name }) : t('chat.builtinTool.app.connect');
-  const error = !request || failed;
+  const error = request ? failure : 'remoteAgent.interactionUnavailable';
   return (
     <InteractionCard
       avoidKeyboard={avoidKeyboard}
@@ -129,13 +143,7 @@ export function ServiceSetupDock({
         <ContentStack gap="group">
           {error ? (
             <Typography.Caption accessibilityRole="alert" tone="error">
-              {t(
-                step?.type === 'provider' && step.authorized
-                  ? 'chat.connection.saved'
-                  : !step
-                    ? 'remoteAgent.interactionUnavailable'
-                    : 'chat.connection.failed',
-              )}
+              {t(error)}
             </Typography.Caption>
           ) : null}
           {request && !stopped ? (
@@ -215,6 +223,9 @@ function ProviderConnection({ step, request, busy, advance }: ConnectionProps<'p
           ? t('chat.connection.model', { model: plan.modelId })
           : t('chat.connection.provider')}
       </Typography.Description>
+      {step.localCatalog && useKey ? (
+        <Typography.Caption>{t('chat.connection.localCatalog')}</Typography.Caption>
+      ) : null}
       {step.authorized ? (
         <Button
           loading={busy}
@@ -294,9 +305,13 @@ function McpConnection({ request, busy, step, advance }: ConnectionProps<'mcp'>)
   return (
     <>
       <Typography.Description>{t('chat.connection.mcp')}</Typography.Description>
-      {manual && step.canAuthorize ? (
+      {step.renewal === 'headers' ? (
+        <Typography.Description>{t('chat.connection.replaceHeaders')}</Typography.Description>
+      ) : null}
+      {manual && step.renewal !== 'oauth' ? (
         <PrivateField
           key={manual}
+          headers={manual === 'headers'}
           label={t(manual === 'headers' ? 'settings.mcp.fields.headers' : 'chat.connection.token')}
           busy={busy}
           send={(value) =>
@@ -305,35 +320,49 @@ function McpConnection({ request, busy, step, advance }: ConnectionProps<'mcp'>)
         />
       ) : (
         <>
+          {step.renewal === 'oauth' ? (
+            <Button
+              disabled={busy}
+              loading={busy}
+              onPress={() => advance(login)}
+              testID="service-setup-reauthorize"
+            >
+              {t('settings.mcp.oauth.reconnect')}
+            </Button>
+          ) : null}
           <Button
             disabled={busy}
             loading={busy}
+            variant={step.renewal ? 'ghost' : undefined}
             onPress={() => advance((signal) => setup.connectMcp(request, signal))}
             testID="service-setup-mcp"
           >
-            {t('plugins.authorize')}
+            {t(step.renewal ? 'common.retry' : 'plugins.authorize')}
           </Button>
-          {step.canAuthorize ? (
+          {step.canAuthorize && !step.renewal ? (
             <Button variant="ghost" disabled={busy} onPress={() => advance(login)}>
               {t('settings.provider.account.login', { name: 'OAuth' })}
             </Button>
           ) : null}
         </>
       )}
-      {step.canAuthorize ? (
+      {step.renewal !== 'oauth' ? (
         <>
-          {manual === 'headers' ? (
-            <Typography.Description>{t('settings.mcp.fields.headersHint')}</Typography.Description>
-          ) : null}
           <Button
             variant="ghost"
             disabled={busy}
+            testID="service-setup-token"
             onPress={() => setManual(manual ? undefined : 'bearer')}
           >
             {t(manual ? 'common.back' : 'chat.connection.token')}
           </Button>
           {!manual ? (
-            <Button variant="ghost" disabled={busy} onPress={() => setManual('headers')}>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              testID="service-setup-headers"
+              onPress={() => setManual('headers')}
+            >
               {t('settings.mcp.fields.headers')}
             </Button>
           ) : null}
@@ -346,41 +375,77 @@ function McpConnection({ request, busy, step, advance }: ConnectionProps<'mcp'>)
 function PrivateField({
   label,
   busy,
+  headers = false,
   send,
 }: {
   label: string;
   busy: boolean;
+  headers?: boolean;
   send: (text: string) => void;
 }) {
   const { t } = useI18n();
-  const [value, setValue] = useState('');
+  // Password inputs are single-line. Each header stays private and can be corrected independently.
+  const [rows, setRows] = useState([{ id: 0, value: '' }]);
+  const valid = rows.every((row) => row.value.trim());
   const submit = () => {
-    if (!value.trim() || busy) return;
-    send(value.trim());
-    setValue('');
+    if (!valid || busy) return;
+    send(rows.map((row) => row.value.trim()).join('\n'));
   };
   return (
     <>
-      <TextField disabled={busy}>
-        <TextField.Label>{label}</TextField.Label>
-        <Input
-          type="password"
-          accessibilityLabel={label}
-          visibilityAccessibilityLabels={{
-            hide: t('plugins.hideCredential'),
-            show: t('plugins.showCredential'),
-          }}
-          value={value}
-          onChangeText={setValue}
-          disabled={busy}
-          onSubmitEditing={submit}
-          returnKeyType="done"
-          testID="service-setup-private"
-        />
-      </TextField>
+      {headers ? (
+        <Typography.Description>{t('settings.mcp.fields.headersHint')}</Typography.Description>
+      ) : null}
+      {rows.map(({ id, value }, index) => (
+        <ContentStack gap="compact" key={id}>
+          <TextField disabled={busy}>
+            <TextField.Label>{label}</TextField.Label>
+            <Input
+              type="password"
+              accessibilityLabel={label}
+              visibilityAccessibilityLabels={{
+                hide: t('plugins.hideCredential'),
+                show: t('plugins.showCredential'),
+              }}
+              value={value}
+              onChangeText={(text) =>
+                setRows((current) =>
+                  current.map((row) => (row.id === id ? { id, value: text } : row)),
+                )
+              }
+              disabled={busy}
+              onSubmitEditing={headers ? undefined : submit}
+              returnKeyType="done"
+              testID={index === 0 ? 'service-setup-private' : 'service-setup-private-' + id}
+            />
+          </TextField>
+          {headers && rows.length > 1 ? (
+            <Button
+              disabled={busy}
+              size="sm"
+              variant="ghost"
+              onPress={() => setRows((current) => current.filter((row) => row.id !== id))}
+            >
+              {t('common.remove')}
+            </Button>
+          ) : null}
+        </ContentStack>
+      ))}
+      {headers ? (
+        <Button
+          testID="service-setup-add-header"
+          variant="ghost"
+          disabled={busy || !valid}
+          onPress={() =>
+            setRows((current) => [...current, { id: current.at(-1)!.id + 1, value: '' }])
+          }
+        >
+          {t('common.add')}
+        </Button>
+      ) : null}
       <Button
         loading={busy}
-        disabled={!value.trim() || busy}
+        disabled={!valid || busy}
         onPress={submit}
         testID="service-setup-submit"
       >

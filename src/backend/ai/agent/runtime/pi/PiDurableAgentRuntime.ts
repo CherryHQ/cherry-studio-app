@@ -311,6 +311,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly registry: Registry = createRegistry();
   /** Keyed by {@link laneKey}, the engine's session key. */
   private readonly configurations = new Map<string, PiStoredConfiguration>();
+  private readonly connectionRefreshes = new Map<string, Promise<void>>();
   private readonly providerOwners = new Map<string, RuntimeLane>();
   /**
    * Bound slots by Cherry Session. Pi reads every unbound slot from storage, so they are
@@ -1336,6 +1337,50 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
+  /** Publish this server to the current conversation without recomputing its model or initial prompt. */
+  private async installConnectedTools(
+    lane: RuntimeLane,
+    identity: RuntimeExecutionIdentity,
+    serverId: string,
+    context: Context,
+  ) {
+    const key = laneKey(lane);
+    const signal = requireSignal(context);
+    const ports = this.requirePorts();
+    await ports.assertExecutionAllowed(identity, signal);
+    const catalog = await ports.refreshConnectedTools?.(identity, serverId, signal);
+    if (!catalog?.tools.length) return;
+    const previous = this.requireConfiguration(key);
+    const next = PiConfigurationSchema.parse({
+      ...previous,
+      tools: [
+        ...previous.tools.filter((t) => t.ref.source !== 'mcp' || t.ref.serverId !== serverId),
+        ...catalog.tools,
+      ],
+      mcpNamespaces: [
+        ...(previous.mcpNamespaces ?? []).filter((n) => n.serverId !== serverId),
+        ...(catalog.mcpNamespaces ?? []),
+      ],
+    });
+    try {
+      signal.throwIfAborted();
+      const agent = await this.installConfiguration(lane, next, true, signal);
+      signal.throwIfAborted();
+      await this.requireRuntime().restoreConfiguration(
+        key,
+        serializePiConfiguration(next),
+        { extensions: agent.extensions },
+        context,
+      );
+    } catch (error) {
+      await this.installConfiguration(lane, previous, true);
+      throw error;
+    }
+    return (
+      catalog.mcpNamespaces?.[0]?.instructions ?? 'Use tool_search to continue the requested task.'
+    );
+  }
+
   private async installConfiguration(
     lane: RuntimeLane,
     configuration: PiStoredConfiguration,
@@ -1444,6 +1489,43 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         commit: (change, context) => this.requireRuntime().commit(change, context),
       },
       onResult: async (tool, result, api, context) => {
+        const value = result.value;
+        if (
+          tool.ref.source === 'builtin' &&
+          tool.ref.capabilityId === 'service_connect' &&
+          !result.failure &&
+          value &&
+          typeof value === 'object' &&
+          !Array.isArray(value) &&
+          value.status === 'connected' &&
+          typeof value.server_id === 'string' &&
+          (value.kind === 'mcp' || value.kind === 'plugin')
+        ) {
+          const identity = await this.taskIdentity(lane, api, context);
+          const signal = requireSignal(context);
+          const serverId = value.server_id;
+          // Two approvals may finish in the same round. Merge with the last committed catalog.
+          const pending = this.connectionRefreshes.get(key) ?? Promise.resolve();
+          const update = pending
+            .then(async () => {
+              const next = await this.installConnectedTools(lane, identity, serverId, context);
+              if (next) {
+                value.catalog = 'available';
+                value.next = next;
+              } else if (value.kind === 'mcp') {
+                value.next =
+                  'Check agent_list_mcp_servers. Only bind if requested, then retry service_connect.';
+              }
+            })
+            .catch(() => {
+              // The connection is already saved. Discovery can be retried without repeating authorization.
+              value.catalog = 'next_turn';
+            });
+          this.connectionRefreshes.set(key, update);
+          await update;
+          if (this.connectionRefreshes.get(key) === update) this.connectionRefreshes.delete(key);
+          signal.throwIfAborted();
+        }
         const effectiveGroup =
           result.failure?.scope === 'tool'
             ? (result.failure.failureGroup ?? tool.failureGroup)

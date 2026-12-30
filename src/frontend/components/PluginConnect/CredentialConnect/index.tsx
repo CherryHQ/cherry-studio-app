@@ -115,14 +115,15 @@ export function CredentialConnect({
             size="lg"
             loading={isConnecting || isCheckingConnection}
             disabled={
-              (!!task && requiresDisconnect) ||
-              (!requiresDisconnect &&
-                !hasConnectionError &&
-                !isConnected &&
-                !hasEveryField(method.fields, fields))
+              !requiresDisconnect &&
+              !hasConnectionError &&
+              !isConnected &&
+              !hasEveryField(method.fields, fields)
             }
             onPress={() => {
-              if (requiresDisconnect || isConnected) returnToDetail();
+              if (task && requiresDisconnect)
+                router.push({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } });
+              else if (requiresDisconnect || isConnected) returnToDetail();
               else if (hasConnectionError) void connections.refetch();
               else void connect();
             }}

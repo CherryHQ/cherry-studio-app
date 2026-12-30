@@ -3344,6 +3344,73 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('resumes the original request with a newly connected deferred tool, without another user message', async () => {
+    const state = fixture();
+    const lookup = jest.fn(async () => ({ value: 'calendar result', artifacts: [] }));
+    const mcp: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'lookup' },
+      providerName: 'mcp_calendar_lookup',
+      displayName: 'Lookup',
+      description: 'List events',
+      inputSchema: { type: 'object', properties: {} },
+      approval: 'auto',
+      deferred: true,
+      execute: lookup,
+    };
+    const connect: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      description: 'Connect a service',
+      inputSchema: { type: 'object', properties: {} },
+      approval: 'auto',
+      deferred: true,
+      execute: async () => ({
+        value: { kind: 'plugin', server_id: 'calendar', status: 'connected', catalog: 'next_turn' },
+        artifacts: [],
+      }),
+    };
+    state.ports.resolveTool = async (_, ref) => (ref.source === 'mcp' ? mcp : connect);
+    state.ports.refreshConnectedTools = jest.fn(async () => ({
+      tools: [mcp],
+      mcpNamespaces: [{ name: 'calendar', serverId: 'calendar', description: 'Calendar' }],
+    }));
+    scriptedToolRequests(state, [
+      [{ name: 'tool_search', arguments: { query: 'service_connect' } }],
+      [{ name: 'service_connect', arguments: {} }],
+      [{ name: 'tool_search', arguments: { query: 'mcp_calendar_lookup' } }],
+      [{ name: 'mcp_calendar_lookup', arguments: {} }],
+    ]);
+    const runtime = state.create();
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools: [connect] },
+      });
+      await submitAndWait(runtime, input('connect'));
+      expect(state.ports.refreshConnectedTools).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(state.requests).toHaveLength(5);
+      expect(getCurrentTools(state.requests[0]!.messages).map((t) => t.name)).not.toContain(
+        mcp.providerName,
+      );
+      expect(getCurrentTools(state.requests[3]!.messages).map((t) => t.name)).toEqual(
+        expect.arrayContaining(['service_connect', mcp.providerName]),
+      );
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Use tool_search to continue');
+      expect(state.requests[4]!.messages.filter((message) => message.role === 'user')).toHaveLength(
+        1,
+      );
+      expect(JSON.stringify(state.requests[4]!.messages)).toContain('calendar result');
+      expect((await runtime.configuration(lane)).tools.map((t) => t.providerName)).toContain(
+        mcp.providerName,
+      );
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test('surfaces custom remote MCP sources while deferred, drops loaded servers, and yields to Code Mode', async () => {
     const state = fixture();
     state.ports.scriptSandbox = testScriptSandbox();

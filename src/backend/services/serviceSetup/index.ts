@@ -5,7 +5,7 @@ import type { ModelService } from '@/backend/data/services/model';
 import type { ProviderService } from '@/backend/data/services/provider';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { McpModule } from '@/shared/contracts/mcp';
-import type { ModelsModule } from '@/shared/contracts/models';
+import type { ModelsModule, ModelPullResult } from '@/shared/contracts/models';
 import type { ProvidersModule } from '@/shared/contracts/providers';
 import type {
   ServiceApproval,
@@ -19,6 +19,7 @@ import { editionCapabilities } from '@/shared/data/managedPolicy';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { PluginCatalogEntry, PluginConnection } from '@/shared/data/types/plugin';
+import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
 import { parseMcpHeaders } from '@/shared/utils/mcpHeaders';
 
@@ -33,8 +34,23 @@ type Dependencies = {
   >;
   providerData: Pick<ProviderService, 'update'>;
   modelData: Pick<ModelService, 'getById'>;
-  models: Pick<ModelsModule, 'pull' | 'reconcile'>;
-  mcp: Pick<McpModule, 'getServerInfo' | 'beginOAuth' | 'listTools'>;
+  models: Pick<ModelsModule, 'reconcile'> & {
+    pull(
+      id: string,
+      signal: AbortSignal,
+      candidate?: { provider: Provider; apiKey: string },
+    ): Promise<ModelPullResult>;
+  };
+  mcp: Pick<McpModule, 'listTools'> & {
+    verifyToolAccess(
+      config: Parameters<McpModule['getServerInfo']>[0],
+      signal: AbortSignal,
+    ): Promise<void>;
+    beginOAuth(
+      input: Parameters<McpModule['beginOAuth']>[0],
+      approval: { expectedUpdatedAt?: string; check: () => void },
+    ): ReturnType<McpModule['beginOAuth']>;
+  };
   servers: Pick<McpServerService, 'list'>;
   mutations: Pick<McpServerMutations, 'createServer' | 'updateServer'>;
   plugins(): PluginCatalogEntry[];
@@ -104,6 +120,7 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
           key,
           capabilities,
           authorized: !issue,
+          ...(provider.modelListSource === 'registry' ? { localCatalog: true } : {}),
           ...(key && keyUrl?.startsWith('https://') ? { keyUrl } : {}),
         };
     return {
@@ -123,6 +140,7 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
   async function pluginServer(id: string) {
     const connection = (await deps.connections()).find((item) => item.pluginId === id);
     if (!connection) return;
+    if (connection.authorization?.status === 'needs-reauthorization') return;
     if (connection.authorization && connection.authorization.status !== 'connected') unavailable();
     return (await servers.list()).items.find(
       (item) =>
@@ -207,9 +225,15 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
       if (verified) step = { type: 'ready' };
       else {
         if (existing?.updatedAt !== revision) unavailable();
+        const renewal = existing?.oauth
+          ? 'oauth'
+          : Object.keys(existing?.headers ?? {}).length
+            ? 'headers'
+            : undefined;
         step = {
           type: 'mcp',
-          canAuthorize: !existing?.oauth && !Object.keys(existing?.headers ?? {}).length,
+          canAuthorize: renewal !== 'headers',
+          ...(renewal ? { renewal } : {}),
         };
       }
     }
@@ -256,12 +280,20 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
       let state = await prepareProvider(approval, signal);
       if (state.step.type === 'ready') return;
       if (state.step.type !== 'provider') unavailable();
+      let preview: ModelPullResult | undefined;
       if (key !== undefined) {
         if (!state.step.key || !key.trim()) unavailable();
+        // Even an already installed model says nothing about the submitted credential.
+        preview = await deps.models.pull(target, signal, {
+          provider: state.provider,
+          apiKey: key.trim(),
+        });
+        assertPending(approval, signal);
         await deps.providerData.update(
           target,
           { apiKeys: [{ id: '', key: key.trim(), isEnabled: true }] },
           state.provider,
+          () => assertPending(approval, signal),
         );
         state = await prepareProvider(approval, signal);
       }
@@ -269,7 +301,7 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
       if (state.step.type !== 'provider' || !state.step.authorized) unavailable();
       if (modelId && state.model && !state.model.isEnabled) unavailable();
       if (modelId ? !state.model : !state.hasModels) {
-        const result = await deps.models.pull(target, signal);
+        const result = preview ?? (await deps.models.pull(target, signal));
         assertPending(approval, signal);
         if (result.status === 'changes') {
           const added = result.preview.added.filter((item) => item.providerId === target);
@@ -293,7 +325,7 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
       }
       let headers = existing?.headers;
       if (credential) {
-        if (existing?.oauth || Object.keys(headers ?? {}).length) unavailable();
+        if (existing?.oauth) unavailable();
         const value = credential.value.trim();
         if (!value) unavailable();
         if (credential.type === 'bearer') {
@@ -303,6 +335,8 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
           const parsed = parseMcpHeaders(value);
           if (
             !parsed.ok ||
+            Object.keys(parsed.value).length !==
+              value.split(/\r?\n/).filter((line) => line.trim()).length ||
             Object.keys(parsed.value).some((name) =>
               /^(?:host|cookie|proxy-authorization)$/i.test(name),
             )
@@ -311,16 +345,18 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
           headers = parsed.value;
         }
       }
-      await mcp.getServerInfo({ endpointUrl, headers, oauth: existing?.oauth });
+      await mcp.verifyToolAccess({ endpointUrl, headers, oauth: existing?.oauth }, signal);
       assertPending(approval, signal);
       if (existing) {
         await deps.mutations.updateServer(
           existing.id,
           { isEnabled: true, ...(credential ? { headers } : {}) },
-          { expectedUpdatedAt: existing.updatedAt },
+          { expectedUpdatedAt: existing.updatedAt, check: () => assertPending(approval, signal) },
         );
       } else {
-        await deps.mutations.createServer({ endpointUrl, name, headers, isEnabled: true });
+        await deps.mutations.createServer({ endpointUrl, name, headers, isEnabled: true }, () =>
+          assertPending(approval, signal),
+        );
       }
     },
     async enablePlugin(approval, signal) {
@@ -330,13 +366,23 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
       await deps.mutations.updateServer(
         current.serverId,
         { isEnabled: true },
-        { expectedUpdatedAt: current.revision },
+        { expectedUpdatedAt: current.revision, check: () => assertPending(approval, signal) },
       );
     },
     async beginMcpLogin(approval, signal) {
       const { existing, endpointUrl, name } = await prepareRemote(approval, signal);
-      if (existing?.oauth || Object.keys(existing?.headers ?? {}).length) unavailable();
-      return mcp.beginOAuth({ serverId: existing?.id, endpointUrl, name });
+      if (!existing?.oauth && Object.keys(existing?.headers ?? {}).length) unavailable();
+      return mcp.beginOAuth(
+        {
+          serverId: existing?.id,
+          endpointUrl,
+          name,
+          ...(existing?.oauth
+            ? { headers: existing.headers, clientId: existing.oauth.clientId }
+            : {}),
+        },
+        { expectedUpdatedAt: existing?.updatedAt, check: () => assertPending(approval, signal) },
+      );
     },
     // Approving a generic decision by itself cannot write anything or synthesize success.
     async receipt({ kind, target, model_id }, signal) {
@@ -368,6 +414,9 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
               models_available: true,
               ...(model_id ? { model_id } : {}),
               inference_tested: false,
+              ...(state.provider.modelListSource === 'registry'
+                ? { catalog_source: 'registry', credential_verified: false }
+                : {}),
             }
           : incomplete;
       }

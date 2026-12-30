@@ -16,6 +16,7 @@ import {
 } from '@/frontend/appShell/navigationShell/state';
 import { AssistantMessage, MessageContentProvider } from '@/frontend/components/Message';
 import type { InteractionForm } from '@/shared/contracts/interaction';
+import { ModelPullError } from '@/shared/contracts/models';
 
 import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
@@ -80,7 +81,7 @@ jest.mock('../../../runtime/localConversationView', () => ({
   createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
 }));
 
-const mockSetup = { inspect: jest.fn(), configureProvider: jest.fn() };
+const mockSetup = { inspect: jest.fn(), configureProvider: jest.fn(), connectMcp: jest.fn() };
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
@@ -340,7 +341,7 @@ afterEach(async () => {
   queryClient.clear();
 });
 
-function connectionFixture() {
+function connectionFixture(kind: 'provider' | 'mcp' = 'provider') {
   const test = fixture();
   test.update({
     ...test.snapshot,
@@ -358,7 +359,7 @@ function connectionFixture() {
             value: {
               sessionId: 'session-1',
               profileId: 'local',
-              kind: 'provider',
+              kind,
               name: 'DeepSeek',
               target: 'deepseek',
               destination: 'https://api.deepseek.com',
@@ -398,6 +399,68 @@ it('submits private input once to the local service and only the decision to the
     JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
   ).not.toContain(value);
 });
+it('keeps each renewed header masked and delivers the entire map only to the native service', async () => {
+  mockSetup.inspect
+    .mockResolvedValueOnce({ type: 'mcp', canAuthorize: false, renewal: 'headers' })
+    .mockResolvedValue({ type: 'ready' });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  await act(async () => findPressableByTestID('service-setup-headers').props.onPress());
+  const first = findByTestID('service-setup-private');
+  expect(first.props.type).toBe('password');
+  await act(async () => first.props.onChangeText('X-Key=canary-one'));
+  await act(async () => findPressableByTestID('service-setup-add-header').props.onPress());
+  const second = findByTestID('service-setup-private-1');
+  expect(second.props.type).toBe('password');
+  await act(async () => second.props.onChangeText('X-Client=canary-two'));
+  await act(async () => {
+    findPressableByTestID('service-setup-submit').props.onPress();
+    await settle();
+  });
+  expect(mockSetup.connectMcp).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+    type: 'headers',
+    value: 'X-Key=canary-one\nX-Client=canary-two',
+  });
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(
+    JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
+  ).not.toContain('canary-');
+});
+
+it('offers reauthorization instead of private headers for a saved OAuth server', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true, renewal: 'oauth' });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  expect(findPressableByTestID('service-setup-reauthorize')).toBeDefined();
+  expect(queryByTestID('service-setup-headers')).toHaveLength(0);
+  expect(queryByTestID('service-setup-token')).toHaveLength(0);
+  expect(test.respond).not.toHaveBeenCalled();
+});
+
+it('keeps a rejected key masked for correction and only approves the successful retry', async () => {
+  const test = connectionFixture();
+  mockSetup.inspect.mockResolvedValue({ type: 'provider', key: true, signIn: false });
+  mockSetup.configureProvider.mockRejectedValueOnce(new ModelPullError({ reasonCode: 'auth' }));
+  await renderHost(test);
+  const submit = async (key: string) => {
+    await act(async () => findByTestID('service-setup-private').props.onChangeText(key));
+    await act(async () => {
+      findPressableByTestID('service-setup-submit').props.onPress();
+      await settle();
+    });
+  };
+  await submit('wrong-key');
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(findByTestID('service-setup-private').props).toMatchObject({
+    type: 'password',
+    value: 'wrong-key',
+  });
+  mockSetup.inspect.mockResolvedValue({ type: 'ready' });
+  await submit('corrected-key');
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(queryByTestID('service-setup-private')).toHaveLength(0);
+});
+
 it('recovers a completed connection without asking for another credential or a second approval', async () => {
   mockSetup.inspect.mockResolvedValue({ type: 'ready' });
   const test = connectionFixture();

@@ -175,7 +175,7 @@ export function useProviderAccount({
         }
         return providerId;
       }
-      const attempt = await accounts.begin(providerId);
+      const attempt = await accounts.begin(providerId, loginSignal);
       let signedInProviderId: string | null = null;
       const cancelAttempt = () => {
         void accounts.cancel(attempt.attemptId).catch(() => {});

@@ -682,6 +682,85 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     }
   });
 
+  test('only the connected server is added to a prepared request and its plugin guide remains mandatory', async () => {
+    const connect: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      description: 'Connect',
+      approval: 'auto',
+      inputSchema: {},
+      execute: async () => ({ value: {}, artifacts: [] }),
+    };
+    const calendar: RuntimeTool = {
+      ...connect,
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'lookup' },
+      providerName: 'calendar_lookup',
+      approval: 'ask',
+    };
+    const denied: RuntimeTool = {
+      ...calendar,
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'denied' },
+      providerName: 'denied',
+      approval: 'deny',
+    };
+    const other: RuntimeTool = {
+      ...calendar,
+      ref: { source: 'mcp', serverId: 'other', rawToolName: 'lookup' },
+      providerName: 'other_lookup',
+    };
+    let ready = false;
+    const state = fixture({
+      tools: { getTools: async () => [connect] },
+      runtimeTools: {
+        resolve: async () =>
+          ready
+            ? {
+                tools: [calendar, denied, other],
+                pluginGuides: [
+                  {
+                    pluginId: 'calendar',
+                    serverId: 'calendar',
+                    revision: 1,
+                    content: 'calendar policy',
+                  },
+                ],
+                mcpNamespaces: [
+                  {
+                    name: 'calendar',
+                    serverId: 'calendar',
+                    description: 'Calendar',
+                    instructions: 'Read the guide first.',
+                  },
+                ],
+              }
+            : { tools: [], pluginGuides: [] },
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const signal = new AbortController().signal;
+    try {
+      const execution = state.execution()!;
+      await execution.resolveTool(turn.identity, connect.ref, signal);
+      ready = true;
+      const catalog = await execution.refreshConnectedTools!(turn.identity, 'calendar', signal);
+      expect(catalog?.tools.map((t) => t.providerName)).toEqual(['calendar_lookup']);
+      expect(await execution.resolveTool(turn.identity, calendar.ref, signal)).toMatchObject({
+        approval: 'ask',
+        requiredInstructions: { key: 'workflow:plugin:calendar' },
+      });
+      await expect(execution.resolveTool(turn.identity, other.ref, signal)).rejects.toBeInstanceOf(
+        RuntimeToolUnavailableError,
+      );
+      await expect(execution.resolveTool(turn.identity, denied.ref, signal)).rejects.toBeInstanceOf(
+        RuntimeToolUnavailableError,
+      );
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('restricts native connection setup to the active local approval and drops it on cancellation', async () => {
     const state = screenFixture();
     const turn = await state.reserve('running');

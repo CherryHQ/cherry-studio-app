@@ -136,6 +136,7 @@ import {
   prepareDurableTurn,
   prepareInitialTurn,
   prepareQueuedTurn,
+  refreshConnectedServer,
   prepareTurn,
   type TurnPlan,
   type TurnScope,
@@ -784,6 +785,21 @@ export class DurableAgentHost implements AgentProtocol {
         this.assertSessionRecovered(identity.sessionId);
       },
       resolveTool: (identity, ref, signal) => this.resolveTool(identity, ref, signal),
+      refreshConnectedTools: async (identity, serverId, signal) => {
+        const owner = await this.prepareExecution(identity, signal);
+        const refreshed = await refreshConnectedServer(
+          this.preparation,
+          owner.plan,
+          serverId,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!refreshed) return;
+        const key = executionKey(identity, identity.requestId);
+        if (this.prepared.get(key) !== owner) return;
+        this.prepared.set(key, { ...owner, plan: refreshed.next });
+        return refreshed.catalog;
+      },
       requestApproval: (identity, approval, signal) =>
         this.requestApproval(identity, approval, signal),
       hasPendingHostQuestion: ({ sessionId }) =>

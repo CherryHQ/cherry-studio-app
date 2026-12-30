@@ -160,6 +160,31 @@ describe('upstream tool discovery', () => {
 
     expect(await discover('service_connect')).toEqual(['service_connect']);
     expect(await discover('provider oauth')).toContain('service_connect');
+    for (const query of [
+      '配置服务商',
+      '连接插件',
+      '配置 MCP',
+      '添加令牌',
+      '获取 token',
+      '重新授权飞书',
+      'reconnect plugin',
+      'MCP bearer token',
+    ]) {
+      expect(await discover(query)).toContain('service_connect');
+    }
+    for (const query of [
+      'usage token agent history session',
+      'token 用量',
+      '获取 token 用量',
+      '获取 token 数量',
+      '获取 token usage_summary',
+      '已配置服务商列表',
+      '配置工作区',
+      '绑定 MCP',
+      'agent_list_mcp_servers',
+    ]) {
+      expect((await discover(query)) ?? []).not.toContain('service_connect');
+    }
     for (const query of ['mcp', 'provider model list', 'mini_app', 'settings agent']) {
       expect(await discover(query)).not.toContain('service_connect');
     }
