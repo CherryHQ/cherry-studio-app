@@ -873,14 +873,11 @@ describe('tool message detail sheets', () => {
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
     expect(mockPreviewImage).not.toHaveBeenCalled();
-    const preview = renderer!.root
-      .findAllByType(View)
-      .find(
-        (node) =>
-          node.props.accessibilityRole === 'imagebutton' &&
-          node.props.accessibilityLabel === 'chat.attachments.image',
-      );
-    act(() => preview!.props.onPress());
+    const preview = renderer!.root.findByProps({
+      accessibilityRole: 'imagebutton',
+      accessibilityLabel: 'chat.attachments.image',
+    });
+    act(() => preview.props.onPress());
     expect(mockPreviewImage).toHaveBeenCalledWith('data:image/png;base64,AAAA');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
