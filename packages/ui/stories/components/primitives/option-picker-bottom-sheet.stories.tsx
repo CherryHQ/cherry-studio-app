@@ -18,7 +18,7 @@ const languageOptions = [
 
 function OptionPickerPreview(args: OptionPickerBottomSheetProps<Language>) {
   const [isOpen, setIsOpen] = useState(false);
-  const [language, setLanguage] = useState<Language>(args.selectedValue);
+  const [language, setLanguage] = useState<Language | undefined>(args.selectedValue);
   const label = languageOptions.find((option) => option.value === language)?.label;
 
   return (

@@ -1,11 +1,36 @@
+import { useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { SessionSearchResult } from '../sessionSearch';
-import { useSessionSearchRequest } from '../useSessionSearch';
+import {
+  sessionSearchResultHref,
+  useRemoteSearchSupported,
+  useSessionSearchRequest,
+} from '../useSessionSearch';
 
-jest.mock('@/frontend/appShell/navigation/chat', () => ({ chatHref: jest.fn() }));
+jest.mock('@/frontend/appShell/navigation/chat', () => ({
+  chatHref: jest.fn(),
+  conversationHref: jest.fn((ref) => ({
+    pathname: '/remote',
+    params: { sessionId: ref.sessionId },
+  })),
+}));
 jest.mock('@/frontend/appShell/search', () => ({ useAppSearch: jest.fn() }));
+
+let mockRemoteSource: unknown;
+const mockSourceListeners = new Set<() => void>();
+jest.mock('@/frontend/appShell/conversation', () => ({
+  ...jest.requireActual('@/frontend/appShell/conversation'),
+  useOptionalConversationSources: () => ({
+    peekOpenDesktop: (connectionId: string) =>
+      connectionId === 'pc-1' ? mockRemoteSource : undefined,
+    subscribe: (listener: () => void) => {
+      mockSourceListeners.add(listener);
+      return () => mockSourceListeners.delete(listener);
+    },
+  }),
+}));
 
 jest.mock('@/frontend/data', () => ({ useApiClient: () => ({}) }));
 jest.mock('react-i18next', () => ({
@@ -120,6 +145,117 @@ describe('conversation search result highlighting', () => {
 
     expect(title.props.children).toBe(message.item.sessionTitle);
     expect(subtitle.props.children).toBe(message.item.snippet);
+  });
+});
+
+describe('remote desktop conversation search', () => {
+  let renderer: ReactTestRenderer;
+
+  beforeEach(() => {
+    mockRemoteSource = undefined;
+    mockSourceListeners.clear();
+  });
+
+  afterEach(() => {
+    if (renderer) act(() => renderer.unmount());
+  });
+
+  test('reactively exposes remote search only after desktop sessionManagement is confirmed', async () => {
+    const observed: {
+      supported: boolean;
+      request?: ReturnType<typeof useSessionSearchRequest>;
+    } = { supported: false };
+    function Harness({
+      onState,
+    }: {
+      onState: (next: {
+        supported: boolean;
+        request: ReturnType<typeof useSessionSearchRequest>;
+      }) => void;
+    }) {
+      const supported = useRemoteSearchSupported('pc-1');
+      const request = useSessionSearchRequest('pc-1');
+      useLayoutEffect(() => {
+        onState({ supported, request });
+      }, [onState, request, supported]);
+      return null;
+    }
+
+    const handleState = (next: {
+      supported: boolean;
+      request: ReturnType<typeof useSessionSearchRequest>;
+    }) => {
+      observed.supported = next.supported;
+      observed.request = next.request;
+    };
+
+    act(() => {
+      renderer = create(<Harness onState={handleState} />);
+    });
+    expect(observed.supported).toBe(false);
+
+    let confirmed = false;
+    const capabilityListeners = new Set<() => void>();
+    const listSessions = jest.fn(async ({ search }: { search?: string }) => ({
+      items: [
+        {
+          ref: { source: { kind: 'desktop', connectionId: 'pc-1' }, sessionId: 'rs-1' },
+          agentId: 'a1',
+          title: search ? `Matched ${search}` : 'Recent Remote',
+          updatedAt: createdAt,
+          lastActivityAt: createdAt,
+        },
+      ],
+    }));
+
+    mockRemoteSource = {
+      ref: { kind: 'desktop', connectionId: 'pc-1' },
+      catalog: {
+        listSessions,
+        searchSupported: {
+          getSnapshot: () => confirmed,
+          subscribe: (listener: () => void) => {
+            capabilityListeners.add(listener);
+            return () => capabilityListeners.delete(listener);
+          },
+        },
+      },
+    };
+    act(() => {
+      for (const listener of mockSourceListeners) listener();
+    });
+    expect(observed.supported).toBe(false);
+
+    confirmed = true;
+    act(() => {
+      for (const listener of capabilityListeners) listener();
+    });
+    expect(observed.supported).toBe(true);
+
+    const recent = await observed.request!.loadRecent!({
+      filters: undefined,
+      signal: new AbortController().signal,
+    });
+    expect(recent.groups[0]?.items[0]).toMatchObject({
+      kind: 'remote-session',
+      item: { title: 'Recent Remote' },
+    });
+
+    const searched = await observed.request!.search({
+      filters: undefined,
+      query: 'release',
+      signal: new AbortController().signal,
+    });
+    expect(listSessions).toHaveBeenLastCalledWith(
+      { search: 'release' },
+      undefined,
+      expect.any(AbortSignal),
+    );
+    const hit = searched.groups[0]!.items[0]!;
+    expect(sessionSearchResultHref(hit)).toEqual({
+      pathname: '/remote',
+      params: { sessionId: 'rs-1' },
+    });
   });
 });
 

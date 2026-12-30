@@ -221,6 +221,7 @@ export type Interpolations = {
   'remoteAgent.form.requiredLabel': 'label';
   'remoteAgent.interaction': 'name';
   'remoteAgent.missingAttachments': 'names';
+  'remoteAgent.sessionOption.confirmTitle': 'name';
   'remoteAgent.undelivered.summary': 'reason';
   'remoteAgent.uploadProgress': 'percent';
   'remoteTasks.schedule.cron': 'expression';

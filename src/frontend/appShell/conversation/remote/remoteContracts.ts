@@ -1,10 +1,21 @@
 import type { AgentSubmitMessageInput } from '@/shared/contracts/agent';
 import type {
+  RemoteAgentControlsPatch,
+  RemoteAgentDetail,
   RemoteAgentSource,
   RemoteAttachment,
   RemoteAttachmentDraftView,
+  RemoteAttentionKind,
+  RemoteAttentionPage,
+  RemoteCatalogDomain,
+  RemoteCatalogSyncResult,
+  RemoteEffortSelection,
+  RemoteFollowupListPage,
+  RemoteFollowupSummary,
   RemoteModelOption,
   RemoteModelSelection,
+  RemoteSessionControls,
+  RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 
 import type {
@@ -43,10 +54,12 @@ export type DraftId = Opaque<'conversation-draft'>;
 export type ConversationInput = Pick<
   AgentSubmitMessageInput,
   'parts' | 'modelId' | 'reasoningEffort' | 'imageGeneration'
->;
+> & {
+  remoteEffort?: RemoteEffortSelection;
+};
 export type AttachmentPreparation = {
   draft?: RemoteAttachmentDraftView;
-  stage(attachments: RemoteAttachment[]): void;
+  stage(attachments: RemoteAttachment[], options?: { effort?: RemoteEffortSelection }): void;
   /** A definitive rejection before Session creation leaves the attachments available for revision. */
   reviseModel?(model?: RemoteModelSelection): void;
 };
@@ -86,12 +99,48 @@ export type UndeliveredMessage = {
 export type RemoteConversationExecution = ConversationExecution & {
   terminal?: { message: ConversationMessage; durable: boolean; historyReady: boolean };
 };
+export type RemoteFollowupActions = {
+  enqueue: ConversationAction<
+    ConversationInput & { mode?: 'queue' | 'steer'; expectedExecutionId?: string },
+    void
+  >;
+  steer: ConversationAction<
+    { followupId: string; expectedRevision: string; expectedExecutionId: string },
+    void
+  >;
+  edit: ConversationAction<
+    {
+      followupId: string;
+      expectedRevision: string;
+      text: string;
+      retainAttachmentIds?: readonly string[];
+    },
+    void
+  >;
+  reorder: ConversationAction<{ expectedOrder: readonly string[]; order: readonly string[] }, void>;
+  withdraw: ConversationAction<{ followupId: string; expectedRevision?: string }, void>;
+  setPaused: ConversationAction<{ paused: boolean; expectedQueueRevision?: string }, void>;
+};
+
 export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'> & {
   historyVersion: HistoryVersion;
+  /** Whether the connected desktop supports remote agent/session control RPCs. */
+  agentControls?: boolean;
+  controls?: RemoteSessionControls;
+  followups?: RemoteFollowupSummary;
   executions: readonly RemoteConversationExecution[];
   actions: {
     inputPolicy: InputPolicy;
     send?: ConversationAction<ConversationInput, Submission>;
+    setModel?: ConversationAction<RemoteModelSelection | null, void>;
+    setEffort?: ConversationAction<{ controlId: string; value: string; modelId?: string }, void>;
+    setConfigOption?: ConversationAction<
+      { configId: string; value: string | boolean; confirmedRisk?: boolean },
+      void
+    >;
+    prepareControls?: ConversationAction<void, void>;
+    setWorkspace?: ConversationAction<RemoteWorkspaceSelection, void>;
+    followups?: RemoteFollowupActions;
   };
   attachmentPreparation?: AttachmentPreparation;
   upload?: { sent: number; total: number; cancel(): void };
@@ -173,6 +222,8 @@ export interface ConversationDraft {
     inputPolicy: InputPolicy;
     /** Whether the desktop accepts a model chosen for the Session this draft creates. */
     sessionModelSelection: boolean;
+    /** Whether the connected desktop may support agent/session control RPCs (not confirmed unsupported). */
+    agentControls?: boolean;
     start: ConversationAction<ConversationInput, Submission>;
     /** The Session this draft's start created; the route hands off to it, then releases the start. */
     created?: RemoteDraftHandoff & { release(): void };
@@ -184,6 +235,46 @@ export interface ConversationDraft {
   dispose(): void;
 }
 export interface RemoteConversationCatalog extends ConversationCatalog {
+  /** Whether the connected desktop may support agent/session controls (degrades on `-32601`). */
+  supportsAgentControls?(): boolean;
+  /** Whether the connected desktop may support cross-session attention & catalog sync (`#30710`). */
+  supportsAttention?(): boolean;
+  /** Lists pending interactions and active executions across desktop sessions. */
+  listAttention?(
+    input: { agent?: AgentRef; kinds?: readonly RemoteAttentionKind[] },
+    cursor: CatalogCursor | undefined,
+    signal: AbortSignal,
+  ): Promise<Omit<RemoteAttentionPage, 'next'> & { next?: CatalogCursor }>;
+  /** Reconciles sidebar live session statuses from a complete collected attention item snapshot. */
+  reconcileAttentionStatuses?(items: readonly RemoteAttentionPage['items'][number][]): void;
+  /** O(1) incremental sync check for desktop catalog revisions and live attention counts. */
+  syncCatalog?(
+    input: { catalogEpoch?: string; sinceRevision?: string; agent?: AgentRef },
+    signal: AbortSignal,
+  ): Promise<RemoteCatalogSyncResult>;
+  /** Propagates `agent.catalog.sync` changed domains into subscribed catalog queries. */
+  notifyCatalogChanged?(domains: readonly RemoteCatalogDomain[]): void;
+  /** Whether the connected desktop is confirmed to support session lifecycle/organization RPCs (`#30709`). */
+  supportsSessionManagement?(): boolean;
+  /** Restores a soft-deleted remote Session from Desktop's Recycle Bin. */
+  restoreSession?(ref: ConversationRef): Promise<void>;
+  /** Lists queued follow-ups for an active remote Session (`#30711`). */
+  listFollowups?(
+    sessionId: string,
+    cursor: CatalogCursor | undefined,
+    signal: AbortSignal,
+  ): Promise<Omit<RemoteFollowupListPage, 'next'> & { next?: CatalogCursor }>;
+  /** Full read-only Agent profile and Agent-level control catalog (permission mode, default model, etc.). */
+  getAgentDetail?(
+    agent: AgentRef,
+    sessionId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<RemoteAgentDetail>;
+  /** Mutates Agent-level controls on desktop (permission mode, default model, reasoning effort, service tier). */
+  updateAgentControls?(
+    agent: AgentRef,
+    patch: Omit<RemoteAgentControlsPatch, 'agentId'>,
+  ): Promise<RemoteAgentDetail>;
   /** Models the desktop lets this Agent's new Sessions select. */
   listModels(
     agent: AgentRef,

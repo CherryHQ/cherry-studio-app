@@ -22,13 +22,20 @@ jest.mock('@cherrystudio/app-icons/icons/file-text', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/images', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/sliders-horizontal', () => () => null);
 
 jest.mock('expo-router', () => ({ useIsFocused: () => true }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@/frontend/appShell/conversation/remote', () => ({
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/remoteControls'),
+  ...jest.requireActual('@/frontend/appShell/conversation/remote/useConfirmRemoteRiskAction'),
+}));
 
 jest.mock('@test/cherry-ui/tactile-pressable', () =>
   jest.requireActual('@test/cherry-ui').forward('TactilePressable'),
 );
+
+const mockAlertConfirm = jest.fn();
 
 jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
@@ -38,6 +45,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
     ActionList: jest.requireActual('@cherrystudio/ui/components').ActionList,
+
+    Section: jest.requireActual('@cherrystudio/ui/components').Section,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open, ...props }: { children: ReactNode; open: boolean }) =>
@@ -52,6 +61,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Loading: () => null,
     },
     TactilePressable: jest.requireActual('react-native').Pressable,
+    useAlert: () => ({ alert: { confirm: mockAlertConfirm, show: jest.fn() } }),
     useToast: () => ({ toast: { show: jest.fn() } }),
   };
 });
@@ -266,4 +276,56 @@ test('keeps an open RemoteWorkspaceSheet mounted as disabled and dismissible if 
   act(() => workspaceSheet.props.onClose());
   expect(renderer.root.findAllByProps({ testID: 'remote-workspace-sheet' })).toHaveLength(0);
   expect(toolsSheet().active).toBe(true);
+});
+
+test('renders ACP session config options and confirms risky selections before invoking callback', async () => {
+  const onSelectConfigOption = jest.fn();
+  await mount({
+    canChangeConfigOptions: true,
+    onSelectConfigOption,
+    configOptions: [
+      {
+        configId: 'sandbox',
+        name: 'Sandbox',
+        type: 'select',
+        currentValue: 'workspace',
+        options: [
+          { value: 'workspace', name: 'Workspace only' },
+          { value: 'full', name: 'Full disk', requiresConfirmation: true },
+        ],
+      },
+      {
+        configId: 'network',
+        name: 'Network',
+        type: 'boolean',
+        currentValue: false,
+      },
+    ],
+  });
+  await act(async () => trigger().onPress());
+
+  // Toggle boolean option directly
+  act(() =>
+    renderer.root.findByProps({ testID: 'remote-composer-config-network' }).props.onPress(),
+  );
+  expect(onSelectConfigOption).toHaveBeenCalledWith({ configId: 'network', value: true });
+
+  // Open select option overlay and select risky choice -> requires alert.confirm
+  act(() =>
+    renderer.root.findByProps({ testID: 'remote-composer-config-sandbox' }).props.onPress(),
+  );
+  expect(renderer.root.findByProps({ testID: 'remote-config-sheet-sandbox' }).props.open).toBe(
+    true,
+  );
+  act(() =>
+    renderer.root.findByProps({ testID: 'remote-config-option-sandbox-full' }).props.onPress(),
+  );
+  expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
+  expect(onSelectConfigOption).toHaveBeenCalledTimes(1);
+  act(() => mockAlertConfirm.mock.calls[0][0].onConfirm());
+  expect(onSelectConfigOption).toHaveBeenLastCalledWith({
+    configId: 'sandbox',
+    value: 'full',
+    confirmedRisk: true,
+  });
 });

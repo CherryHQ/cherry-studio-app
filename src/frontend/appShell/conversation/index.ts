@@ -36,7 +36,11 @@ export type {
 export { ConversationReadError } from './conversationState';
 export { readToolCitations } from './readToolCitations';
 export { localConversationFailure } from './local/localConversationFailure';
-export { ConversationProvider, useConversationSources } from './ConversationProvider';
+export {
+  ConversationProvider,
+  useConversationSources,
+  useOptionalConversationSources,
+} from './ConversationProvider';
 export {
   ConversationSourceBoundary,
   ConversationSourceScope,

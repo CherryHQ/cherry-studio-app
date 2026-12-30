@@ -69,7 +69,7 @@ function Item({
   loading?: 'submit' | 'remove';
   position: number;
   preview: QueueAction;
-  submit: QueueAction;
+  submit?: QueueAction;
   remove: QueueAction;
   title: string;
 }) {
@@ -91,18 +91,20 @@ function Item({
         <Typography.Compact numberOfLines={1}>{title}</Typography.Compact>
         {detail ? <Typography.Caption numberOfLines={1}>{detail}</Typography.Caption> : null}
       </TactilePressable>
-      <Button
-        accessibilityLabel={submit.label}
-        disabled={pending}
-        loading={steering}
-        icon={<Glyph icon={ArrowUpIcon} size="inherit" tone="muted" />}
-        onPress={submit.onPress}
-        size="xs"
-        variant="ghost"
-        testID={submit.testID}
-      >
-        {submit.label}
-      </Button>
+      {submit ? (
+        <Button
+          accessibilityLabel={submit.label}
+          disabled={pending}
+          loading={steering}
+          icon={<Glyph icon={ArrowUpIcon} size="inherit" tone="muted" />}
+          onPress={submit.onPress}
+          size="xs"
+          variant="ghost"
+          testID={submit.testID}
+        >
+          {submit.label}
+        </Button>
+      ) : null}
       <Button
         accessibilityLabel={remove.label}
         disabled={pending}

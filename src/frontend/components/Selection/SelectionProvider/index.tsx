@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { BackHandler } from 'react-native';
@@ -63,12 +64,22 @@ const FALLBACK_NAVIGATION_CONTEXT = createContext<
 const emptyIdSet: ReadonlySet<string> = new Set();
 
 type SelectionProviderProps = PropsWithChildren<{
+  enabled?: boolean;
   onEditingChange?: (isEditing: boolean) => void;
 }>;
 
-export function SelectionProvider({ children, onEditingChange }: SelectionProviderProps) {
+export function SelectionProvider({
+  children,
+  enabled = true,
+  onEditingChange,
+}: SelectionProviderProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const reportedEditingRef = useRef(false);
+  if (!enabled && isEditing) {
+    setIsEditing(false);
+    setSelectedIds(new Set());
+  }
   const [pendingDeletionIds, setPendingDeletionIds] = useState<PendingDeletionIdsByScope>(
     () => ({}),
   );
@@ -78,19 +89,28 @@ export function SelectionProvider({ children, onEditingChange }: SelectionProvid
   useHideFloatingDock(isEditing);
 
   const enterEditing = useCallback(() => {
-    if (isDeletionPending) {
+    if (!enabled || isDeletionPending) {
       return;
     }
 
+    reportedEditingRef.current = true;
     setIsEditing(true);
     onEditingChange?.(true);
-  }, [isDeletionPending, onEditingChange]);
+  }, [enabled, isDeletionPending, onEditingChange]);
 
   const exitEditing = useCallback(() => {
+    reportedEditingRef.current = false;
     setIsEditing(false);
     setSelectedIds(new Set());
     onEditingChange?.(false);
   }, [onEditingChange]);
+
+  useEffect(() => {
+    if (reportedEditingRef.current !== isEditing) {
+      reportedEditingRef.current = isEditing;
+      onEditingChange?.(isEditing);
+    }
+  }, [isEditing, onEditingChange]);
 
   useEffect(() => {
     if (!isEditing) return;
@@ -149,6 +169,7 @@ export function SelectionProvider({ children, onEditingChange }: SelectionProvid
 
         return nextScopeIds.size === previousSize ? current : { ...current, [scope]: nextScopeIds };
       });
+      reportedEditingRef.current = false;
       setIsEditing(false);
       setSelectedIds(new Set());
       onEditingChange?.(false);

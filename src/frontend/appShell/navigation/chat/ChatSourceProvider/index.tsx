@@ -38,6 +38,7 @@ type ChatSourceNavigation = {
   remoteTarget: RemoteChatTarget;
   teamTarget: TeamChatTarget;
   openLocal(target: ChatTarget): void;
+  openRemote(target: RemoteChatTarget): void;
   openTeam(target: TeamChatTarget): void;
   viewMode: 'sessions' | 'agents';
   remoteViewMode: 'sessions' | 'agents';
@@ -174,7 +175,15 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
 
   const openRemote = useCallback(
     (target: RemoteChatTarget) => {
+      const { localRoute, source, teamTarget } = deviceSelection.current;
       Keyboard.dismiss();
+      if (source === 'local') {
+        if (localRoute.status === 'ready') lastLocal.current = localRoute.target;
+        lastPhoneKind.current = 'local';
+      } else if (source === 'team') {
+        lastTeam.current = teamTarget;
+        lastPhoneKind.current = 'team';
+      }
       lastRemote.current = target;
       router.replace(remoteChatHref(target));
     },
@@ -259,6 +268,7 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       remoteTarget,
       teamTarget,
       openLocal,
+      openRemote,
       openTeam,
       selectDevice,
       viewMode: source === 'remote' ? remoteViewMode : localViewMode,
@@ -270,6 +280,7 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
       remoteTarget,
       teamTarget,
       openLocal,
+      openRemote,
       openTeam,
       selectDevice,
       localViewMode,

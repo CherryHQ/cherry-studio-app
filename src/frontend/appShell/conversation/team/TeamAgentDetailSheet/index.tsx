@@ -12,6 +12,7 @@ import { CloudMark } from '@/frontend/components/CloudMark';
 import { useI18n } from '@/frontend/i18n';
 import type { TeamAgent, TeamAgentModule } from '@/shared/contracts/teamAgent';
 
+import { AgentCapabilitySections } from '../../AgentCapabilitySections';
 import { useTeamAgentDetail, useTeamAgentPortrait } from '../useTeamAgentResources';
 
 const STATUS_LABELS = {
@@ -78,46 +79,19 @@ export function TeamAgentDetailSheet({
                   />
                 </Section>
               ) : null}
-              {detail.skills.length ? (
-                <Section title={t('skills.title')}>
-                  {detail.skills.map((skill) => {
-                    const skillDescription = skill.description.trim();
-                    return (
-                      <Section.Item
-                        key={skill.name}
-                        label={skill.name}
-                        description={skillDescription || undefined}
-                        trailing={
-                          <Typography.Compact
-                            align="right"
-                            tone={skill.disabled ? 'muted' : 'default'}
-                          >
-                            {t(skill.disabled ? 'teamAgent.disabled' : 'teamAgent.enabled')}
-                          </Typography.Compact>
-                        }
-                      />
-                    );
-                  })}
-                </Section>
-              ) : null}
-              {detail.mcp.length ? (
-                <Section title="MCP">
-                  {detail.mcp.map((server) => (
-                    <Section.Item
-                      key={server.name}
-                      label={server.name}
-                      trailing={
-                        <Typography.Compact
-                          align="right"
-                          tone={server.enabled ? 'default' : 'muted'}
-                        >
-                          {t(server.enabled ? 'teamAgent.enabled' : 'teamAgent.disabled')}
-                        </Typography.Compact>
-                      }
-                    />
-                  ))}
-                </Section>
-              ) : null}
+              <AgentCapabilitySections
+                skills={detail.skills.map((skill) => ({
+                  key: skill.name,
+                  name: skill.name,
+                  description: skill.description,
+                  enabled: !skill.disabled,
+                }))}
+                mcps={detail.mcp.map((server) => ({
+                  key: server.name,
+                  name: server.name,
+                  enabled: server.enabled,
+                }))}
+              />
               <Profile.Note>{t('teamAgent.memoryNotice')}</Profile.Note>
             </>
           ) : (

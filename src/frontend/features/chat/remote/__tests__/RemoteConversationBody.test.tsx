@@ -89,6 +89,12 @@ jest.mock('@/frontend/appShell/conversation', () => ({
   useConversationSourceState: () => ({ availability: { state: 'enabled' } }),
   useConversationWorkspaces: () => ({ items: [] }),
 }));
+jest.mock('@/frontend/appShell/conversation/remote/RemoteAgentDetailSheet', () => ({
+  RemoteAgentDetailSheet: () => null,
+}));
+jest.mock('@/frontend/appShell/conversation/remote/RemoteModelPicker', () => ({
+  RemoteModelPicker: () => null,
+}));
 jest.mock('@/frontend/appShell/conversation/remote', () => ({
   ...jest.requireActual('@/frontend/appShell/conversation/remote'),
   useConversationDraft: () => ({}),

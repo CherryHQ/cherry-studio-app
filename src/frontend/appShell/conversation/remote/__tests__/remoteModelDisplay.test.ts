@@ -12,8 +12,8 @@ describe('remoteModelDisplay', () => {
       true,
     );
     expect(isRemoteLocalNativeProviderId('openai')).toBe(false);
-    expect(isRemoteNativeModel({ providerId: 'custom', source: 'native' })).toBe(true);
-    expect(isRemoteNativeModel({ providerId: 'openai', source: 'gateway' })).toBe(false);
+    expect(isRemoteNativeModel({ providerId: 'custom', source: 'local-native' })).toBe(true);
+    expect(isRemoteNativeModel({ providerId: 'openai', source: 'cherry' })).toBe(false);
   });
 
   it('maps Claude Code CLI short aliases to the Claude icon and preserves explicit iconModelId', () => {
@@ -74,12 +74,23 @@ describe('remoteModelDisplay', () => {
           providerId: 'openai',
           modelId: 'gpt-5.4',
           name: 'GPT-5.4',
+          providerIconHint: 'openai',
         },
         agentAvatarUri,
       ),
     ).toEqual({
-      model: { providerId: 'openai', modelId: 'gpt-5.4', name: 'GPT-5.4' },
+      model: {
+        providerId: 'openai',
+        modelId: 'gpt-5.4',
+        name: 'GPT-5.4',
+        providerIconHint: 'openai',
+      },
       builtinOnly: true,
+      provider: {
+        id: 'openai',
+        presetProviderId: 'openai',
+        logoKey: 'openai',
+      },
     });
   });
 });

@@ -15,7 +15,14 @@ import type {
   InteractionQuestion,
 } from '@/shared/contracts/interaction';
 import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
-import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteAgentAvatar,
+  RemoteAgentPermissionMode,
+  RemoteAgentType,
+  RemoteModelDefaultKind,
+  RemoteModelSource,
+  RemoteProviderIconHint,
+} from '@/shared/contracts/remoteAgent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -265,8 +272,15 @@ export type AgentSummary = {
   name: string;
   groupName?: string;
   configuration: 'available' | 'unavailable' | 'unknown';
+  agentType?: RemoteAgentType;
+  presetId?: string;
+  modelDefaultKind?: RemoteModelDefaultKind;
+  permissionMode?: RemoteAgentPermissionMode;
   modelName?: string | null;
   modelIdentity?: { providerId: string; modelId: string };
+  modelSource?: RemoteModelSource;
+  modelIconId?: string;
+  modelProviderIconHint?: RemoteProviderIconHint;
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
@@ -285,6 +299,12 @@ export type ConversationSummary = {
   createdAt?: string;
   forkedFromSessionId?: string | null;
   hasChildren?: boolean;
+  pinned?: boolean;
+  completedAt?: string | null;
+  linkedSource?: 'scheduled' | 'channel';
+  lastActivityAt?: string;
+  deletedAt?: string;
+  pendingInteractionCount?: number;
 };
 export type ConversationListStatus =
   | 'running'
@@ -301,10 +321,14 @@ export type ConversationPreview = {
   status?: Readable<ConversationListStatus | undefined>;
   rename?: ConversationAction<{ title: string }, void>;
   remove?: ConversationAction<void, void>;
+  pin?: ConversationAction<{ pinned: boolean }, void>;
+  setCompleted?: ConversationAction<{ completed: boolean }, void>;
 };
 export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
+  /** Reactive indicator for whether this source supports `listSessions({ search })` queries. */
+  readonly searchSupported?: Readable<boolean>;
   subscribe?(listener: (kind: 'agents' | 'sessions', agent?: AgentRef) => void): () => void;
   peekAgentAvatarUri?(digest: string): string | undefined;
   readAgentAvatar?(digest: string, signal: AbortSignal): Promise<string | undefined>;
@@ -326,7 +350,7 @@ export interface ConversationCatalog {
     signal: AbortSignal,
   ): Promise<CatalogPage<AgentSummary>>;
   listSessions(
-    filter: { agent?: AgentRef; includeBranches?: boolean },
+    filter: { agent?: AgentRef; includeBranches?: boolean; search?: string; inTrash?: boolean },
     cursor: CatalogCursor | undefined,
     signal: AbortSignal,
   ): Promise<CatalogPage<ConversationSummary>>;

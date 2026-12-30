@@ -197,16 +197,24 @@ const emptyStatus = {
   getSnapshot: (): ConversationListStatus | undefined => undefined,
   subscribe: () => () => {},
 };
+const emptySearchSupported = {
+  getSnapshot: (): boolean => false,
+  subscribe: () => () => {},
+};
 
 export function useConversationPreview(
   ref: ConversationRef,
   { includeDescendants = false }: { includeDescendants?: boolean } = {},
 ) {
   const source = useConversationSource();
-  const preview = useMemo(
-    () => source.catalog.previewSession?.(ref, { includeDescendants }) ?? {},
-    [source, ref, includeDescendants],
+  useConversationSourceState();
+  const searchSupported = source.catalog.searchSupported ?? emptySearchSupported;
+  useSyncExternalStore(
+    searchSupported.subscribe,
+    searchSupported.getSnapshot,
+    searchSupported.getSnapshot,
   );
+  const preview = source.catalog.previewSession?.(ref, { includeDescendants }) ?? {};
   const state = preview.status ?? emptyStatus;
   const status = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot);
   return { ...preview, status };
