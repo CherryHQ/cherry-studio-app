@@ -2481,6 +2481,7 @@
   "remoteAgent.serviceTier.flex": "Flexible",
   "remoteAgent.serviceTier.standard": "Estándar",
   "remoteAgent.serviceTier.title": "Nivel de servicio",
+  "remoteAgent.session.deleteMessage": "La sesión y sus mensajes se moverán a la papelera de tu escritorio.",
   "remoteAgent.session.markActive": "Marcar como activa",
   "remoteAgent.session.markCompleted": "Marcar como completada",
   "remoteAgent.session.pin": "Fijar",

@@ -209,64 +209,75 @@ const sessionConfigOptionSchema = z.discriminatedUnion('type', [
     ),
 ]);
 
-const sessionControlsSchema = z
+const sessionModelSelectionSchema = z.enum([
+  'selectable',
+  'current-only',
+  'empty',
+  'unsupported',
+  'sign-in-required',
+]);
+const sessionLocalStateSchema = z.enum(['connected', 'connecting', 'idle', 'unavailable']);
+const sessionEffortSchema = z
   .looseObject({
-    model: modelSummaryWireSchema.nullable().optional(),
-    modelOverride: z.boolean().optional(),
-    modelSelection: z
-      .enum(['selectable', 'current-only', 'empty', 'unsupported', 'sign-in-required'])
-      .optional(),
-    permissionMode: permissionModeSchema.optional(),
-    reasoningEffort: reasoningEffortSchema.optional(),
-    serviceTier: serviceTierSchema.optional(),
-    localState: z.enum(['connected', 'connecting', 'idle', 'unavailable']).optional(),
-    effort: z
-      .looseObject({
-        controlId: z.string().min(1).max(256),
-        currentValue: z.string().min(1).max(128),
-        application: z.enum(['session', 'next-turn']),
-        modelId: z.string().min(1).max(2048).optional(),
-        options: z.array(effortOptionSchema).max(32),
-      })
-      .optional(),
-    configOptions: z.array(sessionConfigOptionSchema).max(16).optional(),
-    configOptionsTruncated: z.boolean().optional(),
+    controlId: z.string().min(1).max(256),
+    currentValue: z.string().min(1).max(128),
+    application: z.enum(['session', 'next-turn']),
+    modelId: z.string().min(1).max(2048).optional(),
+    options: z.array(z.unknown()).max(32),
   })
-  .transform(
-    ({
-      model,
-      modelOverride,
-      modelSelection,
-      permissionMode,
-      reasoningEffort,
-      serviceTier,
-      localState,
-      effort,
-      configOptions,
-      configOptionsTruncated,
-    }): RemoteSessionControls => ({
-      ...(model !== undefined ? { model } : {}),
-      ...(modelOverride !== undefined ? { modelOverride } : {}),
-      ...(modelSelection ? { modelSelection } : {}),
-      ...(permissionMode ? { permissionMode } : {}),
-      ...(reasoningEffort ? { reasoningEffort } : {}),
-      ...(serviceTier ? { serviceTier } : {}),
-      ...(localState ? { localState } : {}),
-      ...(effort
-        ? {
-            effort: {
-              controlId: effort.controlId,
-              currentValue: effort.currentValue,
-              application: effort.application,
-              options: effort.options,
-              ...(effort.modelId ? { modelId: effort.modelId } : {}),
-            },
-          }
-        : {}),
-      ...(configOptions?.length ? { configOptions } : {}),
-      ...(configOptionsTruncated ? { configOptionsTruncated } : {}),
-    }),
-  );
+  .transform(({ controlId, currentValue, application, modelId, options }) => {
+    const parsedOptions = options.flatMap((item) => {
+      const parsed = effortOptionSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    });
+    return {
+      controlId,
+      currentValue,
+      application,
+      options: parsedOptions,
+      ...(modelId ? { modelId } : {}),
+    };
+  });
+
+function projectSessionControls(raw: unknown): RemoteSessionControls | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const model =
+    record.model === null
+      ? null
+      : record.model !== undefined
+        ? modelSummaryWireSchema.safeParse(record.model).data
+        : undefined;
+  const modelOverride =
+    typeof record.modelOverride === 'boolean' ? record.modelOverride : undefined;
+  const modelSelection = sessionModelSelectionSchema.safeParse(record.modelSelection).data;
+  const permissionMode = permissionModeSchema.safeParse(record.permissionMode).data;
+  const reasoningEffort = reasoningEffortSchema.safeParse(record.reasoningEffort).data;
+  const serviceTier = serviceTierSchema.safeParse(record.serviceTier).data;
+  const localState = sessionLocalStateSchema.safeParse(record.localState).data;
+  const effort = sessionEffortSchema.safeParse(record.effort).data;
+  const configOptions = Array.isArray(record.configOptions)
+    ? record.configOptions.slice(0, 16).flatMap((item) => {
+        const parsed = sessionConfigOptionSchema.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      })
+    : undefined;
+  const configOptionsTruncated =
+    typeof record.configOptionsTruncated === 'boolean' ? record.configOptionsTruncated : undefined;
+
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(modelOverride !== undefined ? { modelOverride } : {}),
+    ...(modelSelection ? { modelSelection } : {}),
+    ...(permissionMode ? { permissionMode } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(serviceTier ? { serviceTier } : {}),
+    ...(localState ? { localState } : {}),
+    ...(effort && effort.options.length > 0 ? { effort } : {}),
+    ...(configOptions?.length ? { configOptions } : {}),
+    ...(configOptionsTruncated ? { configOptionsTruncated } : {}),
+  };
+}
 
 export function projectModelSummary(raw: {
   modelId: string;
@@ -403,15 +414,8 @@ export function projectAgentPage(page: AgentResult<'agent.agents.list'>, include
   };
 }
 
-const sessionMetadataExtrasSchema = z.looseObject({
-  pinned: z.boolean().optional(),
-  completedAt: z.string().nullable().optional(),
-  linkedSource: z.enum(['scheduled', 'channel']).optional(),
-  lastActivityAt: z.string().optional(),
-  deletedAt: z.string().optional(),
-  pendingInteractionCount: z.number().int().nonnegative().optional(),
-  followups: wireFollowupSummarySchema.optional(),
-});
+const sessionLinkedSourceSchema = z.enum(['scheduled', 'channel']);
+const sessionPendingInteractionCountSchema = z.number().int().nonnegative();
 
 export function projectFollowupItem(raw: WireFollowupItem): RemoteFollowupItem {
   return {
@@ -468,9 +472,19 @@ export function projectAttentionItem(raw: WireAttentionItem): RemoteAttentionIte
 }
 
 export const projectSession = (session: AgentSession): RemoteSessionView => {
-  const rawControls = (session as Record<string, unknown>).controls;
-  const controls = rawControls ? sessionControlsSchema.safeParse(rawControls) : undefined;
-  const metadata = sessionMetadataExtrasSchema.safeParse(session);
+  const raw = session as Record<string, unknown>;
+  const controls = projectSessionControls(raw.controls);
+  const pinned = typeof raw.pinned === 'boolean' ? raw.pinned : undefined;
+  const completedAt =
+    typeof raw.completedAt === 'string' || raw.completedAt === null ? raw.completedAt : undefined;
+  const linkedSource = sessionLinkedSourceSchema.safeParse(raw.linkedSource).data;
+  const lastActivityAt =
+    typeof raw.lastActivityAt === 'string' && raw.lastActivityAt ? raw.lastActivityAt : undefined;
+  const deletedAt = typeof raw.deletedAt === 'string' && raw.deletedAt ? raw.deletedAt : undefined;
+  const pendingInteractionCount = sessionPendingInteractionCountSchema.safeParse(
+    raw.pendingInteractionCount,
+  ).data;
+  const followups = wireFollowupSummarySchema.safeParse(raw.followups).data;
   return {
     id: session.sessionId,
     agentId: session.agentId,
@@ -479,35 +493,25 @@ export const projectSession = (session: AgentSession): RemoteSessionView => {
     title: session.title,
     updatedAt: session.updatedAt,
     historyVersion: session.historyRevision,
-    ...(metadata.success && metadata.data.pinned !== undefined
-      ? { pinned: metadata.data.pinned }
-      : {}),
-    ...(metadata.success && metadata.data.completedAt !== undefined
-      ? { completedAt: metadata.data.completedAt }
-      : {}),
-    ...(metadata.success && metadata.data.linkedSource
-      ? { linkedSource: metadata.data.linkedSource }
-      : {}),
-    ...(metadata.success && metadata.data.lastActivityAt
-      ? { lastActivityAt: metadata.data.lastActivityAt }
-      : {}),
-    ...(metadata.success && metadata.data.deletedAt ? { deletedAt: metadata.data.deletedAt } : {}),
-    ...(metadata.success && metadata.data.pendingInteractionCount !== undefined
-      ? { pendingInteractionCount: metadata.data.pendingInteractionCount }
-      : {}),
-    ...(metadata.success && metadata.data.followups
+    ...(pinned !== undefined ? { pinned } : {}),
+    ...(completedAt !== undefined ? { completedAt } : {}),
+    ...(linkedSource ? { linkedSource } : {}),
+    ...(lastActivityAt ? { lastActivityAt } : {}),
+    ...(deletedAt ? { deletedAt } : {}),
+    ...(pendingInteractionCount !== undefined ? { pendingInteractionCount } : {}),
+    ...(followups
       ? {
           followups: {
-            revision: metadata.data.followups.revision,
-            count: metadata.data.followups.count,
-            paused: metadata.data.followups.paused,
-            persistence: metadata.data.followups.persistence,
-            canPause: metadata.data.followups.canPause,
-            canSteer: metadata.data.followups.canSteer,
+            revision: followups.revision,
+            count: followups.count,
+            paused: followups.paused,
+            persistence: followups.persistence,
+            canPause: followups.canPause,
+            canSteer: followups.canSteer,
           },
         }
       : {}),
-    ...(controls?.success ? { controls: controls.data } : {}),
+    ...(controls ? { controls } : {}),
   };
 };
 export type RemoteResourceDescriptor =

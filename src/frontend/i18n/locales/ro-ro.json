@@ -2481,6 +2481,7 @@
   "remoteAgent.serviceTier.flex": "Flex",
   "remoteAgent.serviceTier.standard": "Standard",
   "remoteAgent.serviceTier.title": "Nivel serviciu",
+  "remoteAgent.session.deleteMessage": "Sesiunea și mesajele sale vor fi mutate în coșul de gunoi de pe desktop.",
   "remoteAgent.session.markActive": "Marchează ca activă",
   "remoteAgent.session.markCompleted": "Marchează ca finalizată",
   "remoteAgent.session.pin": "Fixează",

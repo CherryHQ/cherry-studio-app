@@ -1,5 +1,5 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import type { AgentSummary, WorkspaceSummary } from '@/frontend/appShell/conversation';
 import {
@@ -15,6 +15,12 @@ import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
 
 type ScopedFlag = { scopeKey: string; active: boolean };
 type ScopedEffort = { scopeKey: string; controlId: string; value: string };
+type QueuedEffortRequest = {
+  scopeKey: string;
+  controlId: string;
+  value: string;
+  modelId?: string;
+};
 
 /**
  * Owns remote composer model, thinking-effort, and ACP session config control state, scoped by
@@ -63,7 +69,12 @@ export function useRemoteComposerControls({
   const [updatingConfigState, setUpdatingConfigState] = useState<ScopedFlag>();
   const [updatingWorkspaceState, setUpdatingWorkspaceState] = useState<ScopedFlag>();
   const [pendingEffortState, setPendingEffortState] = useState<ScopedEffort>();
-  const effortRequestIdRef = useRef(0);
+  const effortInFlightRef = useRef(false);
+  const queuedEffortRef = useRef<QueuedEffortRequest | null>(null);
+  const effortContextRef = useRef({ draftKey, setSessionEffort });
+  useLayoutEffect(() => {
+    effortContextRef.current = { draftKey, setSessionEffort };
+  }, [draftKey, setSessionEffort]);
 
   const isUpdatingModel = Boolean(
     updatingModelState?.active && updatingModelState.scopeKey === draftKey,
@@ -152,27 +163,58 @@ export function useRemoteComposerControls({
       ) {
         return;
       }
-      if (value === effortControl.currentValue) return;
-      const requestId = ++effortRequestIdRef.current;
+      if (!effortInFlightRef.current && value === effortControl.currentValue) return;
+      const nextRequest: QueuedEffortRequest = {
+        scopeKey: draftKey,
+        controlId: effortControl.controlId,
+        value,
+        ...(effortControl.modelId ? { modelId: effortControl.modelId } : {}),
+      };
       setPendingEffortState({ scopeKey: draftKey, controlId: effortControl.controlId, value });
+      if (effortInFlightRef.current) {
+        queuedEffortRef.current = nextRequest;
+        return;
+      }
+      effortInFlightRef.current = true;
+      let current: QueuedEffortRequest | null = nextRequest;
+      let lastFinishedScope = nextRequest.scopeKey;
       try {
-        const result = await setSessionEffort.execute({
-          controlId: effortControl.controlId,
-          value,
-          ...(effortControl.modelId ? { modelId: effortControl.modelId } : {}),
-        });
-        if (
-          requestId === effortRequestIdRef.current &&
-          (result.state === 'rejected' || result.state === 'interrupted')
-        ) {
-          toast.show({ label: t('remoteAgent.controls.updateFailed'), variant: 'danger' });
+        while (current) {
+          lastFinishedScope = current.scopeKey;
+          const { draftKey: latestDraftKey, setSessionEffort: latestSetEffort } =
+            effortContextRef.current;
+          if (!latestSetEffort || latestDraftKey !== current.scopeKey) break;
+          const result = await latestSetEffort.execute({
+            controlId: current.controlId,
+            value: current.value,
+            ...(current.modelId ? { modelId: current.modelId } : {}),
+          });
+          const queued = queuedEffortRef.current;
+          queuedEffortRef.current = null;
+          const sameRequest =
+            queued !== null &&
+            queued.scopeKey === current.scopeKey &&
+            queued.controlId === current.controlId &&
+            queued.modelId === current.modelId &&
+            queued.value === current.value;
+          if (queued && queued.scopeKey === effortContextRef.current.draftKey && !sameRequest) {
+            current = queued;
+            continue;
+          }
+          if (
+            effortContextRef.current.draftKey === current.scopeKey &&
+            (result.state === 'rejected' || result.state === 'interrupted')
+          ) {
+            toast.show({ label: t('remoteAgent.controls.updateFailed'), variant: 'danger' });
+          }
+          current = null;
         }
       } finally {
-        if (requestId === effortRequestIdRef.current) {
-          setPendingEffortState((current) =>
-            current?.scopeKey === draftKey ? undefined : current,
-          );
-        }
+        effortInFlightRef.current = false;
+        queuedEffortRef.current = null;
+        setPendingEffortState((currentState) =>
+          currentState && currentState.scopeKey === lastFinishedScope ? undefined : currentState,
+        );
       }
     },
     [

@@ -87,9 +87,9 @@ export function TeamAgentListSection({
         context={cloudLabel}
         emptyTitle={t('teamAgent.noAgents')}
         errorTitle={t('teamAgent.unavailable')}
-        isError={state.phase === 'error'}
+        isError={state.phase === 'error' && !state.agents.length}
         isFiltering={isFiltering}
-        isLoading={state.phase === 'loading'}
+        isLoading={state.phase === 'loading' && !state.agents.length}
         items={filteredAgents}
         listHeader={
           state.phase === 'error' && state.agents.length ? (

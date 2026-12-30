@@ -16,11 +16,12 @@ export function useRemoteFollowups(
     enabled && sessionId && source.catalog.listFollowups && availability.state === 'enabled',
   );
 
+  const cacheScope = source.catalog.cacheScope ?? source.scope;
   const query = useInfiniteQuery({
     queryKey: [
       'conversation-catalog',
       source.ref,
-      source.catalog.cacheScope ?? source.scope,
+      cacheScope,
       'followups',
       sessionId ?? '',
       revision ?? '',
@@ -31,7 +32,10 @@ export function useRemoteFollowups(
     getNextPageParam: (page) => page.next,
     enabled: active,
     placeholderData: (previousData, previousQuery) =>
-      previousQuery?.queryKey?.[4] === (sessionId ?? '') ? previousData : undefined,
+      previousQuery?.queryKey?.[2] === cacheScope &&
+      previousQuery?.queryKey?.[4] === (sessionId ?? '')
+        ? previousData
+        : undefined,
     retry: false,
     staleTime: 2_000,
   });

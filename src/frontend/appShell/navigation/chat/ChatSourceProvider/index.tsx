@@ -177,9 +177,13 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     (target: RemoteChatTarget) => {
       const { localRoute, source, teamTarget } = deviceSelection.current;
       Keyboard.dismiss();
-      if (source === 'local' && localRoute.status === 'ready')
-        lastLocal.current = localRoute.target;
-      if (source === 'team') lastTeam.current = teamTarget;
+      if (source === 'local') {
+        if (localRoute.status === 'ready') lastLocal.current = localRoute.target;
+        lastPhoneKind.current = 'local';
+      } else if (source === 'team') {
+        lastTeam.current = teamTarget;
+        lastPhoneKind.current = 'team';
+      }
       lastRemote.current = target;
       router.replace(remoteChatHref(target));
     },

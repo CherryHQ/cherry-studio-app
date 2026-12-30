@@ -2457,6 +2457,7 @@
   "remoteAgent.serviceTier.flex": "Esnek",
   "remoteAgent.serviceTier.standard": "Standart",
   "remoteAgent.serviceTier.title": "Hizmet katmanı",
+  "remoteAgent.session.deleteMessage": "Oturum ve mesajları masaüstünüzdeki çöp kutusuna taşınacak.",
   "remoteAgent.session.markActive": "Etkin olarak işaretle",
   "remoteAgent.session.markCompleted": "Tamamlandı olarak işaretle",
   "remoteAgent.session.pin": "Sabitle",

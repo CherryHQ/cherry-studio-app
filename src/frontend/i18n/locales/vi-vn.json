@@ -2433,6 +2433,7 @@
   "remoteAgent.serviceTier.flex": "Linh hoạt",
   "remoteAgent.serviceTier.standard": "Tiêu chuẩn",
   "remoteAgent.serviceTier.title": "Gói dịch vụ",
+  "remoteAgent.session.deleteMessage": "Phiên và tin nhắn của phiên sẽ được chuyển vào thùng rác trên máy tính của bạn.",
   "remoteAgent.session.markActive": "Đánh dấu đang hoạt động",
   "remoteAgent.session.markCompleted": "Đánh dấu đã hoàn thành",
   "remoteAgent.session.pin": "Ghim",

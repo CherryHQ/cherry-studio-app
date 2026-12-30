@@ -2457,6 +2457,7 @@
   "remoteAgent.serviceTier.flex": "Ευέλικτο",
   "remoteAgent.serviceTier.standard": "Τυπικό",
   "remoteAgent.serviceTier.title": "Επίπεδο υπηρεσίας",
+  "remoteAgent.session.deleteMessage": "Η συνεδρία και τα μηνύματά της θα μετακινηθούν στον κάδο απορριμμάτων στον υπολογιστή σας.",
   "remoteAgent.session.markActive": "Σήμανση ως ενεργή",
   "remoteAgent.session.markCompleted": "Σήμανση ως ολοκληρωμένη",
   "remoteAgent.session.pin": "Καρφίτσωμα",

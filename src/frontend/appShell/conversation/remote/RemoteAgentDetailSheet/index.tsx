@@ -287,14 +287,14 @@ export function RemoteAgentDetailSheet({
       </BottomSheet>
 
       {/* Sub-pickers stay siblings of BottomSheet so RemoteModelPicker remains inside ConversationSourceBoundary. */}
-      {controller.canEdit ? (
+      {controller.supported ? (
         <RemoteModelPicker
           agent={agent.ref}
           agentAvatarUri={agentAvatarUri}
           defaultModelIdentity={controller.currentModelSelection}
           onClose={controller.closeSubSheet}
           onSelect={controller.handleModelSelect}
-          open={open && controller.activeSubSheet === 'model'}
+          open={open && controller.activeSubSheet === 'model' && controller.canEdit}
           selected={controller.currentModelSelection}
         />
       ) : null}
@@ -305,9 +305,9 @@ export function RemoteAgentDetailSheet({
         <OptionPickerBottomSheet<RemoteAgentPermissionMode>
           onClose={controller.closeSubSheet}
           onValueChange={controller.handlePermissionSelect}
-          open={open && controller.activeSubSheet === 'permission'}
+          open={open && controller.activeSubSheet === 'permission' && controller.canEdit}
           options={controller.permissionPickerOptions}
-          selectedValue={controller.permission.currentMode ?? controller.permissionOptions[0]!.mode}
+          selectedValue={controller.permission.currentMode}
           size="medium"
           testID="remote-agent-permission-picker"
           title={t('agent.toolApproval.title')}
@@ -318,7 +318,7 @@ export function RemoteAgentDetailSheet({
         <OptionPickerBottomSheet<RemoteReasoningEffortOption>
           onClose={controller.closeSubSheet}
           onValueChange={controller.handleReasoningEffortSelect}
-          open={open && controller.activeSubSheet === 'effort'}
+          open={open && controller.activeSubSheet === 'effort' && controller.canEdit}
           options={controller.reasoningEffortChoices}
           selectedValue={controller.effectiveReasoningEffort}
           size="large"
@@ -331,7 +331,7 @@ export function RemoteAgentDetailSheet({
         <OptionPickerBottomSheet<RemoteServiceTier>
           onClose={controller.closeSubSheet}
           onValueChange={controller.handleServiceTierSelect}
-          open={open && controller.activeSubSheet === 'serviceTier'}
+          open={open && controller.activeSubSheet === 'serviceTier' && controller.canEdit}
           options={controller.serviceTierChoices}
           selectedValue={detail.serviceTier}
           size="compact"

@@ -11,16 +11,19 @@ const mockRefetch = jest.fn();
 const mockFetchNextPage = jest.fn();
 const mockCatalogSync = jest.fn();
 
+let mockIsFocused = true;
 let mockConnections: { id: string; name: string; status: string }[] = [];
 let mockConnectionsLoading = false;
 let mockAvailability: Availability = { state: 'enabled' };
 let mockAgents: AgentSummary[] = [];
+let mockIsLoading = false;
 let mockIsPending = false;
 let mockIsError = false;
 let mockIsCachedCatalog = false;
 let mockHasNextPage = false;
 
 jest.mock('expo-router', () => ({
+  useIsFocused: () => mockIsFocused,
   useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('react-i18next', () => ({
@@ -123,12 +126,13 @@ jest.mock('@/frontend/appShell/conversation', () => {
     ConversationSourceBoundary: ({ children, source }: PropsWithChildren<{ source: unknown }>) =>
       createElement('ConversationSourceBoundary', { source }, children),
     useConversationAgents: () => ({
-      data: mockIsError ? undefined : { pages: [] },
+      data: mockIsError || (!mockAgents.length && mockIsPending) ? undefined : { pages: [] },
       fetchNextPage: mockFetchNextPage,
       hasNextPage: mockHasNextPage,
       isCachedCatalog: mockIsCachedCatalog,
       isError: mockIsError,
       isFetchingNextPage: false,
+      isLoading: mockIsLoading,
       isPending: mockIsPending,
       items: mockAgents,
       refetch: mockRefetch,
@@ -152,9 +156,11 @@ describe('RemoteAgentListSection', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsFocused = true;
     mockConnections = [{ id: 'conn-1', name: 'MacBook Pro', status: 'paired' }];
     mockConnectionsLoading = false;
     mockAvailability = { state: 'enabled' };
+    mockIsLoading = false;
     mockIsPending = false;
     mockIsError = false;
     mockIsCachedCatalog = false;
@@ -279,5 +285,42 @@ describe('RemoteAgentListSection', () => {
     status.props.onReconnect();
     expect(mockReconnect).toHaveBeenCalledWith('conn-1');
     expect(mockCatalogSync).toHaveBeenCalledWith(false);
+  });
+
+  it('pauses catalog sync when unfocused and avoids infinite loading or empty flash when offline without cached data', async () => {
+    mockIsFocused = false;
+    mockAvailability = { state: 'enabled' };
+    await act(async () => {
+      renderer = create(
+        <RemoteAgentListSection
+          bottomInset={0}
+          connectionId="conn-1"
+          isFiltering={false}
+          onSelectAgent={jest.fn()}
+          query=""
+        />,
+      );
+    });
+    expect(mockCatalogSync).toHaveBeenLastCalledWith(false);
+
+    mockIsFocused = true;
+    mockAvailability = { state: 'disabled', reason: 'disconnected' };
+    mockAgents = [];
+    mockIsPending = true;
+    mockIsLoading = false;
+    await act(async () => {
+      renderer!.update(
+        <RemoteAgentListSection
+          bottomInset={0}
+          connectionId="conn-1"
+          isFiltering={false}
+          onSelectAgent={jest.fn()}
+          query=""
+        />,
+      );
+    });
+    expect(renderer!.root.findAllByType('ConversationStatus' as never)).toHaveLength(1);
+    expect(renderer!.root.findAllByType('ContentLoading' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('ContentEmpty' as never)).toHaveLength(0);
   });
 });

@@ -33,6 +33,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
   useComposerActions: () => ({}),
   useComposerEvents: jest.fn(),
+  useComposerIsSubmitting: () => false,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
 jest.mock('../../components/ChatInput/ChatInputSurface', () => ({
@@ -937,4 +938,132 @@ test('RemoteComposer enqueues follow-ups while running when desktop supports fol
     expectedExecutionId: 'exec-42',
   });
   expect(busySend.execute).not.toHaveBeenCalled();
+});
+
+test('RemoteComposer keeps EffortPicker enabled while coalescing rapid effort updates and forwards draft effort at send time', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Hello');
+  const firstUpdate = Promise.withResolvers<{ state: 'applied'; value: undefined }>();
+  const setSessionEffort: Props['setSessionEffort'] = {
+    availability: { state: 'enabled' },
+    execute: jest
+      .fn()
+      .mockImplementationOnce(() => firstUpdate.promise)
+      .mockResolvedValue({ state: 'applied', value: undefined }),
+  };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{
+          ref: agent,
+          id: 'a',
+          name: 'Codex',
+          agentType: 'local',
+          configuration: 'available',
+        }}
+        controls={{
+          effort: {
+            controlId: 'thought-level',
+            currentValue: 'low',
+            application: 'session',
+            modelId: 'gpt-5',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'medium', name: 'Medium' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        }}
+        draftError={false}
+        draftKey="session:s1"
+        draftState={undefined}
+        hasSession
+        onSelectWorkspace={jest.fn()}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        setSessionEffort={setSessionEffort}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+
+  const effortOverlay = screen.root.findByType('EffortPickerMock' as never);
+  act(() => {
+    effortOverlay.props.onChange('medium');
+  });
+  // EffortPicker stays enabled while the first update is in flight, and rapid changes coalesce.
+  expect(screen.root.findByType('EffortPickerMock' as never).props.enabled).toBe(true);
+  expect(screen.root.findByType('EffortPickerMock' as never).props.value).toBe('medium');
+  act(() => {
+    screen.root.findByType('EffortPickerMock' as never).props.onChange('high');
+  });
+  expect(setSessionEffort.execute).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    firstUpdate.resolve({ state: 'applied', value: undefined });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(setSessionEffort.execute).toHaveBeenCalledTimes(2);
+  expect(setSessionEffort.execute).toHaveBeenLastCalledWith({
+    controlId: 'thought-level',
+    value: 'high',
+    modelId: 'gpt-5',
+  });
+
+  // Draft sends forward active draftEffortSelection without rebuilding the draft.
+  const startExecute = jest.fn().mockResolvedValue({ state: 'applied', value: {} });
+  act(() => {
+    screen.update(
+      <RemoteComposer
+        agent={{
+          ref: agent,
+          id: 'a',
+          name: 'Codex',
+          agentType: 'local',
+          configuration: 'available',
+        }}
+        draftEffortSelection={{ controlId: 'thought-level', value: 'high', modelId: 'gpt-5' }}
+        draftEffortValue="high"
+        draftError={false}
+        draftId={'draft-1' as Props['draftId']}
+        draftKey="draft:draft-1"
+        draftState={{
+          sessionModelSelection: true,
+          agentControls: true,
+          inputPolicy: { attachments: false, pluginReferences: false, modelSelection: true },
+          start: { availability: { state: 'enabled' }, execute: startExecute },
+        }}
+        hasSession={false}
+        onSelectWorkspace={jest.fn()}
+        selectedModel={{
+          providerId: 'local-agent:codex',
+          providerName: 'Codex',
+          modelId: 'gpt-5',
+          name: 'GPT-5',
+          effort: {
+            controlId: 'thought-level',
+            options: [
+              { value: 'low', name: 'Low' },
+              { value: 'high', name: 'High' },
+            ],
+          },
+        }}
+        setModel={jest.fn()}
+        supportsAttachments={false}
+        workspaceProgress={undefined}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+      />,
+    );
+  });
+  await act(async () => {
+    await screen.root.findByType(ComposerSurface).props.onSend({ text: 'Hello', attachments: [] });
+  });
+  expect(startExecute).toHaveBeenCalledWith({
+    parts: [{ type: 'text', text: 'Hello' }],
+    remoteEffort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
+  });
 });

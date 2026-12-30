@@ -665,3 +665,37 @@ it('reuses unchanged part views and reports each text part state while its messa
     projectMessage('s', streaming, [answer, input, output], issueResource, cache).parts[1],
   ).toBe(next.parts[1]);
 });
+
+it('projects valid session metadata and controls resiliently when sibling fields are null or forward-incompatible', () => {
+  const projected = projectSession({
+    sessionId: 's-resilient',
+    agentId: 'a1',
+    workspaceId: 'w1',
+    title: 'Resilient',
+    updatedAt: '2026-12-30T00:00:00.000Z',
+    historyRevision: '1',
+    pinned: true,
+    deletedAt: null,
+    linkedSource: 'future-channel-type',
+    pendingInteractionCount: 2,
+    controls: {
+      model: { providerId: 'openai', modelId: 'gpt-5', name: 'GPT-5' },
+      permissionMode: 'future-mode',
+      localState: 'connected',
+      configOptions: [
+        { type: 'future-type', configId: 'x', name: 'Future', currentValue: 42 },
+        { type: 'boolean', configId: 'web', name: 'Web', currentValue: true },
+      ],
+    },
+  } as unknown as Parameters<typeof projectSession>[0]);
+
+  expect(projected.pinned).toBe(true);
+  expect(projected.deletedAt).toBeUndefined();
+  expect(projected.linkedSource).toBeUndefined();
+  expect(projected.pendingInteractionCount).toBe(2);
+  expect(projected.controls).toEqual({
+    model: { providerId: 'openai', modelId: 'gpt-5', name: 'GPT-5' },
+    localState: 'connected',
+    configOptions: [{ type: 'boolean', configId: 'web', name: 'Web', currentValue: true }],
+  });
+});

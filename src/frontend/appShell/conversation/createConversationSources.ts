@@ -35,13 +35,22 @@ export function createConversationSources(input: {
     },
     peek(ref: ConversationSourceRef): ConversationSource | undefined {
       if (lifetime.signal.aborted) return undefined;
-      if (ref.kind === 'local') return local;
-      if (ref.kind === 'desktop') {
-        for (const { source } of remoteSources.values()) {
-          if (source.ref.kind === 'desktop' && source.ref.connectionId === ref.connectionId) {
-            return source;
-          }
-        }
+      return ref.kind === 'local' ? local : undefined;
+    },
+    /**
+     * Read-only lookup for an already-retained, non-retired desktop source (e.g. sidebar search
+     * capability checks). Callers must not pass this into `ConversationSourceBoundary` as an
+     * unretained substitute for `open()`.
+     */
+    peekOpenDesktop(connectionId: string): ConversationSource | undefined {
+      if (lifetime.signal.aborted) return undefined;
+      const entries = [...remoteSources.values()];
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const { source } = entries[index]!;
+        if (source.ref.kind !== 'desktop' || source.ref.connectionId !== connectionId) continue;
+        const { availability } = source.state.getSnapshot();
+        if (availability.state === 'disabled' && availability.reason === 'retired') continue;
+        return source;
       }
       return undefined;
     },

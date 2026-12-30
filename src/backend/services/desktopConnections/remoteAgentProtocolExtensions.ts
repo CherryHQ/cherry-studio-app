@@ -469,6 +469,25 @@ export function getExtensionMethodCapability(
 }
 
 /**
+ * Maps additive v0.15.0 parameters on existing v0.14.1 strict-object RPC methods to the
+ * capability domain that owns them. Older desktops reject unknown fields with JSON-RPC `-32602`
+ * (`Invalid params`) without protocol failure data.
+ */
+export function getAdditiveExtensionParamCapability(
+  methodName: string,
+  params: unknown,
+): RemoteExtensionCapability | undefined {
+  if (!params || typeof params !== 'object') return undefined;
+  if (methodName === 'agent.sessions.list' && ('search' in params || 'inTrash' in params)) {
+    return 'sessionManagement';
+  }
+  if (methodName === 'agent.sessions.create' && 'effort' in params) {
+    return 'agentControls';
+  }
+  return undefined;
+}
+
+/**
  * Methods that may return JSON-RPC `-32601` (`METHOD_NOT_FOUND`) on older v0.14.1 desktops
  * without requiring a connection-wide upgrade banner (Desktop #30737).
  */

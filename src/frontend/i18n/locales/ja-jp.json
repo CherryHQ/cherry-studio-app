@@ -2433,6 +2433,7 @@
   "remoteAgent.serviceTier.flex": "フレックス",
   "remoteAgent.serviceTier.standard": "標準",
   "remoteAgent.serviceTier.title": "サービスティア",
+  "remoteAgent.session.deleteMessage": "セッションとそのメッセージはデスクトップのゴミ箱に移動されます。",
   "remoteAgent.session.markActive": "進行中に戻す",
   "remoteAgent.session.markCompleted": "完了としてマーク",
   "remoteAgent.session.pin": "ピン留め",

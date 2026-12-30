@@ -385,4 +385,20 @@ describe('ChatSourceProvider', () => {
       params: expect.objectContaining({ sessionId: 'local-1' }),
     });
   });
+
+  test('openRemote from team preserves team as the phone return target on selectDevice()', () => {
+    mockConnections = [{ id: 'pc1', status: 'paired' }];
+    navigate('/team', { bindingId: 'ent-1', sessionId: 'team-1' });
+    render();
+
+    act(() => snapshot.openRemote({ connectionId: 'pc1', agentId: 'desktop-agent-1' }));
+    navigate('/remote', { connectionId: 'pc1', agentId: 'desktop-agent-1' });
+    rerender();
+
+    act(() => snapshot.selectDevice());
+    expect(mockReplace).toHaveBeenLastCalledWith({
+      pathname: '/team',
+      params: { bindingId: 'ent-1', agentId: undefined, sessionId: 'team-1' },
+    });
+  });
 });

@@ -2481,6 +2481,7 @@
   "remoteAgent.serviceTier.flex": "Flex",
   "remoteAgent.serviceTier.standard": "Standard",
   "remoteAgent.serviceTier.title": "Niveau de service",
+  "remoteAgent.session.deleteMessage": "La session et ses messages seront déplacés vers la corbeille sur votre ordinateur.",
   "remoteAgent.session.markActive": "Marquer comme active",
   "remoteAgent.session.markCompleted": "Marquer comme terminée",
   "remoteAgent.session.pin": "Épingler",

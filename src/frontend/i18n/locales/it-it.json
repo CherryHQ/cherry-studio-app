@@ -2481,6 +2481,7 @@
   "remoteAgent.serviceTier.flex": "Flex",
   "remoteAgent.serviceTier.standard": "Standard",
   "remoteAgent.serviceTier.title": "Livello di servizio",
+  "remoteAgent.session.deleteMessage": "La sessione e i suoi messaggi verranno spostati nel cestino sul tuo desktop.",
   "remoteAgent.session.markActive": "Segna come attiva",
   "remoteAgent.session.markCompleted": "Segna come completata",
   "remoteAgent.session.pin": "Fissa",

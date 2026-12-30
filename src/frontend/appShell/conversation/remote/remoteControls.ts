@@ -1,13 +1,14 @@
 import { nearestThinkingOption } from '@cherrystudio/universal/ai/reasoning';
 import type { ReasoningEffortOption } from '@cherrystudio/universal/types/aiSdk';
 
-import type {
-  RemoteAgentDetail,
-  RemoteAgentPermissionMode,
-  RemoteAgentType,
-  RemoteEffortCatalog,
-  RemoteEffortOption,
-  RemoteEffortSelection,
+import {
+  REMOTE_REASONING_EFFORT_OPTIONS,
+  type RemoteAgentDetail,
+  type RemoteAgentPermissionMode,
+  type RemoteAgentType,
+  type RemoteEffortCatalog,
+  type RemoteEffortOption,
+  type RemoteEffortSelection,
 } from '@/shared/contracts/remoteAgent';
 
 import type { AgentSummary } from '../contracts';
@@ -55,14 +56,35 @@ export function resolveRemoteEffortSelection(
   if (preferred && values.includes(preferred)) return preferred;
 
   if (preferred) {
+    const canonicalizeEffort = (token: string) => {
+      const lower = token.trim().toLowerCase();
+      return lower === 'off' ? 'none' : lower;
+    };
     const normalized = preferred.trim().toLowerCase();
     const caseMatch = values.find((value) => value.trim().toLowerCase() === normalized);
     if (caseMatch) return caseMatch;
-    const nearest = nearestThinkingOption(
-      normalized as ReasoningEffortOption,
-      values as ReasoningEffortOption[],
-    );
-    if (nearest && values.includes(nearest)) return nearest;
+    const canonical = canonicalizeEffort(preferred);
+    const canonicalMatch = values.find((value) => canonicalizeEffort(value) === canonical);
+    if (canonicalMatch) return canonicalMatch;
+    if ((REMOTE_REASONING_EFFORT_OPTIONS as readonly string[]).includes(canonical)) {
+      const canonicalToOriginal = new Map<ReasoningEffortOption, string>();
+      for (const value of values) {
+        const mapped = canonicalizeEffort(value);
+        if (
+          (REMOTE_REASONING_EFFORT_OPTIONS as readonly string[]).includes(mapped) &&
+          !canonicalToOriginal.has(mapped as ReasoningEffortOption)
+        ) {
+          canonicalToOriginal.set(mapped as ReasoningEffortOption, value);
+        }
+      }
+      const nearest = nearestThinkingOption(canonical as ReasoningEffortOption, [
+        ...canonicalToOriginal.keys(),
+      ]);
+      if (nearest) {
+        const matched = canonicalToOriginal.get(nearest);
+        if (matched) return matched;
+      }
+    }
   }
 
   if (catalog.defaultValue && values.includes(catalog.defaultValue)) return catalog.defaultValue;

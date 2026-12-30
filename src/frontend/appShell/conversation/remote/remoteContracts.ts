@@ -54,10 +54,12 @@ export type DraftId = Opaque<'conversation-draft'>;
 export type ConversationInput = Pick<
   AgentSubmitMessageInput,
   'parts' | 'modelId' | 'reasoningEffort' | 'imageGeneration'
->;
+> & {
+  remoteEffort?: RemoteEffortSelection;
+};
 export type AttachmentPreparation = {
   draft?: RemoteAttachmentDraftView;
-  stage(attachments: RemoteAttachment[]): void;
+  stage(attachments: RemoteAttachment[], options?: { effort?: RemoteEffortSelection }): void;
   /** A definitive rejection before Session creation leaves the attachments available for revision. */
   reviseModel?(model?: RemoteModelSelection): void;
 };
@@ -285,7 +287,6 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
       agent: AgentRef;
       workspace?: WorkspaceRef;
       model?: RemoteModelSelection;
-      effort?: RemoteEffortSelection;
       draftId: DraftId;
     },
     signal: AbortSignal,

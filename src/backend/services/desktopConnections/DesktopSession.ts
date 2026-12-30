@@ -18,7 +18,11 @@ import { randomUUID } from 'expo-crypto';
 import { createJSONRPCErrorResponse, JSONRPCClient, JSONRPCErrorException } from 'json-rpc-2.0';
 import * as z from 'zod';
 
-import { extendedAgentMethods, isOptInAgentExtensionMethod } from './remoteAgentProtocolExtensions';
+import {
+  extendedAgentMethods,
+  getAdditiveExtensionParamCapability,
+  isOptInAgentExtensionMethod,
+} from './remoteAgentProtocolExtensions';
 import { DesktopUnreachableError, RemoteFailureError, RemoteTransportError } from './remoteErrors';
 import { transportLogger } from './transportLogger';
 
@@ -318,6 +322,11 @@ export class DesktopSession {
                 : method === 'agent.tasks.runs.list'
                   ? 'Desktop does not support task run history'
                   : `Desktop does not support ${method}`,
+          });
+        if (error.code === -32602 && getAdditiveExtensionParamCapability(method, params))
+          throw new RemoteFailureError({
+            reason: 'UPGRADE_REQUIRED',
+            message: `Desktop does not support extended parameters for ${method}`,
           });
         // Without a verdict the outcome stays unknown; callers must not record it as rejected.
         if (error.code === LOCAL_ERROR_CODE && error.data === undefined)

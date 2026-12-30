@@ -6,6 +6,7 @@ import { useI18n } from '@/frontend/i18n';
 export type RemoteRiskConfirmationOptions = {
   title: string;
   description: string;
+  confirmLabel?: string;
   onConfirm: () => Promise<void> | void;
 };
 
@@ -15,9 +16,9 @@ export function useConfirmRemoteRiskAction() {
   const { alert } = useAlert();
 
   return useCallback(
-    ({ title, description, onConfirm }: RemoteRiskConfirmationOptions) => {
+    ({ title, description, confirmLabel, onConfirm }: RemoteRiskConfirmationOptions) => {
       alert.confirm({
-        confirmLabel: t('agent.toolApproval.autoConfirmLabel'),
+        confirmLabel: confirmLabel ?? t('chat.tool.approval.continue'),
         description,
         onConfirm,
         role: 'destructive',

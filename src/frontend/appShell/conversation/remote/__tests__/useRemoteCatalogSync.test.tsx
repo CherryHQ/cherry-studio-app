@@ -253,4 +253,116 @@ describe('useRemoteCatalogSync', () => {
     });
     expect(harness.syncCatalog).toHaveBeenCalledTimes(2);
   });
+
+  it('retries attention reconciliation after a transient listAttention failure without dropping catalog invalidations, and deduplicates concurrent subscribers', async () => {
+    const harness = makeSyncSource();
+    harness.syncCatalog
+      .mockResolvedValueOnce({
+        catalogEpoch: 'e1',
+        catalogRevision: '1',
+        attentionRevision: '10',
+        changed: false,
+        domains: [],
+        pendingInteractionCount: 1,
+        activeExecutionCount: 0,
+      })
+      .mockResolvedValueOnce({
+        catalogEpoch: 'e1',
+        catalogRevision: '2',
+        attentionRevision: '10',
+        changed: true,
+        domains: ['sessions'],
+        pendingInteractionCount: 1,
+        activeExecutionCount: 0,
+      });
+    harness.listAttention
+      .mockRejectedValueOnce(new Error('transient network error'))
+      .mockResolvedValueOnce({
+        items: [
+          {
+            kind: 'execution',
+            sessionId: 's1',
+            agentId: 'a1',
+            sessionTitle: 'S1',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+            executionId: 'exec-1',
+            status: 'running',
+          },
+        ],
+        catalogEpoch: 'e1',
+        catalogRevision: '2',
+        attentionRevision: '10',
+      });
+    mockSource = harness.source;
+
+    // Two concurrent subscribers on the same source must share one poll loop.
+    act(() => {
+      renderer = create(
+        <Wrapper>
+          <SyncHarness enabled />
+          <SyncHarness enabled />
+        </Wrapper>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(1);
+    expect(harness.listAttention).toHaveBeenCalledTimes(1);
+    expect(harness.reconcileAttentionStatuses).not.toHaveBeenCalled();
+
+    // Next poll sees the same attentionRevision='10', notifies catalog change, and retries listAttention.
+    await act(async () => {
+      jest.advanceTimersByTime(8_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(2);
+    expect(harness.notifyCatalogChanged).toHaveBeenCalledWith(['sessions']);
+    expect(harness.listAttention).toHaveBeenCalledTimes(2);
+    expect(harness.reconcileAttentionStatuses).toHaveBeenCalledWith([
+      expect.objectContaining({ sessionId: 's1' }),
+    ]);
+
+    // A Desktop restart changes catalogEpoch even when attentionRevision resets to the same value.
+    harness.syncCatalog.mockResolvedValueOnce({
+      catalogEpoch: 'e2',
+      catalogRevision: '1',
+      attentionRevision: '10',
+      changed: true,
+      domains: ['attention'],
+      pendingInteractionCount: 1,
+      activeExecutionCount: 0,
+    });
+    harness.listAttention.mockResolvedValueOnce({
+      items: [
+        {
+          kind: 'execution',
+          sessionId: 's2',
+          agentId: 'a1',
+          sessionTitle: 'S2',
+          updatedAt: '2026-12-28T00:01:00.000Z',
+          executionId: 'exec-2',
+          status: 'running',
+        },
+      ],
+      catalogEpoch: 'e2',
+      catalogRevision: '1',
+      attentionRevision: '10',
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(8_000);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(harness.listAttention).toHaveBeenCalledTimes(3);
+    expect(harness.reconcileAttentionStatuses).toHaveBeenLastCalledWith([
+      expect.objectContaining({ sessionId: 's2' }),
+    ]);
+  });
 });

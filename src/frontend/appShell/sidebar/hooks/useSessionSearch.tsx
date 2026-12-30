@@ -24,9 +24,7 @@ export function useRemoteSearchSupported(remoteConnectionId?: string): boolean {
   const getSnapshot = useCallback(() => {
     if (!remoteConnectionId || !sources) return false;
     return (
-      sources
-        .peek({ kind: 'desktop', connectionId: remoteConnectionId })
-        ?.catalog.searchSupported?.getSnapshot() ?? false
+      sources.peekOpenDesktop?.(remoteConnectionId)?.catalog.searchSupported?.getSnapshot() ?? false
     );
   }, [remoteConnectionId, sources]);
   const subscribe = useCallback(
@@ -36,7 +34,7 @@ export function useRemoteSearchSupported(remoteConnectionId?: string): boolean {
       const bindCapability = () => {
         unsubscribeCapability?.();
         unsubscribeCapability = sources
-          .peek({ kind: 'desktop', connectionId: remoteConnectionId })
+          .peekOpenDesktop?.(remoteConnectionId)
           ?.catalog.searchSupported?.subscribe(onStoreChange);
       };
       bindCapability();
@@ -85,7 +83,7 @@ export function useSessionSearchRequest(
       loadRecent: async ({ signal }) => {
         if (signal.aborted) return { groups: [] };
         if (remoteConnectionId) {
-          const remoteSource = sources?.peek({ kind: 'desktop', connectionId: remoteConnectionId });
+          const remoteSource = sources?.peekOpenDesktop?.(remoteConnectionId);
           if (!remoteSource) return { groups: [] };
           try {
             const page = await remoteSource.catalog.listSessions({}, undefined, signal);
@@ -129,7 +127,7 @@ export function useSessionSearchRequest(
       search: async (input) => {
         if (input.signal.aborted) return { groups: [] };
         if (remoteConnectionId) {
-          const remoteSource = sources?.peek({ kind: 'desktop', connectionId: remoteConnectionId });
+          const remoteSource = sources?.peekOpenDesktop?.(remoteConnectionId);
           if (!remoteSource) return { groups: [] };
           try {
             const cursor = input.cursor ? remoteCursors.get(input.cursor) : undefined;

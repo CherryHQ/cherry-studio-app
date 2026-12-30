@@ -2457,6 +2457,7 @@
   "remoteAgent.serviceTier.flex": "Flex",
   "remoteAgent.serviceTier.standard": "Standard",
   "remoteAgent.serviceTier.title": "Service tier",
+  "remoteAgent.session.deleteMessage": "The session and its messages will be moved to the trash on your desktop.",
   "remoteAgent.session.markActive": "Mark as active",
   "remoteAgent.session.markCompleted": "Mark as completed",
   "remoteAgent.session.pin": "Pin",

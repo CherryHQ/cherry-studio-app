@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { RemoteAgentControlsPatch, RemoteAgentDetail } from '@/shared/contracts/remoteAgent';
 
@@ -17,12 +17,17 @@ export function useRemoteAgentDetail(
   const source = useRemoteConversationSource();
   const { availability } = useConversationSourceState();
   const queryClient = useQueryClient();
-  const [isUpdating, setIsUpdating] = useState(false);
+  const activeScope = `${source.scope}:${agent?.ref ?? ''}`;
+  const [updatingState, setUpdatingState] = useState<{ scope: string; count: number }>({
+    scope: activeScope,
+    count: 0,
+  });
+  const suppressOwnInvalidationRef = useRef(false);
 
   const maySupportRemoteDetail = Boolean(
     source.catalog.supportsAgentControls?.() && source.catalog.getAgentDetail,
   );
-  const queryKey = useMemo(
+  const agentDetailPrefix = useMemo(
     () =>
       [
         'conversation-catalog',
@@ -30,9 +35,12 @@ export function useRemoteAgentDetail(
         source.catalog.cacheScope ?? source.scope,
         'agent-detail',
         agent?.ref ?? '',
-        sessionId ?? '',
       ] as const,
-    [agent?.ref, sessionId, source.catalog.cacheScope, source.ref, source.scope],
+    [agent?.ref, source.catalog.cacheScope, source.ref, source.scope],
+  );
+  const queryKey = useMemo(
+    () => [...agentDetailPrefix, sessionId ?? ''] as const,
+    [agentDetailPrefix, sessionId],
   );
 
   const query = useQuery<RemoteAgentDetail>({
@@ -45,6 +53,14 @@ export function useRemoteAgentDetail(
     staleTime: 10_000,
   });
 
+  useEffect(() => {
+    if (!enabled || !agent || !source.catalog.subscribe) return;
+    return source.catalog.subscribe((kind) => {
+      if (kind !== 'agents' || suppressOwnInvalidationRef.current) return;
+      void queryClient.invalidateQueries({ queryKey: agentDetailPrefix });
+    });
+  }, [agent, agentDetailPrefix, enabled, queryClient, source.catalog]);
+
   const isUnsupportedError =
     query.error instanceof ConversationReadError &&
     (query.error.failure.code === 'upgrade-required' || query.error.failure.code === 'unsupported');
@@ -55,23 +71,53 @@ export function useRemoteAgentDetail(
     [agent],
   );
 
+  const isUpdating = updatingState.scope === activeScope && updatingState.count > 0;
   const hasConfirmedDetail = Boolean(supported && query.data);
   const updateControls = useCallback(
     async (patch: Omit<RemoteAgentControlsPatch, 'agentId'>) => {
-      if (!agent || !source.catalog.updateAgentControls || !hasConfirmedDetail) {
+      if (
+        !agent ||
+        !source.catalog.updateAgentControls ||
+        !hasConfirmedDetail ||
+        availability.state !== 'enabled'
+      ) {
         throw new Error('UNSUPPORTED');
       }
-      setIsUpdating(true);
+      const targetScope = activeScope;
+      setUpdatingState((current) =>
+        current.scope === targetScope
+          ? { scope: targetScope, count: current.count + 1 }
+          : { scope: targetScope, count: 1 },
+      );
+      suppressOwnInvalidationRef.current = true;
       try {
         const updated = await source.catalog.updateAgentControls(agent.ref, patch);
         queryClient.setQueryData(queryKey, updated);
-        source.catalog.notifyCatalogChanged?.(['agents']);
+        void queryClient.invalidateQueries({
+          queryKey: agentDetailPrefix,
+          predicate: (cached) => cached.queryKey[5] !== (sessionId ?? ''),
+        });
         return updated;
       } finally {
-        setIsUpdating(false);
+        suppressOwnInvalidationRef.current = false;
+        setUpdatingState((current) =>
+          current.scope === targetScope
+            ? { scope: targetScope, count: Math.max(0, current.count - 1) }
+            : current,
+        );
       }
     },
-    [agent, hasConfirmedDetail, queryClient, queryKey, source.catalog],
+    [
+      activeScope,
+      agent,
+      agentDetailPrefix,
+      availability.state,
+      hasConfirmedDetail,
+      queryClient,
+      queryKey,
+      sessionId,
+      source.catalog,
+    ],
   );
 
   const detail = supported ? (query.data ?? fallbackDetail) : fallbackDetail;

@@ -47,13 +47,15 @@ import {
   useComposerAttachments,
   useComposerEvents,
   useComposerHasSendableContent,
+  useComposerIsSubmitting,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
 import { ModelPickerIcon } from '@/frontend/components/ModelPicker';
 import { useBackendModule } from '@/frontend/data';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
-import type { RemoteEffortOption } from '@/shared/contracts/remoteAgent';
+import type { RemoteEffortOption, RemoteEffortSelection } from '@/shared/contracts/remoteAgent';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import {
   ChatInputAccessories,
@@ -78,6 +80,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   agentAvatarUri,
   selectedModel,
   setModel,
+  draftEffortSelection,
   draftEffortValue,
   onSelectDraftEffort,
   controls,
@@ -113,6 +116,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   agentAvatarUri?: string;
   selectedModel: ReturnType<typeof useRemoteDraftModel>['model'];
   setModel: ReturnType<typeof useRemoteDraftModel>['setModel'];
+  draftEffortSelection?: RemoteEffortSelection;
   draftEffortValue?: string;
   onSelectDraftEffort?: (value: string) => void;
   controls?: RemoteConversationSnapshot['controls'];
@@ -149,6 +153,7 @@ export const RemoteComposer = memo(function RemoteComposer({
   const existing = draftId === undefined;
   const attachments = useComposerAttachments();
   const hasContent = useComposerHasSendableContent();
+  const isComposerSubmitting = useComposerIsSubmitting();
   const files = useBackendModule('file');
   const { getState, setAttachments, setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
@@ -211,6 +216,18 @@ export const RemoteComposer = memo(function RemoteComposer({
   const canSelectModel = modelState.canSelect;
   const modelIdentity = modelState.identity;
   const modelName = modelState.name;
+  if (choosingModel && (!canSelectModel || modelState.disabled)) {
+    setChoosingModel(false);
+  }
+  const selectedDraftModelIdentity = selectedModel
+    ? { providerId: selectedModel.providerId, modelId: selectedModel.modelId }
+    : undefined;
+  const activeDraftEffort =
+    !existing &&
+    draftEffortSelection &&
+    (!boundTarget || deepEqual(boundTarget.model, selectedDraftModelIdentity))
+      ? draftEffortSelection
+      : undefined;
 
   const selectDraftModel: typeof setModel = (model) => {
     try {
@@ -249,19 +266,22 @@ export const RemoteComposer = memo(function RemoteComposer({
     !selectedWorkspace &&
     startAvailability?.state === 'disabled' &&
     startAvailability.reason === 'workspace-required';
-  const stageAttachments = (items: typeof attachments) => {
-    try {
-      preparation?.stage(
-        items.flatMap((file) =>
+  const stageAttachments = useCallback(
+    (items: typeof attachments) => {
+      try {
+        const readyFiles = items.flatMap((file) =>
           file.status === 'ready'
             ? [{ fileEntryId: file.fileEntryId, name: file.name, mediaType: file.mediaType }]
             : [],
-        ),
-      );
-    } catch {
-      toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
-    }
-  };
+        );
+        if (activeDraftEffort) preparation?.stage(readyFiles, { effort: activeDraftEffort });
+        else preparation?.stage(readyFiles);
+      } catch {
+        toast.show({ label: t('remoteAgent.loadFailed'), variant: 'danger' });
+      }
+    },
+    [activeDraftEffort, preparation, t, toast],
+  );
   useRemoteDraftAttachmentRecovery(draftKey, preparation, (restored) => {
     toast.show({
       label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
@@ -320,8 +340,9 @@ export const RemoteComposer = memo(function RemoteComposer({
     (text: string) => {
       setDraft(text);
       setAttachments([]);
+      stageAttachments([]);
     },
-    [setAttachments, setDraft],
+    [setAttachments, setDraft, stageAttachments],
   );
   const effortOptions = useMemo(
     () =>
@@ -341,7 +362,9 @@ export const RemoteComposer = memo(function RemoteComposer({
         <RemoteInputQueue
           actions={followupActions}
           activeExecutionId={activeExecutionId}
+          getComposerSnapshot={getState}
           hasComposerDraft={hasComposerDraft}
+          isComposerSubmitting={isComposerSubmitting}
           onTakeBack={handleTakeBackFollowup}
           sessionId={sessionId}
           summary={followupsSummary}
@@ -392,7 +415,10 @@ export const RemoteComposer = memo(function RemoteComposer({
           dismissKeyboardOnSend
           onSend={async (input) => {
             if (action?.availability.state === 'enabled') {
-              const result = await action.execute({ parts: toAgentInputParts(input) });
+              const result = await action.execute({
+                parts: toAgentInputParts(input),
+                ...(activeDraftEffort ? { remoteEffort: activeDraftEffort } : {}),
+              });
               // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
               if (result.state === 'rejected' && !result.operationId)
                 throw new ConversationActionError(result.failure);

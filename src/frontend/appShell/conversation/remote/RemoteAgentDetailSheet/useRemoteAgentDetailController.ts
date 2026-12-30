@@ -47,8 +47,17 @@ export function useRemoteAgentDetailController({
   const { t } = useI18n();
   const { toast } = useToast();
   const confirmRisk = useConfirmRemoteRiskAction();
-  const [rawSubSheet, setRawSubSheet] = useState<RemoteAgentDetailSubSheet>(null);
-  const activeSubSheet = open ? rawSubSheet : null;
+  const targetKey = `${agent.ref}:${sessionId ?? ''}`;
+  const [subSheetState, setSubSheetState] = useState<{
+    targetKey: string;
+    sheet: RemoteAgentDetailSubSheet;
+  }>({ targetKey, sheet: null });
+  if (!open && subSheetState.sheet !== null) {
+    setSubSheetState({ targetKey, sheet: null });
+  } else if (subSheetState.targetKey !== targetKey) {
+    setSubSheetState({ targetKey, sheet: null });
+  }
+  const rawSubSheet = open && subSheetState.targetKey === targetKey ? subSheetState.sheet : null;
 
   const { detail, supported, canEdit, isLoading, isError, refetch, updateControls } =
     useRemoteAgentDetail(agent, sessionId, open);
@@ -101,14 +110,17 @@ export function useRemoteAgentDetailController({
     [permissionOptions, t],
   );
 
-  const openSubSheet = useCallback((sheet: Exclude<RemoteAgentDetailSubSheet, null>) => {
-    Keyboard.dismiss();
-    setRawSubSheet(sheet);
-  }, []);
+  const openSubSheet = useCallback(
+    (sheet: Exclude<RemoteAgentDetailSubSheet, null>) => {
+      Keyboard.dismiss();
+      setSubSheetState({ targetKey, sheet });
+    },
+    [targetKey],
+  );
 
   const closeSubSheet = useCallback(() => {
-    setRawSubSheet(null);
-  }, []);
+    setSubSheetState({ targetKey, sheet: null });
+  }, [targetKey]);
 
   const applyControlsUpdate = useCallback(
     async (patch: Omit<RemoteAgentControlsPatch, 'agentId'>) => {
@@ -123,7 +135,8 @@ export function useRemoteAgentDetailController({
 
   const handleModelSelect = useCallback(
     (model: RemoteModelOption) => {
-      setRawSubSheet(null);
+      setSubSheetState({ targetKey, sheet: null });
+      if (!canEdit) return;
       if (
         currentModel &&
         currentModel.providerId === model.providerId &&
@@ -135,16 +148,17 @@ export function useRemoteAgentDetailController({
         model: { providerId: model.providerId, modelId: model.modelId },
       });
     },
-    [applyControlsUpdate, currentModel],
+    [applyControlsUpdate, canEdit, currentModel, targetKey],
   );
 
   const handleResetToCliDefault = useCallback(() => {
+    if (!canEdit) return;
     void applyControlsUpdate({ model: null });
-  }, [applyControlsUpdate]);
+  }, [applyControlsUpdate, canEdit]);
 
   const handlePermissionSelect = useCallback(
     (mode: RemoteAgentPermissionMode) => {
-      if (!permission || mode === permission.currentMode) return;
+      if (!canEdit || !permission || mode === permission.currentMode) return;
       const option = permissionOptions.find((item) => item.mode === mode);
       const needsConfirmation =
         option?.requiresConfirmation === true || isFullAccessPermissionMode(mode);
@@ -154,6 +168,7 @@ export function useRemoteAgentDetailController({
       };
       if (needsConfirmation) {
         confirmRisk({
+          confirmLabel: t('agent.toolApproval.autoConfirmLabel'),
           description: t('remoteAgent.permission.fullAccessConfirmDescription'),
           onConfirm: () => applyControlsUpdate({ ...patch, confirmedFullAccess: true }),
           title: t('remoteAgent.permission.fullAccessConfirmTitle'),
@@ -162,14 +177,15 @@ export function useRemoteAgentDetailController({
       }
       void applyControlsUpdate(patch);
     },
-    [applyControlsUpdate, confirmRisk, permission, permissionOptions, sessionId, t],
+    [applyControlsUpdate, canEdit, confirmRisk, permission, permissionOptions, sessionId, t],
   );
 
   const effectiveReasoningEffort: RemoteReasoningEffortOption =
     detail?.reasoningEffort ?? 'default';
   const handleReasoningEffortSelect = useCallback(
     (value: RemoteReasoningEffortOption) => {
-      if (!capabilities.supportsAgentLevelEffort || value === effectiveReasoningEffort) return;
+      if (!canEdit || !capabilities.supportsAgentLevelEffort || value === effectiveReasoningEffort)
+        return;
       void applyControlsUpdate({
         reasoningEffort: value,
         ...(currentModelSelection ? { reasoningValidationModel: currentModelSelection } : {}),
@@ -177,6 +193,7 @@ export function useRemoteAgentDetailController({
     },
     [
       applyControlsUpdate,
+      canEdit,
       capabilities.supportsAgentLevelEffort,
       currentModelSelection,
       effectiveReasoningEffort,
@@ -187,6 +204,7 @@ export function useRemoteAgentDetailController({
   const handleServiceTierSelect = useCallback(
     (tier: RemoteServiceTier) => {
       if (
+        !canEdit ||
         !capabilities.supportsAgentServiceTier ||
         !currentServiceTier ||
         tier === currentServiceTier
@@ -195,7 +213,7 @@ export function useRemoteAgentDetailController({
       }
       void applyControlsUpdate({ serviceTier: tier });
     },
-    [applyControlsUpdate, capabilities.supportsAgentServiceTier, currentServiceTier],
+    [applyControlsUpdate, canEdit, capabilities.supportsAgentServiceTier, currentServiceTier],
   );
 
   const handlePrepareControls = useCallback(async () => {
@@ -228,6 +246,20 @@ export function useRemoteAgentDetailController({
   const showServiceTierRow = Boolean(
     capabilities.supportsAgentServiceTier && detail?.serviceTier !== undefined,
   );
+  const canRenderSubSheet =
+    rawSubSheet === null ||
+    (rawSubSheet === 'model' && supported && canEdit) ||
+    (rawSubSheet === 'permission' &&
+      canEdit &&
+      showPermissionRow &&
+      Boolean(permission) &&
+      permissionOptions.length > 1) ||
+    (rawSubSheet === 'effort' && canEdit && showReasoningEffortRow) ||
+    (rawSubSheet === 'serviceTier' && canEdit && showServiceTierRow);
+  const activeSubSheet = canRenderSubSheet ? rawSubSheet : null;
+  if (!canRenderSubSheet && subSheetState.sheet !== null) {
+    setSubSheetState({ targetKey, sheet: null });
+  }
 
   const modelDisplayValue = currentModel
     ? currentModel.name

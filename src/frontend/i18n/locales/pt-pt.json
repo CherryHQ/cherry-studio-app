@@ -2481,6 +2481,7 @@
   "remoteAgent.serviceTier.flex": "Flex",
   "remoteAgent.serviceTier.standard": "Padrão",
   "remoteAgent.serviceTier.title": "Nível de serviço",
+  "remoteAgent.session.deleteMessage": "A sessão e as respetivas mensagens serão movidas para a reciclagem no seu computador.",
   "remoteAgent.session.markActive": "Marcar como ativa",
   "remoteAgent.session.markCompleted": "Marcar como concluída",
   "remoteAgent.session.pin": "Fixar",

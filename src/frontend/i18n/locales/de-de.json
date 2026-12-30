@@ -2457,6 +2457,7 @@
   "remoteAgent.serviceTier.flex": "Flex",
   "remoteAgent.serviceTier.standard": "Standard",
   "remoteAgent.serviceTier.title": "Servicestufe",
+  "remoteAgent.session.deleteMessage": "Die Sitzung und ihre Nachrichten werden in den Papierkorb auf Ihrem Desktop verschoben.",
   "remoteAgent.session.markActive": "Als aktiv markieren",
   "remoteAgent.session.markCompleted": "Als abgeschlossen markieren",
   "remoteAgent.session.pin": "Anheften",

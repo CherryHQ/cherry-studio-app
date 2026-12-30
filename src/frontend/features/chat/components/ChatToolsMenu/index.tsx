@@ -54,6 +54,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   allowCreateFolder = true,
   dismissToken,
   enabled,
+  isPanelAvailable,
   maxAttachments,
   media,
   mediaDisabled = false,
@@ -64,6 +65,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   allowCreateFolder?: boolean;
   dismissToken?: string;
   enabled: boolean;
+  isPanelAvailable?: (panel: TPanel) => boolean;
   maxAttachments?: number;
   media: 'all' | 'images' | 'none';
   mediaDisabled?: boolean;
@@ -97,6 +99,14 @@ export function ChatToolsMenu<TPanel extends string = never>({
     setCropOpen(false);
   }
   if (isOpen && activePanel?.kind === 'files' && (media !== 'all' || mediaDisabled)) {
+    setActivePanel(null);
+  }
+  if (
+    isOpen &&
+    activePanel?.kind === 'custom' &&
+    isPanelAvailable &&
+    !isPanelAvailable(activePanel.id)
+  ) {
     setActivePanel(null);
   }
   const [shownDismissToken, setShownDismissToken] = useState(dismissToken);

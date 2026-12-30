@@ -101,6 +101,13 @@ export function RemoteComposerMenu({
     <ChatToolsMenu<RemoteComposerMenuPanel>
       allowCreateFolder={false}
       enabled={enabled}
+      isPanelAvailable={(panel) => {
+        if (panel === 'workspace') return showWorkspaceRow;
+        const configId = panel.slice('config:'.length);
+        return Boolean(
+          configOptions?.some((item) => item.type === 'select' && item.configId === configId),
+        );
+      }}
       maxAttachments={REMOTE_MAX_ATTACHMENTS}
       media={supportsAttachments ? 'all' : 'none'}
       mediaDisabled={attachmentsCount >= REMOTE_MAX_ATTACHMENTS}
@@ -214,6 +221,9 @@ export function RemoteComposerMenu({
                         ) {
                           menu.closePanel();
                           confirmRisk({
+                            ...(isFullAccessPermissionMode(choice.permissionMode)
+                              ? { confirmLabel: t('agent.toolApproval.autoConfirmLabel') }
+                              : {}),
                             description: t('remoteAgent.sessionOption.confirmDescription'),
                             onConfirm: () =>
                               onSelectConfigOption?.({

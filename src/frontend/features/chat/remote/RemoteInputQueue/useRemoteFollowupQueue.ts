@@ -5,10 +5,18 @@ import {
   type RemoteFollowupActions,
   useRemoteFollowups,
 } from '@/frontend/appShell/conversation/remote';
+import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteFollowupItem, RemoteFollowupSummary } from '@/shared/contracts/remoteAgent';
 
 type BusyFollowupItem = { id: string; kind: 'submit' | 'remove' };
+type ScopedBusyFollowup = { sessionId?: string; item: BusyFollowupItem };
+
+export type RemoteQueueComposerSnapshot = {
+  draft: string;
+  attachments: readonly unknown[];
+  isSubmitting: boolean;
+};
 
 /**
  * Co-located controller hook for `RemoteInputQueue`: owns queue expand/preview state,
@@ -20,27 +28,36 @@ export function useRemoteFollowupQueue({
   activeExecutionId,
   summary,
   actions,
+  getComposerSnapshot,
   hasComposerDraft,
+  isComposerSubmitting = false,
   onTakeBack,
 }: {
   sessionId?: string;
   activeExecutionId?: string;
   summary?: RemoteFollowupSummary;
   actions?: RemoteFollowupActions;
+  getComposerSnapshot?: () => RemoteQueueComposerSnapshot;
   hasComposerDraft?: () => boolean;
+  isComposerSubmitting?: boolean;
   onTakeBack?: (text: string) => void;
 }) {
   const { t } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
   const [expanded, setExpanded] = useState(true);
-  const [previewId, setPreviewId] = useState<string | null>(null);
-  const [previewSessionId, setPreviewSessionId] = useState(sessionId);
-  if (previewSessionId !== sessionId) {
-    setPreviewSessionId(sessionId);
-    setPreviewId(null);
+  const [previewState, setPreviewState] = useState<{
+    sessionId?: string;
+    id: string;
+    retainedItem?: RemoteFollowupItem;
+  } | null>(null);
+  if (previewState && previewState.sessionId !== sessionId) {
+    setPreviewState(null);
   }
-  const [busyItem, setBusyItem] = useState<BusyFollowupItem | null>(null);
+  const [busyState, setBusyState] = useState<ScopedBusyFollowup | null>(null);
+  const busyItem = busyState && busyState.sessionId === sessionId ? busyState.item : null;
+  const busyLocksRef = useRef(new Set<string>());
+  const withdrawnKeysRef = useRef(new Set<string>());
   const latestRef = useRef({ mounted: true, sessionId });
   useLayoutEffect(() => {
     latestRef.current = { mounted: true, sessionId };
@@ -51,10 +68,21 @@ export function useRemoteFollowupQueue({
 
   const visible = Boolean(sessionId && summary && summary.count > 0 && actions);
   const query = useRemoteFollowups(sessionId, summary?.revision, visible);
+  useAutoLoadNextPage({
+    needsMore: visible && Boolean(query.hasNextPage),
+    hasNextPage: Boolean(query.hasNextPage),
+    isFetching: Boolean(query.isFetchingNextPage),
+    hasError: Boolean(query.isError),
+    progress: query.data,
+    fetchNextPage: () => {
+      void query.fetchNextPage?.();
+    },
+  });
   const items = query.items;
   const canSteer = Boolean((query.canSteer ?? summary?.canSteer) && activeExecutionId);
-  const previewItem: RemoteFollowupItem | undefined = previewId
-    ? items.find((item) => item.followupId === previewId)
+  const activePreview = previewState?.sessionId === sessionId ? previewState : null;
+  const previewItem: RemoteFollowupItem | undefined = activePreview
+    ? (items.find((item) => item.followupId === activePreview.id) ?? activePreview.retainedItem)
     : undefined;
 
   const notifyFailure = useCallback(() => {
@@ -63,8 +91,11 @@ export function useRemoteFollowupQueue({
 
   const handleSteer = useCallback(
     async (item: RemoteFollowupItem) => {
-      if (!actions || !activeExecutionId || busyItem) return;
-      setBusyItem({ id: item.followupId, kind: 'submit' });
+      const targetSessionId = sessionId;
+      if (!actions || !activeExecutionId || !targetSessionId) return;
+      if (busyLocksRef.current.has(targetSessionId)) return;
+      busyLocksRef.current.add(targetSessionId);
+      setBusyState({ sessionId: targetSessionId, item: { id: item.followupId, kind: 'submit' } });
       try {
         const result = await actions.steer.execute({
           followupId: item.followupId,
@@ -73,21 +104,38 @@ export function useRemoteFollowupQueue({
         });
         if (result.state !== 'applied') notifyFailure();
         else {
-          setPreviewId(null);
+          if (latestRef.current.mounted && latestRef.current.sessionId === targetSessionId) {
+            setPreviewState(null);
+          }
           void query.refetch();
         }
       } finally {
-        setBusyItem(null);
+        busyLocksRef.current.delete(targetSessionId);
+        setBusyState((current) => (current?.sessionId === targetSessionId ? null : current));
       }
     },
-    [actions, activeExecutionId, busyItem, notifyFailure, query],
+    [actions, activeExecutionId, notifyFailure, query, sessionId],
   );
 
   const handleWithdraw = useCallback(
     async (item: RemoteFollowupItem, takeBack = false) => {
-      if (!actions || busyItem) return;
       const targetSessionId = sessionId;
-      setBusyItem({ id: item.followupId, kind: 'remove' });
+      if (!actions || !targetSessionId) return;
+      const beforeComposer = getComposerSnapshot?.();
+      if (takeBack && (beforeComposer?.isSubmitting || isComposerSubmitting)) return;
+      if (busyLocksRef.current.has(targetSessionId)) return;
+      const itemKey = `${targetSessionId}:${item.followupId}`;
+      const alreadyWithdrawn = withdrawnKeysRef.current.has(itemKey);
+      if (alreadyWithdrawn) {
+        if (takeBack && item.text && item.attachments.length === 0) {
+          onTakeBack?.(item.text);
+        }
+        withdrawnKeysRef.current.delete(itemKey);
+        setPreviewState((current) => (current?.id === item.followupId ? null : current));
+        return;
+      }
+      busyLocksRef.current.add(targetSessionId);
+      setBusyState({ sessionId: targetSessionId, item: { id: item.followupId, kind: 'remove' } });
       try {
         const result = await actions.withdraw.execute({
           followupId: item.followupId,
@@ -96,23 +144,60 @@ export function useRemoteFollowupQueue({
         if (result.state !== 'applied') notifyFailure();
         else {
           if (latestRef.current.mounted && latestRef.current.sessionId === targetSessionId) {
-            setPreviewId((current) => (current === item.followupId ? null : current));
-            if (takeBack && item.text && item.attachments.length === 0) onTakeBack?.(item.text);
+            if (takeBack && item.text && item.attachments.length === 0) {
+              const afterComposer = getComposerSnapshot?.();
+              if (
+                beforeComposer &&
+                afterComposer &&
+                (afterComposer.isSubmitting ||
+                  afterComposer.draft !== beforeComposer.draft ||
+                  afterComposer.attachments !== beforeComposer.attachments)
+              ) {
+                // Keep the withdrawn message in the open preview so retrying restores locally.
+                withdrawnKeysRef.current.add(itemKey);
+                setPreviewState({
+                  sessionId: targetSessionId,
+                  id: item.followupId,
+                  retainedItem: item,
+                });
+                toast.show({ label: t('chat.queue.draftChanged'), variant: 'danger' });
+                void query.refetch();
+                return;
+              }
+              onTakeBack?.(item.text);
+            }
+            setPreviewState((current) => (current?.id === item.followupId ? null : current));
           }
           void query.refetch();
         }
       } finally {
-        setBusyItem(null);
+        busyLocksRef.current.delete(targetSessionId);
+        setBusyState((current) => (current?.sessionId === targetSessionId ? null : current));
       }
     },
-    [actions, busyItem, notifyFailure, onTakeBack, query, sessionId],
+    [
+      actions,
+      getComposerSnapshot,
+      isComposerSubmitting,
+      notifyFailure,
+      onTakeBack,
+      query,
+      sessionId,
+      t,
+      toast,
+    ],
   );
 
   const handleTakeBack = useCallback(
     (item: RemoteFollowupItem) => {
-      if (!actions || busyItem) return;
       const targetSessionId = sessionId;
-      if (hasComposerDraft?.()) {
+      if (!actions || !targetSessionId || busyLocksRef.current.has(targetSessionId)) return;
+      const composer = getComposerSnapshot?.();
+      if (composer?.isSubmitting || isComposerSubmitting) return;
+      const hasDraft = composer
+        ? composer.draft.length > 0 || composer.attachments.length > 0
+        : Boolean(hasComposerDraft?.());
+      if (hasDraft) {
         alert.confirm({
           title: t('chat.queue.draftConflict'),
           confirmLabel: t('chat.queue.replaceDraft'),
@@ -128,41 +213,60 @@ export function useRemoteFollowupQueue({
       }
       void handleWithdraw(item, true);
     },
-    [actions, alert, busyItem, handleWithdraw, hasComposerDraft, sessionId, t],
+    [
+      actions,
+      alert,
+      getComposerSnapshot,
+      handleWithdraw,
+      hasComposerDraft,
+      isComposerSubmitting,
+      sessionId,
+      t,
+    ],
   );
 
   const handlePromoteToTop = useCallback(
     async (fromIndex: number) => {
-      if (!actions || busyItem || fromIndex <= 0 || fromIndex >= items.length) return;
+      const targetSessionId = sessionId;
+      if (
+        !actions ||
+        !targetSessionId ||
+        busyLocksRef.current.has(targetSessionId) ||
+        fromIndex <= 0 ||
+        fromIndex >= items.length
+      ) {
+        return;
+      }
       const expectedOrder = items.map((item) => item.followupId);
       const nextOrder = [...expectedOrder];
       const [moved] = nextOrder.splice(fromIndex, 1);
       if (!moved) return;
       nextOrder.unshift(moved);
-      setBusyItem({ id: moved, kind: 'submit' });
+      busyLocksRef.current.add(targetSessionId);
+      setBusyState({ sessionId: targetSessionId, item: { id: moved, kind: 'submit' } });
       try {
         const result = await actions.reorder.execute({ expectedOrder, order: nextOrder });
         if (result.state !== 'applied') notifyFailure();
         else void query.refetch();
       } finally {
-        setBusyItem(null);
+        busyLocksRef.current.delete(targetSessionId);
+        setBusyState((current) => (current?.sessionId === targetSessionId ? null : current));
       }
     },
-    [actions, busyItem, items, notifyFailure, query],
+    [actions, items, notifyFailure, query, sessionId],
   );
 
   const handleItemSubmit = useCallback(
     (item: RemoteFollowupItem, index: number) => {
       if (canSteer) void handleSteer(item);
       else if (index > 0) void handlePromoteToTop(index);
-      else setPreviewId(item.followupId);
     },
     [canSteer, handlePromoteToTop, handleSteer],
   );
 
   const toggleExpanded = useCallback(() => setExpanded((previous) => !previous), []);
-  const openPreview = useCallback((id: string) => setPreviewId(id), []);
-  const closePreview = useCallback(() => setPreviewId(null), []);
+  const openPreview = useCallback((id: string) => setPreviewState({ sessionId, id }), [sessionId]);
+  const closePreview = useCallback(() => setPreviewState(null), []);
 
   const canTakeBackItem = useCallback(
     (item: RemoteFollowupItem) =>
@@ -183,7 +287,9 @@ export function useRemoteFollowupQueue({
     handleWithdraw,
     items,
     openPreview,
-    previewBusy: Boolean(previewItem && busyItem?.id === previewItem.followupId),
+    previewBusy: Boolean(
+      isComposerSubmitting || (previewItem && busyItem?.id === previewItem.followupId),
+    ),
     previewItem,
     toggleExpanded,
     visible,

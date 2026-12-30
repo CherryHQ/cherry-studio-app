@@ -41,6 +41,7 @@ export function ExternalAgentDirectoryList<T extends { id: string }, TContext = 
   context,
   emptyTitle,
   errorTitle,
+  hideEmpty = false,
   isError,
   isFiltering,
   isLoading,
@@ -56,6 +57,7 @@ export function ExternalAgentDirectoryList<T extends { id: string }, TContext = 
   context: TContext;
   emptyTitle: string;
   errorTitle: string;
+  hideEmpty?: boolean;
   isError: boolean;
   isFiltering: boolean;
   isLoading: boolean;
@@ -133,7 +135,7 @@ export function ExternalAgentDirectoryList<T extends { id: string }, TContext = 
       <StateRegion>
         <ContentState.Empty title={t('agent.list.noResults')} />
       </StateRegion>
-    ) : (
+    ) : hideEmpty ? null : (
       <StateRegion>
         <ContentState.Empty title={emptyTitle} />
       </StateRegion>

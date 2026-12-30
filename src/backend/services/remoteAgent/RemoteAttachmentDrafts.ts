@@ -9,10 +9,12 @@ import { File } from 'expo-file-system';
 import * as z from 'zod';
 
 import type { RemoteAgentCommandJournal } from '@/backend/data/services/remoteAgentCommandJournal';
+import { sessionCreateEffortSchema } from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
 import type {
   RemoteAttachment,
   RemoteAttachmentDraftTarget,
   RemoteAttachmentDraftView,
+  RemoteEffortSelection,
 } from '@/shared/contracts/remoteAgent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -46,9 +48,11 @@ const recordSchema = z.object({
       agentId: z.string(),
       workspace: workspaceSelectionSchema,
       model: modelSelectionSchema.optional(),
+      effort: sessionCreateEffortSchema.optional(),
     }),
   ]),
   sessionId: z.string().optional(),
+  createdWithEffort: sessionCreateEffortSchema.optional(),
   files: z.array(fileSchema),
   generation: z.number(),
   removed: z.array(fileSchema).default([]),
@@ -60,6 +64,13 @@ const recordSchema = z.object({
   cancelled: z.boolean().optional(),
 });
 type RecordEntry = z.infer<typeof recordSchema>;
+
+function sameDraftBaseTarget(a: RemoteAttachmentDraftTarget, b: RemoteAttachmentDraftTarget) {
+  if ('sessionId' in a || 'sessionId' in b) return deepEqual(a, b);
+  return (
+    a.agentId === b.agentId && deepEqual(a.workspace, b.workspace) && deepEqual(a.model, b.model)
+  );
+}
 
 function modelWasRejected(row: RecordEntry) {
   return row.blocked && !row.sessionId && row.error === 'MODEL_UNAVAILABLE';
@@ -98,8 +109,8 @@ export class RemoteAttachmentDrafts {
       // Older journals could have stopped at the capability gate before looking up createId.
       if (
         !row.sessionId &&
-        'model' in row.target &&
-        row.target.model &&
+        'agentId' in row.target &&
+        (row.target.model || row.target.effort) &&
         row.error === 'UPGRADE_REQUIRED'
       )
         row.blocked = false;
@@ -117,11 +128,13 @@ export class RemoteAttachmentDrafts {
         (row.files.some((file) => !file.ready) || row.removed.length > 0 || !row.files.length),
     );
   private persist() {
+    if (this.stopped) return;
     this.records = this.records.filter((row) => !row.submitted && !row.cancelled);
     this.journal.write(this.binding, JSON.stringify(this.records));
     this.publish();
   }
   private publish(notify = true) {
+    if (this.stopped) return;
     this.views = this.records
       .filter((row) => !row.submitted && !row.cancelled)
       .map((row) => ({
@@ -171,7 +184,7 @@ export class RemoteAttachmentDrafts {
       row.createId = randomUUID();
       row.removed = [];
     }
-    if (row && !deepEqual(row.target, target)) throw new RemoteAgentError('CONFLICT');
+    if (row && !sameDraftBaseTarget(row.target, target)) throw new RemoteAgentError('CONFLICT');
     if (!row) {
       if (!attachments.length) return;
       if (this.records.length >= 32) throw new RemoteAgentError('ACTION_LIMIT');
@@ -291,36 +304,57 @@ export class RemoteAttachmentDrafts {
     target: Extract<RemoteAttachmentDraftTarget, { agentId: string }>,
     commandId: string,
     signal: AbortSignal,
-  ) {
+  ): Promise<{ sessionId: string; appliedEffort?: RemoteEffortSelection }> {
     let receipt;
+    let appliedEffort: RemoteEffortSelection | undefined = target.effort;
     try {
       receipt = await this.request('agent.sessions.create', { commandId, ...target }, signal);
     } catch (error) {
-      if (
-        !target.model ||
-        !(error instanceof RemoteAgentError) ||
-        error.code !== 'UPGRADE_REQUIRED'
-      )
+      if (!(error instanceof RemoteAgentError) || error.code !== 'UPGRADE_REQUIRED') throw error;
+      if (target.effort) {
+        const { effort: _omittedEffort, ...withoutEffort } = target;
+        appliedEffort = undefined;
+        try {
+          receipt = await this.request(
+            'agent.sessions.create',
+            { commandId, ...withoutEffort },
+            signal,
+          );
+        } catch (retryError) {
+          if (
+            !target.model ||
+            !(retryError instanceof RemoteAgentError) ||
+            retryError.code !== 'UPGRADE_REQUIRED'
+          )
+            throw retryError;
+        }
+      } else if (!target.model) {
         throw error;
-      // This connection cannot send the original model. An earlier connection may already have created the Session.
-      try {
-        receipt = await this.request('agent.commands.get', { commandId }, signal);
-      } catch (lookup) {
-        if (lookup instanceof RemoteAgentError && lookup.code === 'NOT_FOUND')
-          throw new RemoteAgentError('MODEL_UNAVAILABLE');
-        throw lookup;
       }
-      if (receipt.method !== 'agent.sessions.create' || receipt.commandId !== commandId)
-        throw new RemoteAgentError('PROTOCOL_ERROR');
-      if (!receipt.sessionId && (receipt.status === 'rejected' || receipt.status === 'interrupted'))
-        throw new RemoteAgentError('MODEL_UNAVAILABLE');
+      if (!receipt) {
+        // This connection cannot send the original model. An earlier connection may already have created the Session.
+        try {
+          receipt = await this.request('agent.commands.get', { commandId }, signal);
+        } catch (lookup) {
+          if (lookup instanceof RemoteAgentError && lookup.code === 'NOT_FOUND')
+            throw new RemoteAgentError('MODEL_UNAVAILABLE');
+          throw lookup;
+        }
+        if (receipt.method !== 'agent.sessions.create' || receipt.commandId !== commandId)
+          throw new RemoteAgentError('PROTOCOL_ERROR');
+        if (
+          !receipt.sessionId &&
+          (receipt.status === 'rejected' || receipt.status === 'interrupted')
+        )
+          throw new RemoteAgentError('MODEL_UNAVAILABLE');
+      }
     }
     if (receipt.status !== 'applied' || !receipt.sessionId)
       throw new RemoteAgentError(
         receipt.error?.reason ?? 'CONFLICT',
         receipt.status === 'accepted',
       );
-    return receipt.sessionId;
+    return { sessionId: receipt.sessionId, appliedEffort };
   }
   private async advance(row: RecordEntry, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
@@ -329,10 +363,13 @@ export class RemoteAttachmentDrafts {
       : undefined;
     signal.throwIfAborted();
     if (!row.sessionId) {
-      row.sessionId =
-        'sessionId' in row.target
-          ? row.target.sessionId
-          : await this.createSession(row.target, row.createId, signal);
+      if ('sessionId' in row.target) {
+        row.sessionId = row.target.sessionId;
+      } else {
+        const created = await this.createSession(row.target, row.createId, signal);
+        row.sessionId = created.sessionId;
+        row.createdWithEffort = created.appliedEffort;
+      }
       this.persist();
     }
     for (const file of row.files)
@@ -457,9 +494,11 @@ export class RemoteAttachmentDrafts {
       sessionId: row.sessionId,
       selectionId: row.id,
       uploaded: row.files.map((file) => ({ uploadId: file.uploadId })),
+      ...(row.createdWithEffort ? { createdWithEffort: row.createdWithEffort } : {}),
     };
   }
   reconcile(draftIds: ReadonlySet<string>) {
+    if (this.stopped) return;
     let changed = false;
     for (const row of this.records)
       if (draftIds.has(row.id)) {
@@ -469,6 +508,7 @@ export class RemoteAttachmentDrafts {
     if (changed) this.persist();
   }
   submitted(id: string) {
+    if (this.stopped) return;
     const row = this.records.find((row) => row.id === id);
     if (row) {
       row.submitted = true;

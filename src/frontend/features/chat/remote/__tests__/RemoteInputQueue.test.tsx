@@ -226,6 +226,8 @@ describe('RemoteInputQueue', () => {
     });
 
     const items = renderer.root.findAllByType('InputQueueItem' as never);
+    expect(items[0]!.props.submit).toBeUndefined();
+    expect(items[1]!.props.submit.label).toBe('common.moveToTop');
     await act(async () => {
       items[1]!.props.submit.onPress();
     });
@@ -279,6 +281,78 @@ describe('RemoteInputQueue', () => {
       followupId: 'f-text',
       expectedRevision: '1',
     });
+    expect(onTakeBack).toHaveBeenCalledWith('Follow up with tests');
+  });
+
+  it('aborts take-back restoration with draftChanged toast when composer draft changes during withdraw', async () => {
+    const withdrawDeferred = Promise.withResolvers<{ state: 'applied'; value: undefined }>();
+    const actions = makeActions();
+    actions.withdraw.execute = jest.fn(() => withdrawDeferred.promise);
+    const onTakeBack = jest.fn();
+    let draft = '';
+    const attachments: unknown[] = [];
+
+    act(() => {
+      renderer = create(
+        <RemoteInputQueue
+          actions={actions}
+          activeExecutionId="exec-1"
+          getComposerSnapshot={() => ({ draft, attachments, isSubmitting: false })}
+          onTakeBack={onTakeBack}
+          sessionId="sess-1"
+          summary={baseSummary}
+        />,
+      );
+    });
+
+    act(() => {
+      renderer.root.findAllByType('InputQueueItem' as never)[0]!.props.preview.onPress();
+    });
+    const takeBackBtn = renderer.root.find(
+      (node) => node.type === 'Button' && node.props.testID === 'remote-queue-take-back',
+    );
+    act(() => {
+      takeBackBtn.props.onPress();
+    });
+    draft = 'User started typing something else';
+
+    await act(async () => {
+      withdrawDeferred.resolve({ state: 'applied', value: undefined });
+      await Promise.resolve();
+    });
+
+    expect(onTakeBack).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'chat.queue.draftChanged',
+      variant: 'danger',
+    });
+
+    // Preview sheet stays open with the withdrawn message even after refetch removes it from items.
+    mockFollowupState = { ...mockFollowupState, items: [mockFollowupState.items[1]!] };
+    act(() => {
+      renderer.update(
+        <RemoteInputQueue
+          actions={actions}
+          activeExecutionId="exec-1"
+          getComposerSnapshot={() => ({ draft, attachments, isSubmitting: false })}
+          onTakeBack={onTakeBack}
+          sessionId="sess-1"
+          summary={{ ...baseSummary, count: 1, revision: '4' }}
+        />,
+      );
+    });
+    const retryTakeBackBtn = renderer.root.find(
+      (node) => node.type === 'Button' && node.props.testID === 'remote-queue-take-back',
+    );
+    await act(async () => {
+      retryTakeBackBtn.props.onPress();
+    });
+    expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      mockAlertConfirm.mock.calls[0][0].onConfirm();
+    });
+    // Retrying take-back restores locally without re-withdrawing on Desktop.
+    expect(actions.withdraw.execute).toHaveBeenCalledTimes(1);
     expect(onTakeBack).toHaveBeenCalledWith('Follow up with tests');
   });
 });

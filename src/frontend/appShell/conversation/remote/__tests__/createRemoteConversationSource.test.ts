@@ -1802,3 +1802,76 @@ it('keeps controls and followups references stable across streaming updates with
   handle.dispose();
   test.source.dispose();
 });
+
+test('preserves awaiting-input status across listSessions and forwards remoteEffort only on direct draft starts', async () => {
+  const test = fixture();
+  test.remote.listAttention = jest.fn(async () => ({
+    items: [
+      {
+        kind: 'interaction' as const,
+        sessionId: 's-question',
+        agentId: 'a1',
+        sessionTitle: 'Needs answer',
+        updatedAt: '2026-12-30T00:00:00.000Z',
+        requestedAt: '2026-12-30T00:00:00.000Z',
+        interaction: {
+          id: 'i1',
+          revision: '1',
+          executionId: 'e1',
+          toolCallId: 'tc1',
+          status: 'pending' as const,
+          summary: 'Answer question',
+          kind: 'question' as const,
+          inputDigest: '0'.repeat(64),
+        },
+      },
+    ],
+    catalogEpoch: 'e1',
+    catalogRevision: '1',
+    attentionRevision: '1',
+  }));
+  const sourceWithAttention = createRemoteConversationSource('pc', test.remote);
+  const preview = sourceWithAttention.catalog.previewSession!({
+    source: { kind: 'desktop', connectionId: 'pc' },
+    sessionId: 's-question',
+  });
+  await sourceWithAttention.catalog.listAttention!({}, undefined, signal());
+  expect(preview.status?.getSnapshot()).toBe('awaiting-input');
+
+  jest.mocked(test.remote.listSessions).mockResolvedValueOnce({
+    items: [{ ...session, id: 's-question', pendingInteractionCount: 1 }],
+  });
+  await sourceWithAttention.catalog.listSessions({}, undefined, signal());
+  expect(preview.status?.getSnapshot()).toBe('awaiting-input');
+
+  jest.mocked(test.remote.listSessions).mockResolvedValueOnce({
+    items: [{ ...session, id: 's-question', pendingInteractionCount: 0 }],
+  });
+  await sourceWithAttention.catalog.listSessions({}, undefined, signal());
+  expect(preview.status?.getSnapshot()).toBeUndefined();
+  sourceWithAttention.dispose();
+
+  // Direct draft start forwards remoteEffort, while undelivered resend never leaks draft effort.
+  const {
+    items: [agent],
+  } = await test.source.catalog.listAgents(undefined, signal());
+  const {
+    items: [workspace],
+  } = await test.source.catalog.listWorkspaces!(agent.ref, undefined, signal());
+  const draft = await test.source.catalog.prepareDraft(
+    { agent: agent.ref, workspace: workspace.ref, draftId: 'd-effort' as DraftId },
+    signal(),
+  );
+  await draft.state.getSnapshot().start.execute({
+    parts: [{ type: 'text', text: 'Run high effort' }],
+    remoteEffort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
+  });
+  expect(test.remote.start).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      effort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
+    }),
+  );
+
+  draft.dispose();
+  test.source.dispose();
+});

@@ -28,6 +28,7 @@ import type {
 } from '@/backend/services/desktopConnections/DesktopSession';
 import {
   extendedAgentMethods,
+  getAdditiveExtensionParamCapability,
   getExtensionMethodCapability,
   isOptInAgentExtensionMethod,
   REMOTE_EXTENSION_CAPABILITIES,
@@ -161,9 +162,44 @@ type Observation = {
   protocolProjection?: AgentProjection;
   /** Session summary read from desktop storage by a conflict resync. */
   stored?: AgentSession;
+  /** Latest session returned directly by a mutation RPC, active until stream metadata advances past `base`. */
+  directSession?: {
+    base: AgentSession | undefined;
+    session: AgentSession;
+    cached?: { input: AgentSession; output: AgentSession };
+  };
   retryTimer?: ReturnType<typeof setTimeout>;
   retries?: number;
 };
+const OPTIONAL_SESSION_OVERLAY_KEYS = [
+  'workspaceKind',
+  'pinned',
+  'completedAt',
+  'linkedSource',
+  'lastActivityAt',
+  'deletedAt',
+  'pendingInteractionCount',
+  'followups',
+  'controls',
+] as const;
+
+function overlaySessionMetadata(session: AgentSession, source: AgentSession): AgentSession {
+  const next: Record<string, unknown> = {
+    ...session,
+    title: source.title,
+    workspaceId: source.workspaceId,
+    updatedAt: source.updatedAt,
+    ...(source.idleRevision ? { idleRevision: source.idleRevision } : {}),
+  };
+  for (const key of OPTIONAL_SESSION_OVERLAY_KEYS) {
+    if (key in source && (source as Record<string, unknown>)[key] !== undefined) {
+      next[key] = (source as Record<string, unknown>)[key];
+    } else {
+      delete next[key];
+    }
+  }
+  return next as AgentSession;
+}
 /**
  * The desktop can serve a checkpoint from a cached session that missed an out-of-run change, such
  * as an automatic title, while send admission checks storage. A newer idle summary read from
@@ -177,31 +213,7 @@ function withStoredSession(session: AgentSession, stored: AgentSession | undefin
     Date.parse(stored.updatedAt) <= Date.parse(session.updatedAt)
   )
     return session;
-  return {
-    ...session,
-    title: stored.title,
-    workspaceId: stored.workspaceId,
-    ...(stored.workspaceKind ? { workspaceKind: stored.workspaceKind } : {}),
-    updatedAt: stored.updatedAt,
-    idleRevision: stored.idleRevision,
-    ...('pinned' in stored && stored.pinned !== undefined ? { pinned: stored.pinned } : {}),
-    ...('completedAt' in stored && stored.completedAt !== undefined
-      ? { completedAt: stored.completedAt }
-      : {}),
-    ...('linkedSource' in stored && stored.linkedSource !== undefined
-      ? { linkedSource: stored.linkedSource }
-      : {}),
-    ...('lastActivityAt' in stored && stored.lastActivityAt !== undefined
-      ? { lastActivityAt: stored.lastActivityAt }
-      : {}),
-    ...('deletedAt' in stored && stored.deletedAt !== undefined
-      ? { deletedAt: stored.deletedAt }
-      : {}),
-    ...('followups' in stored && stored.followups !== undefined
-      ? { followups: stored.followups }
-      : {}),
-    ...('controls' in stored && stored.controls !== undefined ? { controls: stored.controls } : {}),
-  };
+  return overlaySessionMetadata(session, stored);
 }
 const targetSchema = z.object({
   scope: z.string(),
@@ -657,8 +669,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (this.stopped || this.lease.signal.aborted) throw new RemoteAgentError('CLOSED');
   }
   private onConnectionChanged() {
-    const nextState: Record<string, unknown> = { ...this.state, ...this.lease.getSnapshot() };
-    delete nextState.reason;
+    const { reason: _previousReason, ...previousState } = this.state;
+    const nextState: Record<string, unknown> = { ...previousState, ...this.lease.getSnapshot() };
     for (const capability of REMOTE_EXTENSION_CAPABILITIES) {
       delete this.extensionCapabilities[capability];
       delete nextState[capability];
@@ -707,7 +719,30 @@ export class RemoteAgentScope implements RemoteAgentSource {
     projection: AgentProjection,
     current: boolean,
   ) {
-    const session = withStoredSession(projection.session, observation.stored);
+    if (observation.directSession && observation.directSession.base !== projection.session) {
+      const base = observation.directSession.base;
+      const onlyHistoryRevisionChanged =
+        base !== undefined &&
+        base.sessionId === projection.session.sessionId &&
+        deepEqual({ ...base, historyRevision: '' }, { ...projection.session, historyRevision: '' });
+      if (onlyHistoryRevisionChanged) {
+        observation.directSession.base = projection.session;
+      } else {
+        observation.directSession = undefined;
+      }
+    }
+    const storedApplied = withStoredSession(projection.session, observation.stored);
+    let session: AgentSession;
+    if (observation.directSession) {
+      if (observation.directSession.cached?.input === storedApplied) {
+        session = observation.directSession.cached.output;
+      } else {
+        session = overlaySessionMetadata(storedApplied, observation.directSession.session);
+        observation.directSession.cached = { input: storedApplied, output: session };
+      }
+    } else {
+      session = storedApplied;
+    }
     const view = session === projection.session ? projection : { ...projection, session };
     const entry = this.cacheEntry(sessionId);
     this.readCache.setEpoch(entry, projection.cursor.streamEpoch);
@@ -761,6 +796,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.startObservation(sessionId, observation, true);
     const { session } = await this.track(this.request('agent.sessions.get', { sessionId }));
     if (this.stopped || this.observations.get(sessionId) !== observation) return;
+    observation.directSession = undefined;
     observation.stored = session;
     if (observation.projection && observation.snapshot?.current)
       this.publishObservation(sessionId, observation, observation.projection, true);
@@ -878,10 +914,12 @@ export class RemoteAgentScope implements RemoteAgentSource {
         )
           this.readCache.remove(this.cacheEntry(params.sessionId));
         if (error.reason === 'UPGRADE_REQUIRED') {
-          const capability = getExtensionMethodCapability(method);
+          const additiveCapability = getAdditiveExtensionParamCapability(method, params);
+          const capability = getExtensionMethodCapability(method) ?? additiveCapability;
           if (capability) this.setExtensionCapability(capability, false);
           if (
             !isOptInAgentExtensionMethod(method) &&
+            !additiveCapability &&
             method !== 'agent.avatars.read' &&
             method !== 'agent.models.list' &&
             !(method === 'agent.sessions.create' && 'model' in params)
@@ -909,11 +947,10 @@ export class RemoteAgentScope implements RemoteAgentSource {
     return projectAgentPage(page, this.avatarsSupported === true);
   }
   private applyUpdatedSession(sessionId: string, session: AgentSession) {
-    const entry = this.cacheEntry(sessionId);
-    this.readCache.put(entry, entry.generation, 'session', session);
     const observation = this.observations.get(sessionId);
     if (observation) {
       observation.stored = session;
+      observation.directSession = { base: observation.projection?.session, session };
       if (observation.projection) {
         this.publishObservation(
           sessionId,
@@ -921,13 +958,19 @@ export class RemoteAgentScope implements RemoteAgentSource {
           observation.projection,
           Boolean(observation.snapshot?.current),
         );
+      } else {
+        const entry = this.cacheEntry(sessionId);
+        this.readCache.put(entry, entry.generation, 'session', session);
       }
+    } else {
+      const entry = this.cacheEntry(sessionId);
+      this.readCache.put(entry, entry.generation, 'session', session);
     }
     const projected = projectSession(session);
     this.inferSessionCapabilities(projected);
     return projected;
   }
-  private async executeDirectCommand<
+  private executeDirectCommand<
     M extends Extract<
       DesktopAgentMethod,
       | 'agent.sessions.delete'
@@ -940,43 +983,95 @@ export class RemoteAgentScope implements RemoteAgentSource {
       | 'agent.followups.setPaused'
     >,
   >(method: M, params: Omit<DesktopParams<M>, 'commandId'>): Promise<CommandReceipt> {
-    const commandId = randomUUID();
-    let receipt: CommandReceipt = await this.request(method, {
-      ...params,
-      commandId,
-    } as DesktopParams<M>);
-    const deadline = Date.now() + DIRECT_COMMAND_TIMEOUT_MS;
-    let attempt = 0;
-    while (receipt.status === 'accepted') {
-      this.assertActive();
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        throw new RemoteAgentError(
-          'COMMAND_TIMEOUT',
-          true,
-          `Command ${method} did not settle before timeout`,
-          method,
+    this.assertActive();
+    return this.track(
+      this.withPreparation(async () => {
+        const commandId = randomUUID();
+        const validateReceipt = (next: CommandReceipt): CommandReceipt => {
+          if (next.commandId !== commandId || next.method !== method) {
+            throw new RemoteAgentError(
+              'PROTOCOL_ERROR',
+              false,
+              `Unexpected command receipt for ${method}`,
+              method,
+            );
+          }
+          return next;
+        };
+        let receipt = validateReceipt(
+          await this.request(method, {
+            ...params,
+            commandId,
+          } as DesktopParams<M>),
         );
-      }
-      const delay = Math.min(
-        remaining,
-        DIRECT_COMMAND_POLL_DELAYS_MS[Math.min(attempt, DIRECT_COMMAND_POLL_DELAYS_MS.length - 1)]!,
-      );
-      attempt += 1;
-      await sleepWithAbort(delay, this.lease.signal);
-      this.assertActive();
-      receipt = await this.request('agent.commands.get', { commandId });
-    }
-    if (receipt.status === 'rejected' || receipt.status === 'interrupted') {
-      throw new RemoteAgentError(
-        receipt.error?.reason ??
-          (receipt.status === 'interrupted' ? 'COMMAND_INTERRUPTED' : 'CONFLICT'),
-        false,
-        receipt.error?.message,
-        method,
-      );
-    }
-    return receipt;
+        if (receipt.status === 'accepted') {
+          const timeout = new AbortController();
+          const timer = setTimeout(() => timeout.abort(), DIRECT_COMMAND_TIMEOUT_MS);
+          const linked = linkAbortSignals([this.lease.signal, timeout.signal]);
+          const deadline = Date.now() + DIRECT_COMMAND_TIMEOUT_MS;
+          let attempt = 0;
+          try {
+            while (receipt.status === 'accepted') {
+              this.assertActive();
+              const remaining = deadline - Date.now();
+              if (remaining <= 0 || timeout.signal.aborted) {
+                throw new RemoteAgentError(
+                  'COMMAND_TIMEOUT',
+                  true,
+                  `Command ${method} did not settle before timeout`,
+                  method,
+                );
+              }
+              const delay = Math.min(
+                remaining,
+                DIRECT_COMMAND_POLL_DELAYS_MS[
+                  Math.min(attempt, DIRECT_COMMAND_POLL_DELAYS_MS.length - 1)
+                ]!,
+              );
+              attempt += 1;
+              await sleepWithAbort(delay, linked.signal);
+              this.assertActive();
+              if (timeout.signal.aborted) {
+                throw new RemoteAgentError(
+                  'COMMAND_TIMEOUT',
+                  true,
+                  `Command ${method} did not settle before timeout`,
+                  method,
+                );
+              }
+              try {
+                receipt = validateReceipt(
+                  await this.request('agent.commands.get', { commandId }, linked.signal),
+                );
+              } catch (error) {
+                if (timeout.signal.aborted && !this.stopped && !this.lease.signal.aborted) {
+                  throw new RemoteAgentError(
+                    'COMMAND_TIMEOUT',
+                    true,
+                    `Command ${method} did not settle before timeout`,
+                    method,
+                  );
+                }
+                throw error;
+              }
+            }
+          } finally {
+            clearTimeout(timer);
+            linked.dispose();
+          }
+        }
+        if (receipt.status === 'rejected' || receipt.status === 'interrupted') {
+          throw new RemoteAgentError(
+            receipt.error?.reason ??
+              (receipt.status === 'interrupted' ? 'COMMAND_INTERRUPTED' : 'CONFLICT'),
+            false,
+            receipt.error?.message,
+            method,
+          );
+        }
+        return receipt;
+      }),
+    );
   }
   async getAgent(agentId: string, sessionId: string | undefined, signal: AbortSignal) {
     const { agent } = await this.request(
@@ -1093,32 +1188,20 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (usesExtendedFilters && this.extensionCapabilities.sessionManagement === false) {
       throw new RemoteAgentError('UPGRADE_REQUIRED');
     }
-    try {
-      const page = await this.request(
-        'agent.sessions.list',
-        {
-          agentId,
-          cursor,
-          ...(options?.search ? { search: options.search } : {}),
-          ...(options?.inTrash ? { inTrash: true } : {}),
-        },
-        signal,
-      );
-      const items = page.items.map(projectSession);
-      if (options?.inTrash) this.setExtensionCapability('sessionManagement', true);
-      for (const item of items) this.inferSessionCapabilities(item);
-      return { items, next: page.nextCursor ?? undefined };
-    } catch (error) {
-      if (
-        usesExtendedFilters &&
-        error instanceof RemoteAgentError &&
-        (error.code === 'INVALID_PARAMS' || error.code === 'UPGRADE_REQUIRED')
-      ) {
-        this.setExtensionCapability('sessionManagement', false);
-        throw new RemoteAgentError('UPGRADE_REQUIRED', false, error.message, 'agent.sessions.list');
-      }
-      throw error;
-    }
+    const page = await this.request(
+      'agent.sessions.list',
+      {
+        agentId,
+        cursor,
+        ...(options?.search ? { search: options.search } : {}),
+        ...(options?.inTrash ? { inTrash: true } : {}),
+      },
+      signal,
+    );
+    const items = page.items.map(projectSession);
+    if (usesExtendedFilters) this.setExtensionCapability('sessionManagement', true);
+    for (const item of items) this.inferSessionCapabilities(item);
+    return { items, next: page.nextCursor ?? undefined };
   }
   async listAttention(
     input: { agentId?: string; kinds?: readonly RemoteAttentionKind[]; cursor?: string },
@@ -1197,34 +1280,48 @@ export class RemoteAgentScope implements RemoteAgentSource {
       canSteer: page.canSteer,
     };
   }
-  async enqueueFollowup(input: RemoteFollowupEnqueueInput) {
-    let prepared: Awaited<ReturnType<RemoteAttachmentDrafts['prepare']>> | undefined;
-    if (input.attachments?.length) {
-      if (this.extensionCapabilities.followups === false) {
-        throw new RemoteAgentError('UPGRADE_REQUIRED');
-      }
-      if (!this.state.preupload || !this.attachmentDrafts) {
-        throw new RemoteAgentError(
-          'ATTACHMENTS_UNSUPPORTED',
-          false,
-          'Desktop does not support attachment uploads for queued follow-ups',
-          'agent.followups.enqueue',
-        );
-      }
-      prepared = await this.attachmentDrafts.prepare(
-        `session:${input.sessionId}`,
-        { sessionId: input.sessionId },
-        input.attachments,
-      );
-    }
-    await this.executeDirectCommand('agent.followups.enqueue', {
-      sessionId: input.sessionId,
-      text: input.text,
-      ...(prepared ? { attachments: prepared.uploaded, selectionId: prepared.selectionId } : {}),
-      ...(input.mode ? { mode: input.mode } : {}),
-      ...(input.expectedExecutionId ? { expectedExecutionId: input.expectedExecutionId } : {}),
-    });
-    if (prepared) this.attachmentDrafts?.submitted(prepared.selectionId);
+  enqueueFollowup(input: RemoteFollowupEnqueueInput) {
+    this.assertActive();
+    return this.track(
+      this.withPreparation(async () => {
+        let prepared: Awaited<ReturnType<RemoteAttachmentDrafts['prepare']>> | undefined;
+        if (input.attachments?.length) {
+          if (this.extensionCapabilities.followups === false) {
+            throw new RemoteAgentError('UPGRADE_REQUIRED');
+          }
+          if (!this.state.preupload || !this.attachmentDrafts) {
+            throw new RemoteAgentError(
+              'ATTACHMENTS_UNSUPPORTED',
+              false,
+              'Desktop does not support attachment uploads for queued follow-ups',
+              'agent.followups.enqueue',
+            );
+          }
+          prepared = await this.attachmentDrafts.prepare(
+            `session:${input.sessionId}`,
+            { sessionId: input.sessionId },
+            input.attachments,
+          );
+        }
+        try {
+          await this.executeDirectCommand('agent.followups.enqueue', {
+            sessionId: input.sessionId,
+            text: input.text,
+            ...(prepared
+              ? { attachments: prepared.uploaded, selectionId: prepared.selectionId }
+              : {}),
+            ...(input.mode ? { mode: input.mode } : {}),
+            ...(input.expectedExecutionId
+              ? { expectedExecutionId: input.expectedExecutionId }
+              : {}),
+          });
+        } finally {
+          if (prepared && !this.stopped && !this.lease.signal.aborted) {
+            this.attachmentDrafts?.submitted(prepared.selectionId);
+          }
+        }
+      }),
+    );
   }
   async steerFollowup(input: {
     sessionId: string;
@@ -2131,11 +2228,43 @@ export class RemoteAgentScope implements RemoteAgentSource {
                   agentId: input.agentId,
                   workspace: input.workspace ?? { kind: 'registered', id: input.workspaceId! },
                   ...(input.model && { model: input.model }),
+                  ...(input.effort && { effort: input.effort }),
                 },
                 input.attachments,
               )
             : undefined;
-        const result = await this.actions.start(input, prepared);
+        if (
+          prepared &&
+          input.effort?.controlId &&
+          !deepEqual(prepared.createdWithEffort, input.effort) &&
+          this.extensionCapabilities.agentControls !== false
+        ) {
+          try {
+            await this.setSessionEffort({
+              sessionId: prepared.sessionId,
+              controlId: input.effort.controlId,
+              value: input.effort.value,
+              ...(input.effort.modelId ? { modelId: input.effort.modelId } : {}),
+            });
+          } catch (error) {
+            if (!(
+              error instanceof RemoteAgentError &&
+              ['UPGRADE_REQUIRED', 'CONFLICT', 'TARGET_UNAVAILABLE'].includes(error.code)
+            )) {
+              throw error;
+            }
+          }
+        }
+        const result = await this.actions.start(
+          input,
+          prepared
+            ? {
+                sessionId: prepared.sessionId,
+                selectionId: prepared.selectionId,
+                uploaded: prepared.uploaded,
+              }
+            : undefined,
+        );
         if (prepared) this.attachmentDrafts!.submitted(prepared.selectionId);
         if (
           !input.dispatch &&

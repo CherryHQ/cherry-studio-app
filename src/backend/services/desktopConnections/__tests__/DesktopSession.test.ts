@@ -781,4 +781,38 @@ describe('DesktopSession', () => {
       jest.useRealTimers();
     }
   });
+
+  it('maps JSON-RPC -32602 on v0.15 additive parameters to UPGRADE_REQUIRED without misclassifying base calls', async () => {
+    const channel = fakeChannel({
+      'connection.hello': () => ({ ...hello['connection.hello'](), agentFailureVersion: 1 }),
+      'agent.sessions.list': () => {
+        throw Object.assign(new Error('Invalid params'), { code: -32602 });
+      },
+      'agent.sessions.create': () => {
+        throw Object.assign(new Error('Invalid params'), { code: -32602 });
+      },
+    });
+    const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
+
+    await expect(session.request('agent.sessions.list', { search: 'hello' })).rejects.toMatchObject(
+      { name: 'RemoteFailureError', reason: 'UPGRADE_REQUIRED' },
+    );
+    await expect(session.request('agent.sessions.list', { inTrash: true })).rejects.toMatchObject({
+      name: 'RemoteFailureError',
+      reason: 'UPGRADE_REQUIRED',
+    });
+    await expect(
+      session.request('agent.sessions.create', {
+        commandId: 'cmd-1',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        effort: { value: 'high' },
+      }),
+    ).rejects.toMatchObject({ name: 'RemoteFailureError', reason: 'UPGRADE_REQUIRED' });
+    await expect(session.request('agent.sessions.list', {})).rejects.toMatchObject({
+      name: 'RemoteFailureError',
+      reason: 'INTERNAL',
+    });
+    session.close();
+  });
 });

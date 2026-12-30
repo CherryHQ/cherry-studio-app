@@ -60,6 +60,7 @@ import {
 import { ContextMenuLink, type ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 import {
   conversationHref,
+  type RemoteChatTarget,
   type TeamChatTarget,
   useConversationTarget,
   useOptionalChatSource,
@@ -515,6 +516,7 @@ function SidebarCurrentSessionList(props: SidebarSessionsProps) {
         {...props}
         activeChatSource={chatSource?.source}
         activePath={isSessionTreeEnabled ? path.items : noSessionPath}
+        openRemote={chatSource?.openRemote}
         openTeam={chatSource?.openTeam}
         selectedSessionId={selectedSessionId}
         sessionsEnabled={source.ref.kind === 'local' ? true : visible}
@@ -538,6 +540,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
   agentId,
   activeChatSource,
   activePath = noSessionPath,
+  openRemote,
   openTeam,
   selectedSessionId,
   sessionsEnabled = true,
@@ -550,6 +553,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
 }: {
   activeChatSource?: 'local' | 'remote' | 'team';
   activePath?: readonly ConversationSummary[];
+  openRemote?: (target: RemoteChatTarget) => void;
   openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
   sessionsEnabled?: boolean;
@@ -632,6 +636,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
             onSelect={onSelect}
             activeChatSource={activeChatSource}
             activePath={activePath}
+            openRemote={openRemote}
             openTeam={openTeam}
             selectedSessionId={selectedSessionId}
             retainRoot={retainRoot}
@@ -656,6 +661,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
               leading={leading}
               selected={id === overlaySelectedSessionId}
               activeChatSource={activeChatSource}
+              openRemote={openRemote}
               openTeam={openTeam}
               retainRoot={retainRoot}
             />
@@ -670,6 +676,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
           leading={leading}
           selected={id === selectedSessionId}
           activeChatSource={activeChatSource}
+          openRemote={openRemote}
           openTeam={openTeam}
           retainRoot={retainRoot}
         />
@@ -682,6 +689,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       isSessionTreeEnabled,
       leading,
       onSelect,
+      openRemote,
       openTeam,
       overlaySelectedSessionId,
       overlaySource,
@@ -702,6 +710,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       activeChatSource,
       activePath,
       canShowBranches,
+      openRemote,
       openTeam,
       overlaySelectedSessionId,
       overlaySource,
@@ -711,6 +720,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       activeChatSource,
       activePath,
       canShowBranches,
+      openRemote,
       openTeam,
       overlaySelectedSessionId,
       overlaySource,
@@ -875,6 +885,7 @@ type SidebarSessionTreeNodeProps = {
   hasFollowingSibling?: boolean;
   activeChatSource?: 'local' | 'remote' | 'team';
   activePath: readonly ConversationSummary[];
+  openRemote?: (target: RemoteChatTarget) => void;
   openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
   retainRoot?: RetainSessionRoot;
@@ -889,6 +900,7 @@ const SidebarSessionTreeNode = memo(function SidebarSessionTreeNode({
   hasFollowingSibling = false,
   activeChatSource,
   activePath,
+  openRemote,
   openTeam,
   selectedSessionId,
   retainRoot,
@@ -960,6 +972,7 @@ const SidebarSessionTreeNode = memo(function SidebarSessionTreeNode({
             }
             activeChatSource={activeChatSource}
             activePath={activePath}
+            openRemote={openRemote}
             openTeam={openTeam}
             selectedSessionId={selectedSessionId}
           />
@@ -984,6 +997,7 @@ const SidebarSessionTreeNode = memo(function SidebarSessionTreeNode({
       selectionKey={JSON.stringify([source.scope, session.ref.sessionId])}
       selected={id === selectedSessionId}
       activeChatSource={activeChatSource}
+      openRemote={openRemote}
       openTeam={openTeam}
       retainRoot={retainRoot}
       position={position}
@@ -1002,6 +1016,7 @@ function SidebarSessionChildren({
   ancestorContinuations,
   activeChatSource,
   activePath,
+  openRemote,
   openTeam,
   selectedSessionId,
 }: Omit<SidebarSessionTreeNodeProps, 'session' | 'hasFollowingSibling' | 'retainRoot'> & {
@@ -1066,6 +1081,7 @@ function SidebarSessionChildren({
           hasFollowingSibling={index < sessions.length - 1 || hasFooter}
           activeChatSource={activeChatSource}
           activePath={activePath}
+          openRemote={openRemote}
           openTeam={openTeam}
           selectedSessionId={selectedSessionId}
         />
@@ -1229,6 +1245,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   leading,
   selected,
   activeChatSource,
+  openRemote,
   openTeam,
   position,
   branch,
@@ -1241,6 +1258,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   leading?: ReactNode;
   selected: boolean;
   activeChatSource?: 'local' | 'remote' | 'team';
+  openRemote?: (target: RemoteChatTarget) => void;
   openTeam?: (target: TeamChatTarget) => void;
   position?: DrawerBranchPosition;
   branch?: DrawerBranchAction;
@@ -1251,7 +1269,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   const { alert } = useAlert();
   const { toast } = useToast();
   const source = useConversationSource();
-  const { navigateToSession, startNewConversation } = useSidebarActions('Sidebar session');
+  const { navigateToSession } = useSidebarActions('Sidebar session');
   const href = conversationHref(session.ref);
   const { rename, remove, pin, setCompleted, status } = useConversationPreview(session.ref, {
     includeDescendants: branch?.expanded === false,
@@ -1382,7 +1400,13 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
         }
         alert.confirm({
           title: t('session.deleteTitle'),
-          description: t(isLocal || isDesktop ? 'session.trashMessage' : 'session.deleteMessage'),
+          description: t(
+            isLocal
+              ? 'session.trashMessage'
+              : isDesktop
+                ? 'remoteAgent.session.deleteMessage'
+                : 'session.deleteMessage',
+          ),
           confirmLabel: t('common.delete'),
           role: 'destructive',
           onConfirm: () => {
@@ -1405,8 +1429,11 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
                     bindingId: session.ref.source.bindingId,
                     agentId: session.agentId,
                   });
-                } else if (isDesktop && selected && session.agentId) {
-                  startNewConversation({ source: session.ref.source, agentId: session.agentId });
+                } else if (session.ref.source.kind === 'desktop' && selected && openRemote) {
+                  openRemote({
+                    connectionId: session.ref.source.connectionId,
+                    ...(session.agentId ? { agentId: session.agentId } : {}),
+                  });
                 }
               })
               .catch(() => toast.show({ label: t('session.deleteFailed'), variant: 'danger' }));

@@ -23,8 +23,8 @@ const mockSourceListeners = new Set<() => void>();
 jest.mock('@/frontend/appShell/conversation', () => ({
   ...jest.requireActual('@/frontend/appShell/conversation'),
   useOptionalConversationSources: () => ({
-    peek: (ref: { kind: string; connectionId?: string }) =>
-      ref.kind === 'desktop' && ref.connectionId === 'pc-1' ? mockRemoteSource : undefined,
+    peekOpenDesktop: (connectionId: string) =>
+      connectionId === 'pc-1' ? mockRemoteSource : undefined,
     subscribe: (listener: () => void) => {
       mockSourceListeners.add(listener);
       return () => mockSourceListeners.delete(listener);

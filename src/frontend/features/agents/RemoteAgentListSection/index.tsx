@@ -1,6 +1,6 @@
 import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { ContentStack, PageContainer, StateRegion } from '@cherrystudio/ui/layout';
-import { useRouter } from 'expo-router';
+import { useIsFocused, useRouter } from 'expo-router';
 import { memo, useCallback, useMemo, useState } from 'react';
 
 import {
@@ -116,12 +116,13 @@ function RemoteAgentDirectoryBody({
 }) {
   const { t } = useI18n();
   const router = useRouter();
+  const isFocused = useIsFocused();
   const desktopConnections = useBackendModule('desktopConnections');
   const { availability } = useConversationSourceState();
-  useRemoteCatalogSync(availability.state === 'enabled');
+  useRemoteCatalogSync(isFocused && availability.state === 'enabled');
   const agents = useConversationAgents();
   useAutoLoadNextPage({
-    needsMore: agents.hasNextPage,
+    needsMore: isFocused && agents.hasNextPage,
     hasNextPage: agents.hasNextPage,
     isFetching: agents.isFetchingNextPage,
     hasError: agents.isError,
@@ -235,9 +236,10 @@ function RemoteAgentDirectoryBody({
         context={undefined}
         emptyTitle={t('remoteAgent.noAgents')}
         errorTitle={t('remoteAgent.loadFailed')}
+        hideEmpty={showStatusNotice && !agents.data}
         isError={Boolean(agents.isError && !agents.data)}
         isFiltering={isFiltering}
-        isLoading={Boolean(agents.isPending)}
+        isLoading={Boolean(agents.isLoading)}
         items={filteredAgents}
         listHeader={listHeader}
         loadingAccessibilityLabel={t('remoteAgent.loading')}

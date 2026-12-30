@@ -2505,6 +2505,7 @@
   "remoteAgent.serviceTier.flex": "Гибкий",
   "remoteAgent.serviceTier.standard": "Стандартный",
   "remoteAgent.serviceTier.title": "Уровень обслуживания",
+  "remoteAgent.session.deleteMessage": "Сессия и её сообщения будут перемещены в корзину на компьютере.",
   "remoteAgent.session.markActive": "Отметить как активную",
   "remoteAgent.session.markCompleted": "Отметить как завершённую",
   "remoteAgent.session.pin": "Закрепить",

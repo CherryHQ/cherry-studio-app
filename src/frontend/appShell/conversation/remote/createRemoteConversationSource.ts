@@ -1,6 +1,8 @@
 import type {
   RemoteAgentSource,
   RemoteAttachment,
+  RemoteAttentionItem,
+  RemoteEffortSelection,
   RemoteModelSelection,
   RemoteStartOperation,
   RemoteWorkspaceSelection,
@@ -111,6 +113,29 @@ export function createRemoteConversationSource(
     if (next === undefined) sessionStatuses.delete(sessionId);
     else sessionStatuses.set(sessionId, next);
     for (const listener of statusListeners.get(sessionId) ?? []) listener();
+  };
+  const applyAttentionStatuses = (items: readonly RemoteAttentionItem[]) => {
+    if (disposed) return;
+    const nextStatuses = new Map<string, ConversationListStatus>();
+    for (const item of items) {
+      if (item.kind === 'interaction') {
+        nextStatuses.set(
+          item.sessionId,
+          item.interaction.kind === 'question' ? 'awaiting-input' : 'awaiting-approval',
+        );
+      } else if (!nextStatuses.has(item.sessionId)) {
+        nextStatuses.set(
+          item.sessionId,
+          item.status === 'awaiting-approval' ? 'awaiting-approval' : 'running',
+        );
+      }
+    }
+    for (const existingId of [...sessionStatuses.keys()]) {
+      if (!nextStatuses.has(existingId)) setSessionStatus(existingId, undefined);
+    }
+    for (const [sessionId, nextStatus] of nextStatuses) {
+      setSessionStatus(sessionId, nextStatus);
+    }
   };
   const getSessionStatusReadable = (
     sessionId: string,
@@ -261,27 +286,7 @@ export function createRemoteConversationSource(
         remote.getState().attention !== false &&
         Boolean(remote.listAttention && remote.syncCatalog),
       reconcileAttentionStatuses: (items) => {
-        if (disposed) return;
-        const nextStatuses = new Map<string, ConversationListStatus>();
-        for (const item of items) {
-          if (item.kind === 'interaction') {
-            nextStatuses.set(
-              item.sessionId,
-              item.interaction.kind === 'question' ? 'awaiting-input' : 'awaiting-approval',
-            );
-          } else if (!nextStatuses.has(item.sessionId)) {
-            nextStatuses.set(
-              item.sessionId,
-              item.status === 'awaiting-approval' ? 'awaiting-approval' : 'running',
-            );
-          }
-        }
-        for (const existingId of [...sessionStatuses.keys()]) {
-          if (!nextStatuses.has(existingId)) setSessionStatus(existingId, undefined);
-        }
-        for (const [sessionId, nextStatus] of nextStatuses) {
-          setSessionStatus(sessionId, nextStatus);
-        }
+        applyAttentionStatuses(items);
       },
       listAttention: ({ agent, kinds }, cursor, signal) =>
         read(signal, async () => {
@@ -299,26 +304,7 @@ export function createRemoteConversationSource(
             signal,
           );
           if (!cursor && !agentId && !kinds?.length && !page.next) {
-            const nextStatuses = new Map<string, ConversationListStatus>();
-            for (const item of page.items) {
-              if (item.kind === 'interaction') {
-                nextStatuses.set(
-                  item.sessionId,
-                  item.interaction.kind === 'question' ? 'awaiting-input' : 'awaiting-approval',
-                );
-              } else if (!nextStatuses.has(item.sessionId)) {
-                nextStatuses.set(
-                  item.sessionId,
-                  item.status === 'awaiting-approval' ? 'awaiting-approval' : 'running',
-                );
-              }
-            }
-            for (const existingId of [...sessionStatuses.keys()]) {
-              if (!nextStatuses.has(existingId)) setSessionStatus(existingId, undefined);
-            }
-            for (const [sessionId, nextStatus] of nextStatuses) {
-              setSessionStatus(sessionId, nextStatus);
-            }
+            applyAttentionStatuses(page.items);
           }
           return {
             items: page.items,
@@ -542,10 +528,13 @@ export function createRemoteConversationSource(
           for (const session of page.items) {
             if (inTrash) continue;
             if ((session.pendingInteractionCount ?? 0) > 0) {
-              setSessionStatus(session.id, 'awaiting-approval');
+              if (sessionStatuses.get(session.id) !== 'awaiting-input') {
+                setSessionStatus(session.id, 'awaiting-approval');
+              }
             } else if (
               session.pendingInteractionCount === 0 &&
-              sessionStatuses.get(session.id) === 'awaiting-approval'
+              (sessionStatuses.get(session.id) === 'awaiting-approval' ||
+                sessionStatuses.get(session.id) === 'awaiting-input')
             ) {
               setSessionStatus(session.id, undefined);
             }
@@ -613,8 +602,10 @@ export function createRemoteConversationSource(
                 agentId: target.agentId,
                 workspace: target.workspace,
                 ...modelParam(target.model),
-                ...(remote.getState().agentControls !== false && input.effort
-                  ? { effort: input.effort }
+                ...(!replaceStartId &&
+                remote.getState().agentControls !== false &&
+                value.remoteEffort
+                  ? { effort: value.remoteEffort }
                   : {}),
                 ...(replaceStartId && { replaceStartId }),
                 ...preparedInput,
@@ -723,11 +714,20 @@ export function createRemoteConversationSource(
             cachedPendingStart = undefined;
           }
           const pendingStart = cachedPendingStart?.value;
-          const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) => {
+          const stage = (
+            files: RemoteAttachment[],
+            model?: RemoteModelSelection,
+            effort?: RemoteEffortSelection,
+          ) => {
             assertDraft();
             remote.stageAttachments!(
               attachmentKey,
-              { agentId, workspace: target.workspace!, ...modelParam(model) },
+              {
+                agentId,
+                workspace: target.workspace!,
+                ...modelParam(model),
+                ...(effort && remote.getState().agentControls !== false ? { effort } : {}),
+              },
               files,
             );
           };
@@ -746,7 +746,7 @@ export function createRemoteConversationSource(
               remote.stageAttachments
                 ? {
                     draft: staged,
-                    stage: (files) => stage(files, target.model),
+                    stage: (files, options) => stage(files, target.model, options?.effort),
                     ...(staged?.canReviseModel && {
                       reviseModel: (model?: RemoteModelSelection) =>
                         stage(

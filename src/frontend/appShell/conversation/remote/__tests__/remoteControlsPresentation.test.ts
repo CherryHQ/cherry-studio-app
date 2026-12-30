@@ -284,7 +284,7 @@ describe('remoteControlsPresentation', () => {
     });
     expect(optimisticSessionEffort).toMatchObject({
       value: 'high',
-      enabled: false,
+      enabled: true,
     });
 
     const connectingSessionEffort = resolveRemoteComposerEffortState({
@@ -303,5 +303,23 @@ describe('remoteControlsPresentation', () => {
       setSessionEffort,
     });
     expect(connectingSessionEffort?.enabled).toBe(false);
+
+    const boundAgentModelState = resolveRemoteComposerModelState({
+      existing: false,
+      agent: {
+        ref: 'agent:1' as AgentRef,
+        id: 'agent-1',
+        name: 'Codex',
+        configuration: 'available',
+        modelIdentity: { providerId: 'openai', modelId: 'gpt-5.4-codex' },
+        modelName: 'GPT-5.4 Codex',
+      },
+      boundTargetModel: { providerId: 'openai', modelId: 'gpt-5.4-codex' },
+      hasBoundTarget: true,
+      draftCanSelect: true,
+      draftDisabled: true,
+      isUpdatingModel: false,
+    });
+    expect(boundAgentModelState.name).toBe('GPT-5.4 Codex');
   });
 });

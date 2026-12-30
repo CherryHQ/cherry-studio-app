@@ -2433,6 +2433,7 @@
   "remoteAgent.serviceTier.flex": "彈性",
   "remoteAgent.serviceTier.standard": "標準",
   "remoteAgent.serviceTier.title": "服務等級",
+  "remoteAgent.session.deleteMessage": "會話及其訊息將移至電腦端的回收站。",
   "remoteAgent.session.markActive": "標記為進行中",
   "remoteAgent.session.markCompleted": "標記為已完成",
   "remoteAgent.session.pin": "釘選",

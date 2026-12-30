@@ -208,15 +208,6 @@ export function resolveRemoteComposerModelState({
   }
 
   const identity = (hasBoundTarget ? boundTargetModel : selectedModel) ?? agent?.modelIdentity;
-  const name =
-    hasBoundTarget && boundTargetModel
-      ? boundTargetModel.modelId === selectedModel?.modelId &&
-        boundTargetModel.providerId === selectedModel?.providerId
-        ? selectedModel.name
-        : boundTargetModel.modelId
-      : hasBoundTarget
-        ? (agent?.modelName ?? undefined)
-        : (selectedModel?.name ?? agent?.modelName ?? undefined);
   const matchesSelected = Boolean(
     identity &&
     selectedModel &&
@@ -229,6 +220,16 @@ export function resolveRemoteComposerModelState({
     agent.modelIdentity.providerId === identity.providerId &&
     agent.modelIdentity.modelId === identity.modelId,
   );
+  const name =
+    hasBoundTarget && boundTargetModel
+      ? matchesSelected && selectedModel
+        ? selectedModel.name
+        : matchesAgent && agent?.modelName
+          ? agent.modelName
+          : boundTargetModel.modelId
+      : hasBoundTarget
+        ? (agent?.modelName ?? undefined)
+        : (selectedModel?.name ?? agent?.modelName ?? undefined);
   const displayModel: RemoteModelDisplayIdentity | undefined =
     identity && name
       ? {
@@ -312,8 +313,7 @@ export function resolveRemoteComposerEffortState({
     const enabled =
       Boolean(setSessionEffort) &&
       setSessionEffort!.availability.state === 'enabled' &&
-      !runtimeBlocked &&
-      !pendingEffort;
+      !runtimeBlocked;
     return {
       options,
       value,

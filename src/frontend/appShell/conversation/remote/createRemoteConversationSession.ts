@@ -341,6 +341,7 @@ export function createRemoteConversationSession(
   const cancelAction = createActionProjector<void, void>();
   function createSessionActionProjector<Input, Result = void>(options?: {
     onSuccess?: (result: Result) => void;
+    keepEnabledWhilePending?: boolean;
   }) {
     let cached: {
       availability: Availability;
@@ -351,17 +352,18 @@ export function createRemoteConversationSession(
       supported: boolean,
       requiresIdle: boolean,
       run: (input: Input) => Promise<Result>,
-      isBusy = false,
+      isBusy: boolean | (() => boolean) = false,
     ): ConversationAction<Input, void> | undefined => {
       if (!supported) {
         cached = null;
         return undefined;
       }
+      const checkBusy = () => (typeof isBusy === 'function' ? isBusy() : isBusy);
       const sourceAvailability = remoteAvailability(source.getState(), disposed);
       const availability: Availability =
         sourceAvailability.state === 'disabled'
           ? sourceAvailability
-          : pending.has(key) || (requiresIdle && isBusy)
+          : (!options?.keepEnabledWhilePending && pending.has(key)) || (requiresIdle && checkBusy())
             ? { state: 'disabled', reason: 'busy' }
             : !latest?.current && requiresIdle
               ? { state: 'disabled', reason: 'synchronizing' }
@@ -374,15 +376,14 @@ export function createRemoteConversationSession(
         execute: async (input) => {
           try {
             assertCurrent();
-            if (pending.has(key) || (requiresIdle && (isBusy || !latest?.current))) {
+            if (pending.has(key) || (requiresIdle && (checkBusy() || !latest?.current))) {
               return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
             }
             pending.add(key);
-            publish();
+            if (!options?.keepEnabledWhilePending) publish();
             const result = await run(input);
             if (!disposed && options?.onSuccess) {
               options.onSuccess(result);
-              publish();
             }
             return { state: 'applied', value: undefined };
           } catch (error) {
@@ -417,7 +418,7 @@ export function createRemoteConversationSession(
       modelId?: string;
     },
     RemoteSessionView
-  >({ onSuccess: applyUpdatedSession });
+  >({ onSuccess: applyUpdatedSession, keepEnabledWhilePending: true });
   const setConfigOptionAction = createSessionActionProjector<
     {
       configId: string;
@@ -633,7 +634,8 @@ export function createRemoteConversationSession(
     } else {
       previousUndelivered = undefined;
     }
-    const hasActiveExecution = Boolean(latest?.executions.some(canCancelExecution));
+    const isSessionBusy = () =>
+      Boolean(latest?.executions.some(canCancelExecution)) || isSendQueued();
     const supportsControls =
       sourceState.agentControls !== false &&
       (sourceState.agentControls === true || Boolean(session.controls));
@@ -642,21 +644,21 @@ export function createRemoteConversationSession(
       supportsControls && Boolean(source.setSessionModel),
       true,
       (model) => source.setSessionModel!(ref.sessionId, model),
-      hasActiveExecution || isSendQueued(),
+      isSessionBusy,
     );
     const setEffort = setEffortAction(
       'control:setEffort',
       supportsControls && Boolean(source.setSessionEffort),
       true,
       (input) => source.setSessionEffort!({ sessionId: ref.sessionId, ...input }),
-      hasActiveExecution || isSendQueued(),
+      isSessionBusy,
     );
     const setConfigOption = setConfigOptionAction(
       'control:setConfigOption',
       supportsControls && Boolean(source.setSessionConfigOption),
       true,
       (input) => source.setSessionConfigOption!({ sessionId: ref.sessionId, ...input }),
-      hasActiveExecution || isSendQueued(),
+      isSessionBusy,
     );
     const prepareControls = prepareControlsAction(
       'control:prepareControls',
@@ -670,7 +672,7 @@ export function createRemoteConversationSession(
       sourceState.sessionManagement === true && Boolean(source.setSessionWorkspace),
       true,
       (workspace) => source.setSessionWorkspace!(ref.sessionId, workspace),
-      hasActiveExecution || isSendQueued(),
+      isSessionBusy,
     );
     const supportsFollowups =
       sourceState.followups !== false &&

@@ -457,3 +457,96 @@ test('suppresses duplicate runtime preset subtitle and uses large height for eff
   const effortPicker = renderer.root.findByProps({ testID: 'remote-agent-effort-picker' });
   expect(effortPicker.props.size).toBe('large');
 });
+
+test('resets open sub-sheet on close and leaves permission picker unselected when currentMode is missing', () => {
+  jest.mocked(useRemoteAgentDetail).mockReturnValue({
+    detail: {
+      id: 'agent-1',
+      agentType: 'local',
+      name: 'ACP Agent',
+      model: null,
+      modelDefaultKind: 'native-default',
+      permission: {
+        status: 'available',
+        options: [
+          { value: 'default', mode: 'default', name: 'Ask' },
+          { value: 'auto', mode: 'auto', name: 'Auto' },
+        ],
+      },
+    },
+    supported: true,
+    canEdit: true,
+    isLoading: false,
+    isError: false,
+    isUpdating: false,
+    refetch: jest.fn(),
+    updateControls: jest.fn(),
+  });
+
+  act(() => {
+    renderer = create(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open />);
+  });
+
+  const permissionPicker = renderer.root.findByProps({ testID: 'remote-agent-permission-picker' });
+  expect(permissionPicker.props.selectedValue).toBeUndefined();
+
+  // Open model sub-sheet -> parent BottomSheet becomes inactive.
+  act(() => {
+    renderer.root.findByProps({ testID: 'remote-agent-detail-model' }).props.onPress();
+  });
+  expect(renderer.root.findByProps({ testID: 'remote-agent-detail-sheet' }).props.active).toBe(
+    false,
+  );
+
+  // Close and reopen parent sheet -> sub-sheet resets and parent is active again.
+  act(() => {
+    renderer.update(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open={false} />);
+  });
+  act(() => {
+    renderer.update(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open />);
+  });
+  expect(renderer.root.findByProps({ testID: 'remote-agent-detail-sheet' }).props.active).toBe(
+    true,
+  );
+  expect(renderer.root.findByType('RemoteModelPickerMock' as never).props.open).toBe(false);
+
+  // Opening permission picker and losing editability (e.g. disconnect) closes the picker cleanly.
+  act(() => {
+    renderer.root.findByProps({ testID: 'remote-agent-detail-permission' }).props.onPress();
+  });
+  expect(renderer.root.findByProps({ testID: 'remote-agent-permission-picker' }).props.open).toBe(
+    true,
+  );
+  jest.mocked(useRemoteAgentDetail).mockReturnValue({
+    detail: {
+      id: 'agent-1',
+      agentType: 'local',
+      name: 'ACP Agent',
+      model: null,
+      modelDefaultKind: 'native-default',
+      permission: {
+        status: 'available',
+        options: [
+          { value: 'default', mode: 'default', name: 'Ask' },
+          { value: 'auto', mode: 'auto', name: 'Auto' },
+        ],
+      },
+    },
+    supported: true,
+    canEdit: false,
+    isLoading: false,
+    isError: false,
+    isUpdating: false,
+    refetch: jest.fn(),
+    updateControls: jest.fn(),
+  });
+  act(() => {
+    renderer.update(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open />);
+  });
+  expect(renderer.root.findByProps({ testID: 'remote-agent-permission-picker' }).props.open).toBe(
+    false,
+  );
+  expect(renderer.root.findByProps({ testID: 'remote-agent-detail-sheet' }).props.active).toBe(
+    true,
+  );
+});

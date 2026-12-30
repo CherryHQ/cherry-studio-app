@@ -66,6 +66,32 @@ describe('remoteControls helpers', () => {
     expect(resolveRemoteEffortSelection(codexCatalog, 'high')).toBe('high');
     expect(resolveRemoteEffortSelection(codexCatalog, 'HIGH')).toBe('high');
     expect(resolveRemoteEffortSelection(codexCatalog, 'max')).toBe('xhigh');
+    expect(resolveRemoteEffortSelection(codexCatalog, 'unknown-custom')).toBe('medium');
+    expect(
+      resolveRemoteEffortSelection(
+        {
+          defaultValue: 'medium',
+          options: [
+            { value: 'none', name: 'None' },
+            { value: 'medium', name: 'Medium' },
+          ],
+        },
+        'off',
+      ),
+    ).toBe('none');
+    expect(
+      resolveRemoteEffortSelection(
+        {
+          defaultValue: 'medium',
+          options: [
+            { value: 'off', name: 'Off' },
+            { value: 'low', name: 'Low' },
+            { value: 'medium', name: 'Medium' },
+          ],
+        },
+        'none',
+      ),
+    ).toBe('off');
     expect(resolveRemoteEffortSelection(codexCatalog, undefined)).toBe('medium');
 
     expect(buildDraftEffortSelection(codexCatalog, 'xhigh', 'gpt-5.4')).toEqual({

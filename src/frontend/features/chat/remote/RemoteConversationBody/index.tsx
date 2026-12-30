@@ -322,7 +322,6 @@ export function RemoteConversationBody({
     selectedWorkspace?.ref,
     activeDraftId,
     modelSelection.model,
-    draftEffort.selection,
   );
   const activePending = existing ? snapshot.pendingSubmission : draft.state?.pendingSubmission;
   const pendingAlreadyVisible = isPendingRemoteSubmissionVisible(activePending, messages);
@@ -503,6 +502,7 @@ export function RemoteConversationBody({
                   agent={agent}
                   agentAvatarUri={assistantAvatarUri}
                   controls={existing ? snapshot.controls : undefined}
+                  draftEffortSelection={draftEffort.selection}
                   draftEffortValue={draftEffort.value}
                   onSelectDraftEffort={draftEffort.select}
                   selectedModel={modelSelection.model}
@@ -517,7 +517,9 @@ export function RemoteConversationBody({
                   isSessionEmpty={Boolean(
                     existing &&
                     messages.length === 0 &&
+                    !pendingSend &&
                     history &&
+                    !history.error &&
                     !history.hasOlderMessages &&
                     !history.isLoadingInitial,
                   )}

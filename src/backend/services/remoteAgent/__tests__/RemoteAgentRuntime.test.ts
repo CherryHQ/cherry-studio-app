@@ -471,7 +471,7 @@ it('forwards all extension RemoteAgentSource methods and rejects calls after dis
   const scope = mockScopes[0]!;
   const abort = signal();
 
-  const forwardedCalls: Array<[keyof typeof source, () => unknown]> = [
+  const forwardedCalls: [keyof typeof source, () => unknown][] = [
     ['getAgent', () => source.getAgent!('agent-1', 'session-1', abort)],
     [
       'updateAgentControls',
