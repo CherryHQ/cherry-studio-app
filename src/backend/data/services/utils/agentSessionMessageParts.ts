@@ -262,6 +262,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   )
     throw new AgentSessionPartInvariantError(
       `Expected one distinct non-negative integer sequence per part of message ${messageId}.`,
+      'invalid_part_sequence',
     );
 
   const message = agentSessionMessageTable;
@@ -272,6 +273,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   if (owner?.sessionId !== sessionId)
     throw new AgentSessionPartInvariantError(
       `Message ${messageId} does not belong to session ${sessionId}.`,
+      'message_session_mismatch',
     );
 
   const table = agentSessionMessagePartTable;
@@ -298,6 +300,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   if (ids.length !== parts.length || kept.size !== ids.length)
     throw new AgentSessionPartInvariantError(
       `Expected one distinct storage ID per part of message ${messageId}.`,
+      'invalid_storage_ids',
     );
   const bodies = parts.map((part, index) =>
     MessagePartBody.fromPart(
@@ -315,6 +318,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   if (collision)
     throw new AgentSessionPartInvariantError(
       `Part ${collision.id} belongs to another message or session.`,
+      'part_id_collision',
     );
 
   const output = agentSessionToolOutputTable;
@@ -334,6 +338,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
     if (!stored)
       throw new AgentSessionPartInvariantError(
         `Deferred output is missing for part ${ref.partId}.`,
+        'missing_deferred_output',
       );
   }
   if (replace) {
@@ -345,6 +350,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   } else if (existing.some(({ id, seq }) => !kept.has(id) && seqSet.has(seq))) {
     throw new AgentSessionPartInvariantError(
       `Incremental write overlaps an untouched part of message ${messageId}.`,
+      'incremental_seq_overlap',
     );
   }
 

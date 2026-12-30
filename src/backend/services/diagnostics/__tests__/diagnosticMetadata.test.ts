@@ -1,3 +1,4 @@
+import { AgentSessionPartInvariantError } from '@/backend/data/services/utils/MessagePartBody';
 import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
 import { ManagedTextError } from '@/backend/services/file/text';
 import { HttpError } from '@/backend/services/http';
@@ -1561,3 +1562,44 @@ test.each([
     ).toEqual(expectedFacts);
   },
 );
+
+test('preserves closed AgentSessionPartInvariantError reasons and save warning template without leaking IDs', () => {
+  const error = new AgentSessionPartInvariantError(
+    'Oversized output is stored inline for part secret-part-id.',
+    'inline_oversized_output',
+  );
+  const attributes = traceErrorAttributes(error);
+  expect(attributes).toMatchObject({
+    'error.type': 'AgentSessionPartInvariantError',
+    'error.code': 'inline_oversized_output',
+  });
+  expect(JSON.stringify(attributes)).not.toContain('secret-part-id');
+
+  const log = projectDiagnosticLog(
+    createLogRecord(
+      'warn',
+      'Could not save completed Agent message parts',
+      'DurableAgentHost',
+      {},
+      [error, { sessionId: 'session-1', turnId: 'turn-1', messageId: 'secret-message' }],
+    ),
+  );
+  expect(log?.message).toBe('Could not save completed Agent message parts');
+  expect(log?.facts).toMatchObject({
+    sessionId: 'session-1',
+    turnId: 'turn-1',
+    'error.type': 'AgentSessionPartInvariantError',
+    'error.code': 'inline_oversized_output',
+  });
+  expect(JSON.stringify(log)).not.toContain('secret-part-id');
+  expect(JSON.stringify(log)).not.toContain('secret-message');
+
+  // Re-projection at archive export must preserve the closed reason and template without raw IDs.
+  const exported = log
+    ? projectDiagnosticLog(log as unknown as Record<string, unknown>)
+    : undefined;
+  expect(exported?.message).toBe('Could not save completed Agent message parts');
+  expect(exported?.facts).toEqual(log?.facts);
+  expect(JSON.stringify(exported)).not.toContain('secret-part-id');
+  expect(JSON.stringify(exported)).not.toContain('secret-message');
+});
