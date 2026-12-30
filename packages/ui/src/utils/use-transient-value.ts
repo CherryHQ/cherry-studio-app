@@ -28,6 +28,9 @@ export function useTransientValue<T>(durationMs: number, resetKey?: unknown): Tr
   }
 
   const clear = useCallback(() => {
+    // Touch handlers can clear feedback on every gesture. Dispatching the same
+    // empty value still queues a React update until the owner renders again.
+    if (timerRef.current === undefined) return;
     clearTimeout(timerRef.current);
     timerRef.current = undefined;
     setValue(undefined);

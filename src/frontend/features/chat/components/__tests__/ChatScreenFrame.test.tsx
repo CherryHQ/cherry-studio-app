@@ -22,6 +22,8 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useComposerExpansion: () => ({ state: mockExpansionState }),
 }));
 
+jest.mock('expo-router', () => ({ useIsFocused: () => true, useIsPreview: () => false }));
+
 jest.mock('expo-router/react-navigation', () => ({
   useHeaderHeight: () => mockUseHeaderHeight(),
 }));

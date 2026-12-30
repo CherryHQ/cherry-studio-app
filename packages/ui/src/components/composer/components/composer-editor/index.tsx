@@ -12,7 +12,14 @@ import {
   useRef,
   useState,
 } from 'react';
-import { type LayoutChangeEvent, Platform, Pressable, View, type ViewInstance } from 'react-native';
+import {
+  I18nManager,
+  type LayoutChangeEvent,
+  Platform,
+  Pressable,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -28,7 +35,9 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { ConversationReadingContext, readingInset } from '../../../../layout/reading-dock';
 import { duration, easing } from '../../../../motion';
+import { useCommittedCallback } from '../../../../utils/use-committed-callback';
 import type { ComposerInputProps } from '../../composer.types';
 import {
   type ComposerFieldFocusRect,
@@ -128,6 +137,8 @@ export function ComposerEditor({
   testID?: string;
 }>) {
   const expansion = useComposerExpansion();
+  const readingProgress = use(ConversationReadingContext)?.progress;
+  const direction = I18nManager.isRTL ? -1 : 1;
   const composerFocus = use(ComposerFocusContext);
   const composerMorph = use(ComposerMorphContext);
   const restingTrailingActionCount = trailingOverride ?? (use(ComposerSeparateStopContext) ? 2 : 1);
@@ -168,22 +179,22 @@ export function ComposerEditor({
   const lastEditingTarget = useSharedValue(isInputActive);
   const activeProgress = useSharedValue(isInputActive ? 1 : 0);
 
-  const beginMorphOpen = useCallback(() => {
+  const beginMorphOpen = useCommittedCallback(() => {
     editingTargetRef.current = true;
     if (isMorphHeldRef.current) {
       isMorphHeldSignal.set(true);
     }
     setMorphHeld(true);
-  }, [isMorphHeldSignal, setMorphHeld]);
+  });
 
-  const beginMorphClose = useCallback(() => {
+  const beginMorphClose = useCommittedCallback(() => {
     editingTargetRef.current = false;
-  }, []);
+  });
 
-  const finishMorphClose = useCallback(() => {
+  const finishMorphClose = useCommittedCallback(() => {
     if (editingTargetRef.current) return;
     setMorphHeld(false);
-  }, [setMorphHeld]);
+  });
 
   useLayoutEffect(() => {
     isMorphHeldRef.current = isMorphHeld;
@@ -436,6 +447,7 @@ export function ComposerEditor({
     return {
       opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
       transform: [
+        { translateX: readingProgress ? direction * readingInset(readingProgress.get()) : 0 },
         { translateY: shift === 0 ? 0 : shift },
         { scale: interpolate(p, [0, 0.55], [1, 0.92], Extrapolation.CLAMP) },
       ],
@@ -473,7 +485,9 @@ export function ComposerEditor({
       [0, 1],
       Extrapolation.CLAMP,
     );
-    const offsetX = isMorphHeldSignal.get() ? (1 - horizontalProgress) * restingFieldLeft : 0;
+    const readingShift = readingProgress ? direction * readingInset(readingProgress.get()) : 0;
+    const offsetX =
+      readingShift + (isMorphHeldSignal.get() ? (1 - horizontalProgress) * restingFieldLeft : 0);
     return {
       transform: [{ translateX: offsetX === 0 ? 0 : offsetX }, { translateY: 0 }],
     };
@@ -626,10 +640,17 @@ export function ComposerEditorLeading({
   children,
   reserveSpace,
 }: PropsWithChildren<{ reserveSpace?: boolean }>) {
+  const readingProgress = use(ConversationReadingContext)?.progress;
+  const direction = I18nManager.isRTL ? -1 : 1;
+  const leadingStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: readingProgress ? direction * readingInset(readingProgress.get()) : 0 },
+    ],
+  }));
   return (
-    <View className="shrink-0" pointerEvents="box-none">
+    <Animated.View className="shrink-0" pointerEvents="box-none" style={leadingStyle}>
       {children ?? (reserveSpace ? <View className="w-8 shrink-0" /> : null)}
-    </View>
+    </Animated.View>
   );
 }
 

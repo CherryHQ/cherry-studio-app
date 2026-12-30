@@ -66,6 +66,8 @@ export const duration = {
   loupeBloom: 85,
   loupeHold: 140,
   loupeSettle: 220,
+  /** Full travel of the chat button and composer, including their shared recoil. */
+  readingDock: 470,
   /** Tactile press-in and crisp micro-state swaps. */
   instant: 120,
   /** Cross-fades, and anything that should be over before a shape settles. */

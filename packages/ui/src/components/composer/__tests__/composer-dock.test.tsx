@@ -1,9 +1,11 @@
-import { Profiler, useEffect } from 'react';
+import { type ContextType, Profiler, useEffect } from 'react';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ConversationFrame } from '../../../layout/conversation-frame';
+import { NavigationReadingContext } from '../../../layout/reading-dock';
+import { ReadingProvider } from '../../navigation-dock/reading-provider';
 import { ProgressiveBlur } from '../../progressive-blur';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import { ComposerEditor } from '../components/composer-editor';
@@ -259,6 +261,80 @@ describe('Composer.Dock', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('shares the row only with a resting chat editor and leaves the transcript inset intact', () => {
+    mockKeyboardProgress = 0;
+    const compactDockHeight = cell(126);
+    const dockLift = cell(0);
+    const contentInset = cell(0);
+    mockExpansion = compactExpansion(cell(0), { compactDockHeight, dockLift, contentInset });
+    const editingActive = cell(false);
+    let reading!: NonNullable<ContextType<typeof NavigationReadingContext>>;
+    const renderDock = (hasDraft = false, hidden = false) => (
+      <ReadingProvider enabled expandLabel="Show menu">
+        <NavigationReadingContext.Consumer>
+          {(value) => {
+            reading = value!;
+            return null;
+          }}
+        </NavigationReadingContext.Consumer>
+        <ConversationFrame navigationFocused renderHeader={() => null}>
+          <ConversationFrame.Controls composerHidden={hidden}>
+            <ComposerDock
+              extraBottomOffset={38}
+              layoutMode="expandable-overlay"
+              readingPolicy={{ editingActive, hasDraft }}
+            />
+          </ConversationFrame.Controls>
+        </ConversationFrame>
+      </ReadingProvider>
+    );
+    const flush = () => {
+      // Publish availability and drive the provider, then project progress onto the lift.
+      mockReactions.forEach((run) => run());
+      mockReactions.forEach((run) => run());
+    };
+    act(() => {
+      renderer = create(renderDock());
+    });
+    reading.actions.requestCollapse();
+    act(flush);
+    expect(reading.progress.get()).toBe(1);
+    expect(dockLift.get()).toBe(-58);
+    expect(contentInset.get()).toBe(126);
+    editingActive.set(true);
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    expect(dockLift.get()).toBe(0);
+    editingActive.set(false);
+    act(flush);
+    expect(reading.progress.get()).toBe(1);
+    compactDockHeight.set(166);
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+
+    compactDockHeight.set(126);
+    act(() => renderer!.update(renderDock(true)));
+    reading.actions.requestCollapse();
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    act(() => renderer!.update(renderDock()));
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    reading.actions.requestCollapse();
+    act(flush);
+    expect(reading.progress.get()).toBe(1);
+    reading.actions.expand();
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
+    reading.actions.requestCollapse();
+    act(flush);
+    act(() => renderer!.update(renderDock(false, true)));
+    expect(reading.progress.get()).toBe(0);
+    act(() => renderer!.update(renderDock()));
+    act(flush);
+    expect(reading.progress.get()).toBe(0);
   });
 
   it('keeps the conversation floor transparent when the native glass surface is available', () => {

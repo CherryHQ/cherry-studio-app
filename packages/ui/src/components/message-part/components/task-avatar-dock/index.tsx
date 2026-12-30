@@ -12,11 +12,11 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../../../haptics';
+import { dockMetrics } from '../../../../layout/dock-metrics';
 import { useLiveReducedMotion } from '../../../../motion-preferences';
 import { duration, easing, pressMotion, spring } from '../../../../motion/tokens';
 import { cn } from '../../../../utils';
 import { BackgroundPressExclusion } from '../../../background-press';
-import { composerHorizontalScreenInset } from '../../../composer/utils/composer-dock-layout';
 import { ActivityDot } from '../../../progress/activity-dot';
 import { scrollToBottomButtonSize } from '../../../scroll-to-bottom-button';
 import { SurfaceFrame } from '../../../surface/surface-frame';
@@ -300,7 +300,7 @@ export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatar
   const leftLaneMaxWidth = Math.max(
     BUTTON_SIZE,
     Math.floor((windowWidth - scrollToBottomButtonSize) / 2) -
-      composerHorizontalScreenInset -
+      dockMetrics.DOCK_HORIZONTAL_INSET -
       CENTER_CONTROL_CLEARANCE,
   );
 
@@ -308,7 +308,7 @@ export function TaskAvatarDock({ accessibilityLabel, items, testID }: TaskAvatar
     <View
       accessibilityLabel={accessibilityLabel}
       pointerEvents="box-none"
-      style={[styles.row, { maxWidth: leftLaneMaxWidth + composerHorizontalScreenInset }]}
+      style={[styles.row, { maxWidth: leftLaneMaxWidth + dockMetrics.DOCK_HORIZONTAL_INSET }]}
       testID={testID}
     >
       {entries.map((entry) => (
@@ -326,7 +326,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap-reverse',
     gap: BUTTON_GAP,
     paddingBottom: DOCK_GAP_ABOVE_ACCESSORY,
-    paddingLeft: composerHorizontalScreenInset,
+    paddingLeft: dockMetrics.DOCK_HORIZONTAL_INSET,
   },
   surface: {
     alignItems: 'center',

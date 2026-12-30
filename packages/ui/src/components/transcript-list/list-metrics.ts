@@ -9,6 +9,43 @@ export const MESSAGE_ROW_VERTICAL_PADDING = {
 } as const satisfies Record<TranscriptItem['role'], number>;
 
 export const SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD = 32;
+const READING_DOCK_REVEAL_DISTANCE = 24;
+
+/** A single native drag, including its momentum. Keep the turning point through small jitters. */
+export type ReadingDockDrag = { offset: number; travel: number; contentHeight: number };
+
+export function trackReadingDockDrag(
+  drag: ReadingDockDrag,
+  offset: number,
+  contentHeight: number,
+  viewportHeight: number,
+  hasNewerMessages: boolean,
+): boolean | undefined {
+  const limit = Math.max(0, contentHeight - viewportHeight);
+  const next = Math.min(limit, Math.max(0, offset));
+  const delta = next - drag.offset;
+  drag.offset = next;
+  const growth = contentHeight - drag.contentHeight;
+  drag.contentHeight = contentHeight;
+  // A prepend can advance the offset on its own. A growing reply cannot cause travel
+  // towards earlier rows, so don't lose a real drag when it streams during the gesture.
+  if (viewportHeight <= 0 || growth < 0 || (growth > 0 && delta > 0)) {
+    drag.travel = 0;
+    return;
+  }
+  const previous = drag.travel;
+  drag.travel = (previous * delta < 0 ? 0 : previous) + delta;
+  if (
+    previous > -SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD &&
+    drag.travel <= -SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD &&
+    (hasNewerMessages || limit - next >= SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD)
+  )
+    return true;
+  if (previous < READING_DOCK_REVEAL_DISTANCE && drag.travel >= READING_DOCK_REVEAL_DISTANCE)
+    return false;
+  if (!hasNewerMessages && delta > 0 && isMessageListAtBottom(next, contentHeight, viewportHeight))
+    return false;
+}
 
 /** Content height includes the current keyboard inset. */
 export function isMessageListAtBottom(

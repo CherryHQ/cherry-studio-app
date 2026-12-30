@@ -1,4 +1,8 @@
-import { sameDockDragMetrics, useNavigationDockLayout } from '@cherrystudio/ui/components';
+import {
+  NavigationDock,
+  sameDockDragMetrics,
+  useNavigationDockLayout,
+} from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useToast } from '@cherrystudio/ui/shell';
 import { type Href, usePathname, useRouter } from 'expo-router';
@@ -497,7 +501,14 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
               <NavigationShellDragContext value={dragController}>
                 <NavigationShellInteractionContext value={interactionValue}>
                   <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
-                    {children}
+                    <NavigationDock.ReadingProvider
+                      enabled={
+                        isDockVisible && activeDestination === 'chat' && !dragState && !popover
+                      }
+                      expandLabel={t('navigation.showMenu')}
+                    >
+                      {children}
+                    </NavigationDock.ReadingProvider>
                   </NavigationShellLocalBackContext>
                 </NavigationShellInteractionContext>
               </NavigationShellDragContext>

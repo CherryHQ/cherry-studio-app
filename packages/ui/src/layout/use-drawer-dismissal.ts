@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { type SharedValue, useAnimatedReaction, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { useCommittedCallback } from '../utils/use-committed-callback';
+
 type DrawerDismissalOptions = {
   progress: Pick<SharedValue<number>, 'get'>;
   status: 'closed' | 'open';
@@ -23,14 +25,11 @@ export function useDrawerDismissal({
   const pending = useRef<{ id: number; finish(ready: boolean): void } | null>(null);
   const cancelPending = useCallback(() => pending.current?.finish(false), []);
 
-  const finishClose = useCallback(
-    (id: number) => {
-      if (pending.current?.id === id && progress.get() === 0 && isClosed()) {
-        pending.current.finish(true);
-      }
-    },
-    [isClosed, progress],
-  );
+  const finishClose = useCommittedCallback((id: number) => {
+    if (pending.current?.id === id && progress.get() === 0 && isClosed()) {
+      pending.current.finish(true);
+    }
+  });
 
   // A parent route event can precede the physical close. Send only completion to JS
   // and correlate it with the request that actually awaited this gesture.

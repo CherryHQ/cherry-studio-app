@@ -13,6 +13,7 @@ import { ScreenContainer } from 'react-native-screens';
 
 import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import { useLiveReducedMotion } from '../../../motion-preferences';
+import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import { useThemeColor } from '../../../utils/use-theme-color';
 import { IosTabEdgeBackSurface } from '../ios-tab-edge-back-surface';
 import {
@@ -192,7 +193,9 @@ export function IosTabDeck({
     );
   }, []);
 
-  const commitEdgeBack = useCallback(
+  // The recognizer outlives individual route descriptors. Resolve onCommit from
+  // the latest committed deck only after checking the gesture's original epoch.
+  const commitEdgeBack = useCommittedCallback(
     (expectedEpoch: number, expectedRevealKey: string | null) => {
       const current = latestFocusRef.current;
       if (current.epoch !== expectedEpoch || current.revealRouteKey !== expectedRevealKey) {
@@ -212,7 +215,6 @@ export function IosTabDeck({
         }));
       }
     },
-    [onCommit],
   );
 
   const handleTransitionEnd = useCallback((token: number) => {
