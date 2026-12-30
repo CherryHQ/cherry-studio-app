@@ -1,6 +1,7 @@
 import {
   dismissNotificationAsync,
   getPermissionsAsync,
+  getPresentedNotificationsAsync,
   requestPermissionsAsync,
   scheduleNotificationAsync,
   setNotificationCategoryAsync,
@@ -10,6 +11,7 @@ import {
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { devicePermissions } from '@/backend/services/permissions';
+import type { GetTaskNotificationMode } from '@/shared/backgroundActivity/attention';
 
 import type { ReplyCompletionNotificationEvent } from '../replyCompletionNotifications';
 import { createReplyCompletionNotifier } from '../replyCompletionNotifications';
@@ -17,6 +19,7 @@ import { createReplyCompletionNotifier } from '../replyCompletionNotifications';
 jest.mock('expo-notifications', () => ({
   setNotificationCategoryAsync: jest.fn(async () => {}),
   dismissNotificationAsync: jest.fn(async () => {}),
+  getPresentedNotificationsAsync: jest.fn(async () => []),
   getPermissionsAsync: jest.fn(async () => ({ granted: true })),
   requestPermissionsAsync: jest.fn(async () => ({ granted: true })),
   scheduleNotificationAsync: jest.fn(
@@ -31,7 +34,11 @@ const permissions = jest.mocked(getPermissionsAsync);
 const permissionRequest = jest.mocked(requestPermissionsAsync);
 const enabled = jest.fn(() => true);
 const hasProgressActivity = jest.fn(() => false);
-const environment = { hasProgressActivity, isReplyCompletionNotificationEnabled: enabled };
+const getNotificationMode = jest.fn<
+  ReturnType<GetTaskNotificationMode>,
+  Parameters<GetTaskNotificationMode>
+>();
+const environment = { hasProgressActivity, getNotificationMode };
 
 function setAppState(state: AppStateStatus): void {
   Object.defineProperty(AppState, 'currentState', { configurable: true, value: state });
@@ -54,6 +61,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   setAppState('background');
   enabled.mockReturnValue(true);
+  getNotificationMode.mockImplementation((phase) =>
+    phase === 'completed' && !enabled() ? 'off' : 'sound',
+  );
   hasProgressActivity.mockReturnValue(false);
   notices.mockImplementation(async ({ identifier }) => identifier ?? '');
   permissions.mockResolvedValue({ granted: true } as NotificationPermissionsStatus);
@@ -78,6 +88,96 @@ describe('createReplyCompletionNotifier', () => {
       shouldShowList: false,
     });
   });
+  it('keeps the notification center silent without dropping the notice or its actions', async () => {
+    getNotificationMode.mockReturnValue('silent');
+    const notifier = createReplyCompletionNotifier(environment);
+    await notifier.notifyTurnFinished(event());
+    await notifier.notifyTurnFinished(event({ outcome: 'failed' }));
+    await notifier.notifyAttention({
+      ...event(),
+      phase: 'awaiting-approval',
+      isCurrent: () => true,
+      actions: { token: 'id', prompt: 'Continue?', buttons: [{ id: 'approve', label: 'Approve' }] },
+    });
+    expect(notices.mock.calls.map(([request]) => request.content.sound)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(notices.mock.lastCall?.[0].content.categoryIdentifier).toBeDefined();
+  });
+
+  it('does not request permission or issue foreground or background attention when disabled', async () => {
+    const onForegroundAttention = jest.fn();
+    const notifier = createReplyCompletionNotifier({ ...environment, onForegroundAttention });
+    getNotificationMode.mockReturnValue('off');
+    const decision = { ...event(), phase: 'awaiting-answer' as const, isCurrent: () => true };
+    setAppState('active');
+    await notifier.requestPermissionOnce(() => true);
+    await notifier.notifyAttention(decision);
+    await notifier.notifyTurnFinished(event({ outcome: 'failed' }));
+    setAppState('background');
+    await notifier.notifyAttention(decision);
+    await notifier.notifyTurnFinished(event({ outcome: 'failed' }));
+    await notifier.notifyTurnFinished(event());
+    expect(onForegroundAttention).not.toHaveBeenCalled();
+    expect(permissions).not.toHaveBeenCalled();
+    expect(notices).not.toHaveBeenCalled();
+  });
+
+  it('rechecks preferences while retiring progress and after submitting a decision', async () => {
+    const notifier = createReplyCompletionNotifier(environment);
+    await notifier.notifyTurnFinished(
+      event({
+        beforeDelivery: async () => {
+          getNotificationMode.mockReturnValue('off');
+        },
+      }),
+    );
+    expect(notices).not.toHaveBeenCalled();
+    getNotificationMode.mockReturnValue('sound');
+    notices.mockImplementationOnce(async ({ identifier }) => {
+      getNotificationMode.mockReturnValue('off');
+      return identifier ?? '';
+    });
+    await notifier.notifyAttention({ ...event(), phase: 'awaiting-answer', isCurrent: () => true });
+    expect(dismissals).toHaveBeenCalledWith(notices.mock.lastCall?.[0].identifier);
+  });
+
+  it('dismisses only Cherry task notifications, including deliveries from an earlier process', async () => {
+    const notifier = createReplyCompletionNotifier(environment);
+    getNotificationMode.mockReturnValue('off');
+    const delivered = (identifier: string, data: Record<string, unknown>) => ({
+      date: 0,
+      request: {
+        identifier,
+        trigger: null,
+        content: {
+          title: null,
+          subtitle: null,
+          body: null,
+          data,
+          categoryIdentifier: null,
+          sound: null,
+          image: null,
+          launchImageName: null,
+          badge: null,
+          attachments: [],
+          threadIdentifier: null,
+        },
+      },
+    });
+    jest
+      .mocked(getPresentedNotificationsAsync)
+      .mockResolvedValueOnce([
+        delivered('old-task', { owner: 'cherry-background-activity' }),
+        delivered('other', {}),
+      ]);
+    await notifier.dismissAll();
+    expect(dismissals).toHaveBeenCalledTimes(1);
+    expect(dismissals).toHaveBeenCalledWith('old-task');
+  });
+
   it('registers background approval and text reply controls with their request token', async () => {
     const notifier = createReplyCompletionNotifier(environment);
     const actions = {
@@ -153,7 +253,7 @@ describe('createReplyCompletionNotifier', () => {
       'passive',
       'passive',
     ]);
-    expect(notices.mock.calls.every(([request]) => request.content.sound === undefined)).toBe(true);
+    expect(notices.mock.calls.every(([request]) => request.content.sound === false)).toBe(true);
     hasProgressActivity.mockReturnValue(false);
     await notifier.notifyTurnFinished(event());
     expect(notices.mock.lastCall?.[0].content).toMatchObject({ sound: 'default' });

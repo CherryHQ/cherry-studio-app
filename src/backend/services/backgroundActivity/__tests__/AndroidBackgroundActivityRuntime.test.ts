@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus, Platform } from 'react-native';
 import background from 'react-native-background-actions';
 
 import { devicePermissions } from '@/backend/services/permissions';
+import type { GetTaskNotificationMode } from '@/shared/backgroundActivity/attention';
 import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/chatReply';
 import { installAppFailureReporter } from '@/shared/core/logger/appFailureReporting';
 import { installLogWriter } from '@/shared/core/logger/LoggerService';
@@ -48,7 +49,7 @@ const mockTaskNative = {
       ongoing: boolean,
       _alert: boolean,
       _channel: string,
-      _options: { subText?: string; preserveAttention?: boolean },
+      _options: { subText?: string; preserveAttention?: boolean; silentAttentionChannel?: string },
     ) => {
       mockTaskNotifications.set(id, { title, ongoing });
     },
@@ -57,6 +58,9 @@ const mockTaskNative = {
     mockTaskNotifications.delete(id);
   }),
   clearBackgroundTaskNotifications: jest.fn(async () => {}),
+  dismissAllBackgroundTaskNotifications: jest.fn(async () => {
+    mockTaskNotifications.clear();
+  }),
 };
 jest.mock('../../../../../modules/system-integration', () => ({
   getSystemIntegration: () => mockTaskNative,
@@ -65,10 +69,17 @@ jest.mock('../../../../../modules/system-integration', () => ({
 const native = jest.mocked(background);
 const notices = jest.mocked(notifications);
 const foregroundAttention = jest.fn();
-const completionNotificationsEnabled = jest.fn(() => true);
+const getNotificationMode = jest.fn<
+  ReturnType<GetTaskNotificationMode>,
+  Parameters<GetTaskNotificationMode>
+>();
+const isAndroidBackgroundServiceEnabled = jest.fn(() => true);
+const subscribeAndroidSettings = jest.fn((_listener: () => void) => () => {});
 const environment = {
   translate: (key: string) => key,
-  isReplyCompletionNotificationEnabled: completionNotificationsEnabled,
+  getNotificationMode,
+  isAndroidBackgroundServiceEnabled,
+  subscribeAndroidSettings,
   onForegroundAttention: foregroundAttention,
 };
 let running: boolean;
@@ -78,6 +89,8 @@ const serviceStoppedListeners = new Set<(reason?: 'start-denied' | null) => void
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  getNotificationMode.mockReturnValue('sound');
+  isAndroidBackgroundServiceEnabled.mockReturnValue(true);
   mockTaskIds.clear();
   mockTaskNotifications.clear();
   mockTaskNative.showBackgroundTaskNotification.mockImplementation(
@@ -311,7 +324,7 @@ test('checks the latest decision after a settings prompt without blocking servic
   expect(notices.requestPermissionsAsync).toHaveBeenCalledTimes(1);
 });
 
-test.each(['background', 'released', 'stopped'])(
+test.each(['background', 'released', 'stopped', 'disabled'])(
   'skips a queued notification prompt when %s',
   async (reason) => {
     const sheet = Promise.withResolvers<void>();
@@ -322,6 +335,7 @@ test.each(['background', 'released', 'stopped'])(
     const lease = runtime.acquire('chat');
     await flush();
     if (reason === 'stopped') await runtime._doStop();
+    if (reason === 'disabled') getNotificationMode.mockReturnValue('off');
     if (reason === 'released') lease.release();
     if (reason === 'background') setAppState('background');
     sheet.resolve();
@@ -438,6 +452,122 @@ test('work admitted while hidden runs unprotected until the app returns, then co
     expect.objectContaining({ taskDesc: 'responding' }),
   );
 });
+
+test('keeps only the required generic service notification when notifications are disabled', async () => {
+  getNotificationMode.mockReturnValue('off');
+  const interrupted = jest.fn();
+  runtime.acquire('chat', interrupted);
+  const surface = runtime
+    .createPresenter<BackgroundReplyActivityProps>()
+    .start(props('responding'), 'private-url');
+  await runtime.setRemoteConnections([connectionNotification]);
+  await surface.update(props('awaiting-approval'));
+  setAppState('background');
+  await surface.end('default', props('failed'));
+  expect(running).toBe(true);
+  expect(native.updateNotification).toHaveBeenCalledTimes(1);
+  expect(native.updateNotification).toHaveBeenCalledWith({
+    notificationId: 92901,
+    taskOngoing: true,
+    taskTitle: 'notifications.android.runningTitle',
+    taskDesc: '',
+    linkingURI: undefined,
+  });
+  expect(mockTaskNative.showBackgroundTaskNotification).not.toHaveBeenCalled();
+  expect(notices.getPermissionsAsync).not.toHaveBeenCalled();
+  expect(interrupted).not.toHaveBeenCalled();
+  expect(foregroundAttention).not.toHaveBeenCalled();
+});
+
+test('moves running work to the generic service notification before clearing old results', async () => {
+  runtime.acquire('chat');
+  runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'), 'private-url');
+  await runtime.setRemoteConnections([connectionNotification]);
+  expect(mockTaskNotifications.size).toBe(2);
+  getNotificationMode.mockReturnValue('off');
+  subscribeAndroidSettings.mock.lastCall![0]();
+  await flush();
+  expect(native.updateNotification).toHaveBeenLastCalledWith(
+    expect.objectContaining({ notificationId: 92901, linkingURI: undefined }),
+  );
+  expect(native.updateNotification.mock.invocationCallOrder.at(-1)).toBeLessThan(
+    mockTaskNative.dismissAllBackgroundTaskNotifications.mock.invocationCallOrder[0]!,
+  );
+  expect(mockTaskNotifications.size).toBe(0);
+  expect(native.stop).not.toHaveBeenCalled();
+  expect(running).toBe(true);
+});
+
+test('stops and restarts protection without cancelling the task or silencing alerts', async () => {
+  const interrupted = jest.fn();
+  const surface = runtime
+    .createPresenter<BackgroundReplyActivityProps>()
+    .start(props('responding'));
+  runtime.acquire('chat', interrupted);
+  await flush();
+  isAndroidBackgroundServiceEnabled.mockReturnValue(false);
+  subscribeAndroidSettings.mock.lastCall![0]();
+  await flush();
+  expect(runtime.getStatus()).toBe('disabled');
+  expect(native.stop).toHaveBeenCalledTimes(1);
+  setAppState('background');
+  await surface.update(props('awaiting-approval'));
+  expect(mockTaskNative.showBackgroundTaskNotification.mock.lastCall?.[5]).toBe(true);
+  setAppState('active');
+  await flush();
+  expect(running).toBe(false);
+  isAndroidBackgroundServiceEnabled.mockReturnValue(true);
+  subscribeAndroidSettings.mock.lastCall![0]();
+  await flush();
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(runtime.getStatus()).toBe('active');
+  expect(interrupted).not.toHaveBeenCalled();
+});
+
+test('delivers muted decisions and results without another service or audible updates', async () => {
+  getNotificationMode.mockReturnValue('silent');
+  isAndroidBackgroundServiceEnabled.mockReturnValue(false);
+  const surface = runtime
+    .createPresenter<BackgroundReplyActivityProps>()
+    .start(props('responding'));
+  runtime.acquire('chat');
+  await flush();
+  setAppState('background');
+  await surface.update(props('awaiting-answer'));
+  await surface.end('default', props('completed'));
+  const calls = mockTaskNative.showBackgroundTaskNotification.mock.calls.slice(-2);
+  expect(calls).toHaveLength(2);
+  for (const call of calls) {
+    expect(call[5]).toBe(false);
+    expect(call[7]).toMatchObject({
+      silentAttentionChannel: 'notifications.android.attentionChannel',
+    });
+  }
+  expect(native.start).not.toHaveBeenCalled();
+});
+
+test.each(['completed', 'failed', 'awaiting-approval', 'awaiting-answer'] as const)(
+  'a disabled %s notification cannot leak through the service notification',
+  async (phase) => {
+    getNotificationMode.mockImplementation((current) => (current === phase ? 'off' : 'sound'));
+    const surface = runtime
+      .createPresenter<BackgroundReplyActivityProps>()
+      .start(props('responding'), 'session');
+    runtime.acquire('chat');
+    await flush();
+    setAppState('background');
+    await surface.update(props(phase));
+    if (phase === 'completed' || phase === 'failed') await surface.end('default', props(phase));
+    expect(mockTaskNotifications.size).toBe(0);
+    expect(native.updateNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({ notificationId: 92901 }),
+    );
+    expect(
+      native.updateNotification.mock.calls.some(([content]) => content.taskDesc === phase),
+    ).toBe(false);
+    expect(native.stop).not.toHaveBeenCalled();
+  },
+);
 
 test('notification permission denial does not stop execution and the prompt follows service start', async () => {
   notices.getPermissionsAsync.mockResolvedValue({
@@ -751,7 +881,7 @@ test('late operations from a superseded generation cannot overwrite its successo
   expect([...mockTaskNotifications.values()]).toEqual([{ ongoing: true, title: 'New generation' }]);
 });
 
-test('foreground completions remain silent and the completion preference controls alerts only', async () => {
+test('foreground completions stay silent and disabling completion notices does not suppress failures', async () => {
   const first = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'));
   runtime.acquire('chat');
   await first.update(props('completed'));
@@ -760,7 +890,7 @@ test('foreground completions remain silent and the completion preference control
   expect(mockTaskNative.showBackgroundTaskNotification.mock.calls.some((call) => call[5])).toBe(
     false,
   );
-  completionNotificationsEnabled.mockReturnValue(false);
+  getNotificationMode.mockImplementation((phase) => (phase === 'completed' ? 'off' : 'sound'));
   const second = runtime.createPresenter<BackgroundReplyActivityProps>().start(props('responding'));
   await second.update(props('completed'));
   expect(mockTaskNative.showBackgroundTaskNotification.mock.calls.some((call) => call[5])).toBe(
@@ -771,7 +901,6 @@ test('foreground completions remain silent and the completion preference control
   expect(
     mockTaskNative.showBackgroundTaskNotification.mock.calls.filter((call) => call[5]),
   ).toHaveLength(1);
-  completionNotificationsEnabled.mockReturnValue(true);
 });
 
 test('finishing a session does not redeliver the completion posted by an urgent update', async () => {

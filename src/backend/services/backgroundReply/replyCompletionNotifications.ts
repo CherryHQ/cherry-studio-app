@@ -6,7 +6,10 @@ import {
   BACKGROUND_REPLY_ACTION,
   type BackgroundActivityActions,
 } from '@/shared/backgroundActivity/actions';
-import type { ForegroundActivityAttention } from '@/shared/backgroundActivity/attention';
+import type {
+  ForegroundActivityAttention,
+  GetTaskNotificationMode,
+} from '@/shared/backgroundActivity/attention';
 import { BACKGROUND_NOTIFICATION_OWNER } from '@/shared/backgroundActivity/types';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { isNotificationAllowed } from '@/shared/notifications/notificationPermission';
@@ -55,8 +58,7 @@ export type ReplyAttentionNotificationEvent = {
 
 export type ReplyCompletionNotificationEnvironment = {
   hasProgressActivity(): boolean;
-  /** Whether finishing chat replies may raise a system notification. */
-  isReplyCompletionNotificationEnabled(): boolean;
+  getNotificationMode: GetTaskNotificationMode;
   onForegroundAttention?: (attention: ForegroundActivityAttention) => void;
 };
 
@@ -72,7 +74,7 @@ export type ReplyCompletionNotificationEnvironment = {
  */
 export function createReplyCompletionNotifier(
   environment: ReplyCompletionNotificationEnvironment,
-): ReplyCompletionNotifier {
+): ReplyCompletionNotifier & { dismissAll(): Promise<void> } {
   let notifications: Notifications | undefined;
   let permissionRequested = false;
 
@@ -96,11 +98,16 @@ export function createReplyCompletionNotifier(
   };
 
   const requestPermissionOnce = async (isCurrent: () => boolean): Promise<void> => {
-    if (permissionRequested || !isForeground()) return;
-    // Decisions must reach the user even when optional completion alerts are off.
+    const canRequest = () =>
+      isCurrent() &&
+      (environment.getNotificationMode('completed') !== 'off' ||
+        environment.getNotificationMode('failed') !== 'off' ||
+        environment.getNotificationMode('awaiting-answer') !== 'off');
+    if (permissionRequested || !isForeground() || !canRequest()) return;
     permissionRequested = true;
     try {
-      const result = await devicePermissions.requestNotificationPermissionIfUndetermined(isCurrent);
+      const result =
+        await devicePermissions.requestNotificationPermissionIfUndetermined(canRequest);
       if (result === 'deferred') permissionRequested = false;
     } catch (error) {
       permissionRequested = false;
@@ -113,14 +120,30 @@ export function createReplyCompletionNotifier(
 
   // Passive delivery retains Notification Center actions without covering another app's content.
   const notificationStyle = (
+    phase: ReplyAttentionNotificationEvent['phase'] | BackgroundReplyOutcome,
     alert = true,
   ): Pick<NotificationContentInput, 'interruptionLevel' | 'sound'> =>
     !alert || environment.hasProgressActivity()
-      ? { interruptionLevel: 'passive' }
-      : { sound: 'default' };
+      ? { interruptionLevel: 'passive', sound: false }
+      : { sound: environment.getNotificationMode(phase) === 'sound' ? 'default' : false };
 
   const attentionId = (deepLinkUrl: string): string =>
     `cherry-attention-${encodeURIComponent(deepLinkUrl)}`;
+
+  const dismissAll = async (): Promise<void> => {
+    try {
+      const center = loadNotifications();
+      const delivered = await center.getPresentedNotificationsAsync();
+      if (environment.getNotificationMode() !== 'off') return;
+      await Promise.all(
+        delivered
+          .filter(({ request }) => request.content.data?.owner === BACKGROUND_NOTIFICATION_OWNER)
+          .map(({ request }) => center.dismissNotificationAsync(request.identifier)),
+      );
+    } catch (error) {
+      logger.warn('Failed to dismiss task notifications', error as Error);
+    }
+  };
 
   const dismissAttention = (deepLinkUrl: string): void => {
     void loadNotifications()
@@ -143,7 +166,9 @@ export function createReplyCompletionNotifier(
   };
 
   const notifyAttention = async (event: ReplyAttentionNotificationEvent): Promise<boolean> => {
-    if (!event.isCurrent()) return false;
+    const isCurrent = () =>
+      event.isCurrent() && environment.getNotificationMode(event.phase) !== 'off';
+    if (!isCurrent()) return false;
     if (isForeground()) {
       environment.onForegroundAttention?.({
         detail: event.detail,
@@ -154,7 +179,7 @@ export function createReplyCompletionNotifier(
       return false;
     }
     if (!isNotificationAllowed(await loadNotifications().getPermissionsAsync())) return false;
-    if (!event.isCurrent() || isForeground()) return false;
+    if (!isCurrent() || isForeground()) return false;
     const identifier = attentionId(event.deepLinkUrl);
     if (event.actions) {
       await loadNotifications().setNotificationCategoryAsync(identifier, [
@@ -177,7 +202,7 @@ export function createReplyCompletionNotifier(
             ]
           : []),
       ]);
-      if (!event.isCurrent() || isForeground()) return false;
+      if (!isCurrent() || isForeground()) return false;
     }
     await loadNotifications().scheduleNotificationAsync({
       identifier,
@@ -187,7 +212,7 @@ export function createReplyCompletionNotifier(
         // Simple question text is necessary to answer from the notification.
         body: event.actions ? [event.detail, event.actions.prompt].join('\n') : event.detail,
         ...(event.actions ? { categoryIdentifier: identifier } : {}),
-        ...notificationStyle(event.alert),
+        ...notificationStyle(event.phase, event.alert),
         data: {
           owner: BACKGROUND_NOTIFICATION_OWNER,
           attention: true,
@@ -197,7 +222,7 @@ export function createReplyCompletionNotifier(
       },
     });
     // A decision can resolve while native delivery is in flight.
-    if (!event.isCurrent() || isForeground()) {
+    if (!isCurrent() || isForeground()) {
       await loadNotifications().dismissNotificationAsync(identifier);
       return false;
     }
@@ -205,10 +230,9 @@ export function createReplyCompletionNotifier(
   };
 
   const notifyTurnFinished = async (event: ReplyCompletionNotificationEvent): Promise<boolean> => {
-    // User-initiated cancellations stay silent. A failure needs the user, so like a decision it
-    // ignores the completion preference and surfaces in the open app too; completions follow the
-    // preference and only an ending the user did not see.
-    if (event.outcome === 'cancelled') return false;
+    const isCurrent = () =>
+      event.isCurrent?.() !== false && environment.getNotificationMode(event.outcome) !== 'off';
+    if (event.outcome === 'cancelled' || !isCurrent()) return false;
     const failed = event.outcome === 'failed';
     if (failed && isForeground()) {
       environment.onForegroundAttention?.({
@@ -219,16 +243,15 @@ export function createReplyCompletionNotifier(
       });
       return false;
     }
-    if (!failed && !environment.isReplyCompletionNotificationEnabled()) return false;
     // A background ending must still be unseen at delivery: a queued notice
     // must not alert once the user is back.
     if ((!failed && !event.occurredInBackground) || AppState.currentState !== 'background')
       return false;
     if (!isNotificationAllowed(await loadNotifications().getPermissionsAsync())) return false;
-    if (event.isCurrent?.() === false || AppState.currentState !== 'background') return false;
+    if (!isCurrent() || AppState.currentState !== 'background') return false;
     // Retire the existing activity before posting its replacement, never stack both.
     await event.beforeDelivery?.();
-    if (event.isCurrent?.() === false || AppState.currentState !== 'background') return false;
+    if (!isCurrent() || AppState.currentState !== 'background') return false;
     // One destination holds one completion notice.
     dismissDestination(event.deepLinkUrl);
     const identifier = notificationId(event.deepLinkUrl);
@@ -239,14 +262,19 @@ export function createReplyCompletionNotifier(
       content: {
         title: event.title.slice(0, 120),
         body: [event.detail, event.preview].filter(Boolean).join('\n').slice(0, 600),
-        ...notificationStyle(),
+        ...notificationStyle(event.outcome),
         data: { owner: BACKGROUND_NOTIFICATION_OWNER, terminal: true, url: event.deepLinkUrl },
       },
     });
+    if (environment.getNotificationMode(event.outcome) === 'off') {
+      await loadNotifications().dismissNotificationAsync(identifier);
+      return false;
+    }
     return true;
   };
 
   return {
+    dismissAll,
     requestPermissionOnce,
     notifyTurnFinished,
     dismissDestination,

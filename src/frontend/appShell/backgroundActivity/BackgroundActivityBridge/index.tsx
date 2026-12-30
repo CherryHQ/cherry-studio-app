@@ -25,6 +25,7 @@ export function BackgroundActivityBridge() {
   const { t } = useI18n();
   const router = useRouter();
   const status = useBackgroundExecutionStatus();
+  const [notificationsEnabled] = usePreference('chat.notifications.enabled');
   const [hasSeenGuidance, setHasSeenGuidance] = usePreference('app.background_run_guidance.seen');
   const [audioConsent, setAudioConsent] = usePreference('app.background_audio.consent');
   const hasShownGuidance = useRef(false);
@@ -38,19 +39,22 @@ export function BackgroundActivityBridge() {
     const running = status === 'active' || status === 'limited';
     if (Platform.OS === 'android') {
       // Approval and manual control keep execution active. Never put optional settings over them.
+      if (status === 'disabled') pendingAndroidGuidance.current = false;
       if (running) pendingAndroidGuidance.current = true;
       if (!pendingAndroidGuidance.current || status !== 'idle') return;
     } else if (!running) return;
     let cancelled = false;
     const showGuidance = () => {
       if (getAppState() !== 'active') return;
-      void getPermissionsAsync()
+      // With task notifications off there is no permission sheet to wait for.
+      const permissionCheck = notificationsEnabled ? getPermissionsAsync() : Promise.resolve(null);
+      void permissionCheck
         .then((permission) => {
           // Let the native permission sheet settle before presenting guidance.
           if (
             cancelled ||
             hasShownGuidance.current ||
-            permission.status === 'undetermined' ||
+            permission?.status === 'undetermined' ||
             getAppState() !== 'active'
           )
             return;
@@ -70,7 +74,7 @@ export function BackgroundActivityBridge() {
             return;
           }
           const reportConsentFailure = () => {
-            toast.show({ label: t('backgroundRun.ios.saveFailed'), variant: 'danger' });
+            toast.show({ label: t('backgroundRun.saveFailed'), variant: 'danger' });
           };
           // Only an explicit confirmation grants audio consent.
           void setAudioConsent(false, { optimistic: false }).catch(reportConsentFailure);
@@ -97,6 +101,7 @@ export function BackgroundActivityBridge() {
     alert,
     audioConsent,
     hasSeenGuidance,
+    notificationsEnabled,
     router,
     setAudioConsent,
     setHasSeenGuidance,

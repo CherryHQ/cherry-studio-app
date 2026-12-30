@@ -30,7 +30,7 @@ manager checks native identity before updates and retirement: a card removed by 
 system stays dismissed for that round. Removal does not cancel execution. ActivityKit remains a
 presentation mechanism, not an execution guarantee.
 
-On iOS, **Settings → Notifications → Dynamic Island & Live Activities** controls Cherry's fallback Live
+On iOS, **Settings → Notifications & background activity → Dynamic Island & Live Activities** controls Cherry's fallback Live
 Activities on the Dynamic Island and Lock Screen. A new system long-task request reserves the
 matching task destination before presentation starts. While admission is pending, Cherry waits.
 On admission, iOS supplies progress and cancellation and Cherry retires its fallback cards across
@@ -39,7 +39,8 @@ retires, eligible tasks can show their current content on the next foreground op
 preference is on. With only Cherry fallback activities, iOS chooses which one occupies the Dynamic
 Island. Turning the preference off retires Cherry cards while
 iOS continues managing admitted tasks. The persisted key remains `chat.background_reply.enabled`.
-Completion alerts have their own preference. Android retains its foreground-service notification.
+Task notifications and their sound have separate controls on both platforms. Android retains the
+required foreground-service notification while background protection is active.
 
 ## Execution And Attention
 
@@ -91,21 +92,20 @@ Each request carries its approval, tool-call, or remote interaction identity: ti
 stay silent, while consecutive requests each receive an alert even without an intermediate running
 phase. Both waiting states retain their pending decisions and execution leases.
 
-On iOS, pending decisions also raise a local notification independently of the Live Activities and
-completion-notification preferences. Notification permission is requested once after a user starts a
-round, including when completion alerts are disabled. Foreground decisions use the existing in-app
-attention channel; the currently visible session suppresses that message. Background alerts contain
+On iOS, enabled decision reminders can raise a local notification independently of Live Activities
+and completion alerts. A user-started round can request permission once when at least one notification
+category is enabled. Foreground decisions use the in-app attention channel. The currently visible
+session suppresses that message. Background alerts contain
 the session title and a translated waiting label; actionable single questions also include their prompt.
 The ongoing Live Activity remains available. Resolving or retiring a request clears its alert;
 generation checks suppress obsolete queued delivery. Tapping the alert opens the exact local or
 desktop session, where the existing approval and question controls handle the decision. Opening a
 decision notice never approves a tool or releases execution protection.
 
-Both platforms share one alert rule for a finished round. A failure needs the person, so like a
-decision it alerts whenever the app is in the background, regardless of the completion preference or
-where the round started, and uses the in-app attention channel while the app is open. A completion
-alerts only when its preference is on and the round ended unseen in the background. Cancellations stay
-silent.
+Both platforms check the master switch and category before delivery. An enabled failure or decision
+reminder can alert while the app is hidden and uses the in-app attention channel while the app is
+open. An enabled completion can alert only when the round ended unseen in the background.
+Cancellations stay silent.
 
 Android updates its existing ongoing task notification and alerts once per pending request. On
 Android 16 and newer, an unfinished user-started task requests standard Live Update promotion with
@@ -201,16 +201,23 @@ the card. This does not change stored task content.
 
 ## Capability And Settings
 
+**Settings → Notifications & background activity → Task notifications** controls local task alerts,
+including cross-session attention and Android task and connection cards. Turning it off suppresses
+automatic permission prompts and removes delivered task notices. The sound, completion, decision and
+failure switches retain their values. Muting sound keeps delivery and actions available. Passive iOS
+notices explicitly omit sound. System permission and channel settings still apply. iOS Live Activities
+and system progress remain controlled separately.
+
 The frontend consumes the coordinator's public execution status rather than inferring protection
 from a visible card. Android reports active only after native foreground-service proof. Denied
 admission is limited; revocation is interrupted. iOS always reports limited: the system can revoke
 execution even when native admission succeeds. It retains finite UIKit time for admission and fallback.
 The existing first-use background guidance offers a short audio disclosure and Enable action.
-Only explicit confirmation stores `app.background_audio.consent: true`; showing or cancelling it
-leaves audio unauthorized. Prior guidance exposure is not consent, and restoring a backup keeps the
-target device's decision. No settings row or switch is added.
+Only confirmation or turning on **Background audio** stores `app.background_audio.consent: true`.
+Turning it off stops the silent loop for active work and future tasks. This choice is independent of
+notification sounds and spoken playback. Restoring a backup keeps the target device's decision.
 
-On iOS 26 and later, **Settings → Notifications → Continue tasks in the background** controls
+On iOS 26 and later, **Settings → Notifications & background activity → Continue tasks in the background** controls
 system-managed processing for explicitly started local conversations and immediate painting jobs.
 The device-local preference `app.ios_continued_processing.enabled` defaults to on and stays on the
 target device when restoring a backup. Once Cherry saves the disabled setting, it cancels pending

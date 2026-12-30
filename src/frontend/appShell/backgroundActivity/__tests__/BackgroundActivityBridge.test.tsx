@@ -6,6 +6,7 @@ import type { BackgroundExecutionStatus } from '@/shared/contracts/backgroundExe
 import { BackgroundActivityBridge } from '../BackgroundActivityBridge';
 
 let mockStatus: BackgroundExecutionStatus;
+let mockNotificationsEnabled = true;
 const mockShow = jest.fn();
 const mockConfirm = jest.fn();
 const mockSeen = jest.fn(async () => {});
@@ -19,7 +20,14 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockShow } }),
 }));
 jest.mock('@/frontend/data/hooks', () => ({
-  usePreference: (key: string) => [key.endsWith('seen') ? false : null, mockSeen],
+  usePreference: (key: string) => [
+    key === 'chat.notifications.enabled'
+      ? mockNotificationsEnabled
+      : key.endsWith('seen')
+        ? false
+        : null,
+    mockSeen,
+  ],
   useBackgroundExecutionStatus: () => mockStatus,
 }));
 jest.mock('@/frontend/i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -47,6 +55,7 @@ afterEach(() => {
   act(() => renderer?.unmount());
   renderer = undefined;
   Platform.OS = original;
+  mockNotificationsEnabled = true;
   jest.clearAllMocks();
 });
 test('Android waits through active and limited runs, cancels a late check and offers settings once without a modal', async () => {
@@ -85,4 +94,22 @@ test('iOS background audio still requires explicit consent', async () => {
   expect(mockSeen).not.toHaveBeenCalledWith(true, { optimistic: false });
   await mockConfirm.mock.calls[0][0].onConfirm();
   expect(mockSeen).toHaveBeenCalledWith(true, { optimistic: false });
+});
+
+test('notification permission does not block the separate audio choice when notifications are off', async () => {
+  Platform.OS = 'ios';
+  mockNotificationsEnabled = false;
+  await status('limited');
+  expect(mockCheck).not.toHaveBeenCalled();
+  expect(mockConfirm).toHaveBeenCalledTimes(1);
+  expect(mockSeen).toHaveBeenCalledWith(false, { optimistic: false });
+});
+
+test('disabling Android background protection cancels pending battery guidance', async () => {
+  Platform.OS = 'android';
+  await status('active');
+  await status('disabled');
+  await status('idle');
+  expect(mockShow).not.toHaveBeenCalled();
+  expect(mockCheck).not.toHaveBeenCalled();
 });
