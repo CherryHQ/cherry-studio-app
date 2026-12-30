@@ -156,6 +156,35 @@ test('returns version receipts and binary file artifacts from a successful comma
   });
 });
 
+test('keeps Git metadata in the project receipt without attaching it to the chat', async () => {
+  const { tool, call, execute } = setup();
+  const paths = [
+    '.git/HEAD',
+    'docs/.git/hooks/pre-commit.sample',
+    'docs/.gitignore',
+    'docs/README.md',
+  ];
+  const result = {
+    exitCode: 0,
+    stdout: '',
+    stderr: '',
+    published: {
+      directories: ['docs'],
+      files: paths.map((path, i) => ({
+        path,
+        fileEntryId: `file-${i}`,
+        mediaType: 'text/plain',
+        revision: 1,
+        size: 4,
+      })),
+    },
+  };
+  execute.mockResolvedValueOnce(result);
+  const output = await tool.execute(call);
+  expect(output.value).toEqual(result);
+  expect(output.artifacts.map(({ name }) => name)).toEqual(['.gitignore', 'README.md']);
+});
+
 test('old transfer, mount and privilege parameters cannot change the operation', async () => {
   const { tool, call, execute } = setup();
   const invalid: Record<string, RuntimeJsonValue>[] = [

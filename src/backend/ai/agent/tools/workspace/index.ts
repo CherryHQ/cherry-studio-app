@@ -152,12 +152,14 @@ export function createWorkspaceTool(
             : {}),
         },
         artifacts:
-          result.published?.files.map(({ fileEntryId, mediaType, path }) => ({
-            ref: { kind: 'managed-file', fileEntryId },
-            mediaType,
-            name: path.split('/').at(-1)!,
-            kind: 'created',
-          })) ?? [],
+          result.published?.files
+            .filter(({ path }) => !path.split('/').includes('.git'))
+            .map(({ fileEntryId, mediaType, path }) => ({
+              ref: { kind: 'managed-file', fileEntryId },
+              mediaType,
+              name: path.split('/').at(-1)!,
+              kind: 'created',
+            })) ?? [],
       };
     },
   };
