@@ -13,6 +13,16 @@ jest.mock('react-native-reanimated', () =>
   jest.requireActual('@/frontend/components/Composer/components/__tests__/_sharedValueMock'),
 );
 
+let mockKeyboardConnection: ((connected: boolean) => void) | undefined;
+jest.mock('../../../../../../modules/system-integration/hardwareKeyboard', () => ({
+  observeIPadHardwareKeyboard: (onChange: (connected: boolean) => void) => {
+    mockKeyboardConnection = onChange;
+    return () => {
+      mockKeyboardConnection = undefined;
+    };
+  },
+}));
+
 const field = 42;
 const search = 7;
 const blur = jest.fn();
@@ -42,6 +52,7 @@ function keyboard(phase: 'onStart' | 'onEnd', target: number, height: number, du
 
 function expectLayout(editing: boolean, tracking: boolean) {
   expect(presentation.state.isEditing).toBe(editing);
+  expect(presentation.signals.editingActive.get()).toBe(editing);
   expect(presentation.signals.keyboardVisible.get()).toBe(editing);
   expect(presentation.signals.keyboardTracking.get()).toBe(tracking);
 }
@@ -299,12 +310,39 @@ test('does not blur retained editing composer on background when soft keyboard w
   expect(presentation.state.isEditing).toBe(true);
 });
 
-test('preserves hardware keyboard focus across background and return when soft keyboard never opened', () => {
-  act(() => presentation.actions.setFocusedInput(inputRef.current));
+test('enables controls only for a focused iPad hardware keyboard without moving the dock', () => {
+  act(() => mockKeyboardConnection!(true));
   expectLayout(false, false);
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expect(presentation.signals.editingActive.get()).toBe(true);
+  expect(presentation.state.isEditing).toBe(true);
+  expect(presentation.signals.keyboardVisible.get()).toBe(false);
+  expect(presentation.signals.keyboardTracking.get()).toBe(false);
+
+  act(() => mockKeyboardConnection!(false));
+  expectLayout(false, false);
+  keyboard('onStart', search, 320);
+  act(() => mockKeyboardConnection!(true));
+  expectLayout(false, false);
+  keyboard('onStart', field, 320);
+  expectLayout(true, true);
+  keyboard('onStart', -1, 0);
+  keyboard('onEnd', -1, 0);
+  expect(presentation.state.isEditing).toBe(true);
+  expect(presentation.signals.keyboardVisible.get()).toBe(false);
+  act(() => presentation.actions.dismissInput());
+  expectLayout(false, false);
+  expect(blur).toHaveBeenCalledTimes(1);
+});
+
+test('preserves hardware keyboard focus across background and return when soft keyboard never opened', () => {
+  act(() => mockKeyboardConnection!(true));
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expect(presentation.state.isEditing).toBe(true);
 
   act(() => emitAppState('background'));
   act(() => emitAppState('active'));
+  expect(presentation.state.isEditing).toBe(true);
   expect(blur).not.toHaveBeenCalled();
   expect(KeyboardController.dismiss).not.toHaveBeenCalled();
 });

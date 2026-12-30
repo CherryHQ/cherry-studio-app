@@ -32,7 +32,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
   useComposerPresentationState: () => ({ isEditing: mockEditing }),
-  useComposerPresentationSignals: () => ({ keyboardVisible: mockKeyboard }),
+  useComposerPresentationSignals: () => ({ editingActive: mockKeyboard }),
 }));
 jest.mock('@/frontend/components/Composer/components/ComposerField', () => ({
   ComposerField: () => null,
