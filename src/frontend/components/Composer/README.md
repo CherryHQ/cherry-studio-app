@@ -90,16 +90,17 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   text changes. `setDraft` remains for owned updates such as live dictation and send recovery.
 - `useComposerPresentationState` exposes whether the composer is editing. Internal dock and editor
   motion reads the registered field's native keyboard signals through `useComposerPresentationSignals`.
-  `keyboardVisible` drives the chat frame on the UI thread and `isEditing` mirrors it for controls
-  and accessibility. `keyboardTracking` lasts through the closing animation.
+  `editingActive` drives the chat frame on the UI thread and `isEditing` mirrors it for controls
+  and accessibility. With a connected iPad hardware keyboard, a focused chat field also enables
+  editing when the software keyboard is hidden. `keyboardVisible` remains software-only and
+  `keyboardTracking` lasts through the closing animation.
 - `useComposerPresentationActions` registers the field and its blur handle. The send button and
   background area can dismiss it once. A replacement action blurs the field, awaits keyboard
   dismissal and presents the model, settings or media picker.
 - `ComposerEditor` and `ComposerEditorAccessories` connect the shared frame and large-editor
-  controls to the app field and translated labels. Chat uses its own software keyboard for the
-  toolbar transition. The resting field grows with wrapped draft text. The painting workspace
-  opts into retained editing and can also expand for draft text. Its compact reference preview
-  and the attachment strip are separate.
+  controls to the app field and translated labels. The resting field grows with wrapped draft text.
+  The painting workspace opts into retained editing and can also expand for draft text.
+  Its compact reference preview and the attachment strip are separate.
 - `ComposerDock` — connects that input-context state to CherryUI's
   `Composer.Dock`. Chat uses `expandable-overlay`: the message list reserves the dock's measured
   height as a native content inset, leaving its viewport fixed through keyboard and editor motion.

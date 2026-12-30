@@ -8,9 +8,11 @@ import {
 import { useAnimatedReaction, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { observeIPadHardwareKeyboard } from '../../../../modules/system-integration/hardwareKeyboard';
 import type { ComposerInputHandle } from '../components/composer/composer.types';
 
 const hiddenKeyboard = { target: -1, visible: false, interactive: false };
+type EditingSource = 'software' | 'hardware' | 'none';
 
 export function useComposerPresentation(
   inputRef: RefObject<ComposerInputHandle | null>,
@@ -33,6 +35,22 @@ export function useComposerPresentation(
     () => !inputReplaced.get() && keyboard.get().target === inputTag.get(),
   );
   const keyboardVisible = useDerivedValue(() => keyboardTracking.get() && keyboard.get().visible);
+  const hardwareKeyboardConnected = useSharedValue(false);
+  useEffect(() => {
+    if (retainEditing) return;
+    return observeIPadHardwareKeyboard((connected) => hardwareKeyboardConnected.set(connected));
+  }, [hardwareKeyboardConnected, retainEditing]);
+
+  // Hardware input can expose the toolbar but must never move the keyboard dock.
+  const editingActive = useDerivedValue(
+    () =>
+      keyboardVisible.get() ||
+      (hardwareKeyboardConnected.get() &&
+        isInputFocused.get() &&
+        inputTag.get() !== null &&
+        !inputReplaced.get() &&
+        !keyboard.get().visible),
+  );
 
   useKeyboardHandler(
     {
@@ -78,9 +96,9 @@ export function useComposerPresentation(
     [focusedField, inputReplaced, inputTag, keyboard, keyboardDismissPending],
   );
 
-  const handleKeyboardVisibilityChange = useCallback(
-    (visible: boolean) => {
-      if (visible) {
+  const handleEditingSourceChange = useCallback(
+    (source: EditingSource) => {
+      if (source === 'software') {
         softKeyboardOpenWhileActiveRef.current = true;
       } else {
         dismissedForKeyboardRef.current = false;
@@ -88,16 +106,17 @@ export function useComposerPresentation(
           softKeyboardOpenWhileActiveRef.current = false;
         }
       }
-      if (!retainEditing) setIsEditing(visible);
+      if (!retainEditing) setIsEditing(source !== 'none');
     },
     [retainEditing],
   );
 
   // React enables the controls on the same target change. Animation never waits for its commit.
   useAnimatedReaction(
-    () => keyboardVisible.get(),
-    (visible, previous) => {
-      if (visible !== (previous ?? false)) scheduleOnRN(handleKeyboardVisibilityChange, visible);
+    (): EditingSource =>
+      keyboardVisible.get() ? 'software' : editingActive.get() ? 'hardware' : 'none',
+    (source, previous) => {
+      if (source !== (previous ?? 'none')) scheduleOnRN(handleEditingSourceChange, source);
     },
   );
 
@@ -209,8 +228,14 @@ export function useComposerPresentation(
 
   const state = useMemo(() => ({ isEditing }), [isEditing]);
   const signals = useMemo(
-    () => ({ isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible }),
-    [isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible],
+    () => ({
+      editingActive,
+      isInputFocused,
+      keyboardDismissPending,
+      keyboardTracking,
+      keyboardVisible,
+    }),
+    [editingActive, isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible],
   );
   const actions = useMemo(
     () => ({ dismissInput, registerInputTag, runInputReplacement, setFocusedInput }),

@@ -10,6 +10,7 @@ export type NativeSystemEntry = {
 
 type NativeSystemEvents = {
   onPending: () => void;
+  onHardwareKeyboardChanged: () => void;
   onBackgroundExecutionExpired: (event: { id: string }) => void;
   onBackgroundAudioStateChanged: (event: { id: string; active: boolean }) => void;
   onContinuedProcessingStateChanged: (event: {
@@ -50,6 +51,8 @@ export interface SystemIntegrationNativeModule {
   openBackgroundRunSettings?(): Promise<void>;
   /** Android-only synchronous motor tier probe; optional so older dev clients degrade safely. */
   getHapticsMotorCapability?(): NativeHapticsMotorTier;
+  /** iOS only. Older clients cannot distinguish hardware input from focus alone. */
+  isHardwareKeyboardConnected?(): boolean;
   /** iOS-only finite execution window; it does not enable a background mode. */
   beginBackgroundExecution?(id: string): Promise<boolean>;
   endBackgroundExecution?(id: string): Promise<void>;
