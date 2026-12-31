@@ -1,4 +1,11 @@
-import { ContentState, Section, Typography, useAlert } from '@cherrystudio/ui/components';
+import {
+  ContentState,
+  ProgressBar,
+  Section,
+  Typography,
+  useAlert,
+} from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -9,6 +16,7 @@ import { formatByteSize } from '@/frontend/utils/skillFeedback';
 import {
   RuntimePluginError,
   type RuntimeCatalogEntry,
+  type RuntimeInstallProgress,
   type RuntimeSelection,
 } from '@/shared/contracts/runtimePlugins';
 
@@ -29,7 +37,7 @@ export function RuntimePluginGroup() {
   const runtime = useBackendModule('runtimePlugins');
   const { t, format } = useI18n();
   const { alert } = useAlert();
-  const [progress, setProgress] = useState<string>();
+  const [progress, setProgress] = useState<RuntimeInstallProgress>();
   const [failure, setFailure] = useState<{ entry: RuntimeCatalogEntry; code: string }>();
   const availability = runtime.availability();
   const digest = availability.status === 'supported' ? availability.catalogs[0] : undefined;
@@ -90,15 +98,7 @@ export function RuntimePluginGroup() {
         });
         if (!approved || !isCurrent()) return;
         await runtime.install(selected, signal, (event) => {
-          if (!isCurrent()) return;
-          setProgress(
-            event.status === 'downloading' && event.totalBytes
-              ? format.number(event.receivedBytes / event.totalBytes, {
-                  style: 'percent',
-                  maximumFractionDigits: 0,
-                })
-              : undefined,
-          );
+          if (isCurrent()) setProgress(event);
         });
         if (isCurrent()) await refetch();
       },
@@ -116,6 +116,17 @@ export function RuntimePluginGroup() {
       ? pin.version === entry.version
       : all.findIndex((other) => other.id === entry.id) === i;
   });
+  const download = progress?.status === 'downloading' ? progress : undefined;
+  const stage = download
+    ? t('plugins.runtime.downloading', {
+        received: formatByteSize(download.receivedBytes, format),
+        total: formatByteSize(download.totalBytes, format),
+      })
+    : progress?.status === 'probing'
+      ? t('plugins.runtime.checking')
+      : progress
+        ? t('plugins.runtime.installing')
+        : t('plugins.runtime.preparing');
   return (
     <Section title={t('plugins.runtime.title')} footer={t('plugins.runtime.summary')}>
       {!catalog && !isError ? <ContentState.Loading title={t('plugins.loading')} /> : null}
@@ -150,8 +161,22 @@ export function RuntimePluginGroup() {
             <Section.Item
               key={entry.id}
               label={label}
-              accessibilityLabel={[label, status].join(', ')}
-              description={busy ? (progress ?? t('plugins.runtime.preparing')) : entry.version}
+              accessibilityLabel={(busy ? [label, stage, status] : [label, status]).join(', ')}
+              description={
+                !busy ? (
+                  entry.version
+                ) : download ? (
+                  <ContentStack gap="tight">
+                    <Typography.Description>{stage}</Typography.Description>
+                    <ProgressBar
+                      label={stage}
+                      percent={Math.floor((100 * download.receivedBytes) / download.totalBytes)}
+                    />
+                  </ContentStack>
+                ) : (
+                  <ProgressBar layout="dialog" label={stage} percent={null} />
+                )
+              }
               showChevron={false}
               disabled={action.isRunning && !busy}
               onPress={busy ? action.cancel : ready ? undefined : () => void choose(catalog, entry)}

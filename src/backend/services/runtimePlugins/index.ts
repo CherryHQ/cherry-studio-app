@@ -198,7 +198,7 @@ export function createRuntimePlugins(
       !missingBytes &&
       selection.catalog === defaultBase.catalog &&
       plan.releases.length === 1;
-    return { plan, objects, installed, missingBytes, builtIn };
+    return { plan, objects, installed, assets, missingBytes, builtIn };
   }
 
   async function probe(installation: Installation, signal: AbortSignal) {
@@ -263,14 +263,26 @@ export function createRuntimePlugins(
     progress?: (event: RuntimeInstallProgress) => void,
   ) {
     const digest = selection.catalog;
-    const { plan, assets, installed } = await inputs(selection, signal);
-    const objects = new Map<string, string>();
-    for (const asset of assets) {
-      const uri = await downloads.acquire(asset, signal, (event) =>
-        progress?.({ ...event, name: asset.name }),
-      );
-      objects.set(asset.sha256, uri);
+    const { plan, assets, installed, objects, missingBytes } = await inspect(selection, signal);
+    // A mirror retry starts at zero for that archive. Keep one high-water mark for this install.
+    let completed = 0;
+    let reported = -1;
+    function reportBytes(receivedBytes: number) {
+      if (receivedBytes <= reported || receivedBytes >= missingBytes) return;
+      reported = receivedBytes;
+      progress?.({ status: 'downloading', receivedBytes, totalBytes: missingBytes });
     }
+    reportBytes(0);
+    for (const asset of assets) {
+      if (objects.has(asset.sha256)) continue;
+      const uri = await downloads.acquire(asset, signal, (event) => {
+        if (event.status === 'downloading') reportBytes(completed + event.receivedBytes);
+      });
+      objects.set(asset.sha256, uri);
+      completed += asset.bytes;
+      reportBytes(completed);
+    }
+    if (missingBytes) progress?.({ status: 'verifying' });
 
     const release = await writer.acquire(signal);
     try {

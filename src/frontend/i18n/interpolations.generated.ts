@@ -213,6 +213,7 @@ export type Interpolations = {
   'plugins.connectTitle': 'name';
   'plugins.disconnectTitle': 'name';
   'plugins.runtime.confirm': 'size' | 'tools';
+  'plugins.runtime.downloading': 'received' | 'total';
   'recovery.diagnostics.uploaded': 'reportId';
   'remoteAgent.connected': 'name';
   'remoteAgent.downloading': 'progress';

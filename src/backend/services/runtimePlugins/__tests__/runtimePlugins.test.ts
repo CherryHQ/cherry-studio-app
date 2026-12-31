@@ -428,6 +428,26 @@ test('teardown cancels an active installation and drains work before releasing t
   expect(probe).not.toHaveBeenCalled();
 });
 
+test('one download total spans missing archives, shared packages and a mirror retry', async () => {
+  const { runtime, receive, requests, contents } = setup();
+  const report = jest.fn();
+  const shared = 'a'.repeat(64);
+  contents.set(objectUri(shared), { bytes: 10, digest: shared });
+  receive.mockResolvedValueOnce({ bytes: 10, digest: '0'.repeat(64) });
+  await runtime.install({ catalog, plugins: [node, python] }, signal, report);
+  expect(requests).toHaveLength(3);
+  expect(report.mock.calls.map(([event]) => event)).toEqual([
+    { status: 'downloading', receivedBytes: 0, totalBytes: 20 },
+    { status: 'downloading', receivedBytes: 10, totalBytes: 20 },
+    { status: 'verifying' },
+    { status: 'preparing' },
+    { status: 'probing' },
+  ]);
+  report.mockClear();
+  await runtime.install({ catalog, plugins: [node, python] }, signal, report);
+  expect(report).not.toHaveBeenCalled();
+});
+
 test('a failing progress subscriber cannot break a shared download or publication', async () => {
   const { workflow, requests, prepare } = createWorkflow();
   const plugins = workflow.module;
