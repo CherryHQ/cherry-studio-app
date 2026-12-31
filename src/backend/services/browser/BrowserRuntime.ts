@@ -28,6 +28,7 @@ import {
 } from './pageObservation';
 
 const loadTimeout = 12_000;
+const temporaryUnavailable = new Set(['covered', 'disabled', 'moving', 'hidden']);
 
 type View = { page: BrowserPage; full: boolean; viewport?: BrowserViewport };
 type PageRead = ObservedPage & { tab: number; tabs: number };
@@ -43,7 +44,8 @@ function browserProfile() {
 type Scope = { sessionId: string; turnId: string; signal: AbortSignal };
 type Task = {
   state: BrowserActivity;
-  hasSharedPage: boolean;
+  sharedSites: Set<string>;
+  tabSites: Map<string, string>;
   epoch: number;
   view?: View;
   handbackViewport?: BrowserViewport;
@@ -247,7 +249,6 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     const task = this.tasks.get(sessionId);
     if (task) {
       if (task.state.turnId !== turnId) return { block: 'Another turn owns the browser.' };
-      if (task.state.site !== url.origin) return { block: 'Keep the approved site for this turn.' };
       if (task.state.tabIds.length >= 4)
         return { block: 'Four tabs are already open. Switch to an existing tab.' };
       if (task.busy || task.state.control !== 'agent')
@@ -259,8 +260,8 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   checkOpenAccess(sessionId: string, turnId: string, address: string) {
     const result = this.resolveOpen(sessionId, turnId, address);
     if ('block' in result) return result;
-    // A native tab can exist before the initial read succeeds, including during sign-in.
-    return result.task?.hasSharedPage ? ('granted' as const) : undefined;
+    // Each origin requires its own approval until a tab at that origin has returned a shareable page.
+    return result.task?.sharedSites.has(result.url.origin) ? ('granted' as const) : undefined;
   }
 
   async open(scope: Scope, address: string, purpose?: string) {
@@ -275,7 +276,8 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       if (!driver) throw new Error('Browser not installed.');
       task = {
         driver,
-        hasSharedPage: false,
+        sharedSites: new Set(),
+        tabSites: new Map(),
         lifetime: new AbortController(),
         epoch: 0,
         busy: false,
@@ -304,7 +306,12 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         throw error;
       }
       current.view = undefined;
-      this.update(current, { tabId: id, tabIds: [...current.state.tabIds, id] });
+      current.tabSites.set(id, url.origin);
+      this.update(current, {
+        site: url.origin,
+        tabId: id,
+        tabIds: [...current.state.tabIds, id],
+      });
       return this.interact(scope, current, { action: 'read' }, check);
     });
   }
@@ -313,9 +320,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     return this.run(scope, command.action, async (task, check) => {
       if (command.action === 'switch') {
         const id = task.state.tabIds[command.tab - 1];
-        if (!id) throw new Error('Unknown tab.');
+        const site = id ? task.tabSites.get(id) : undefined;
+        if (!id || !site) throw new Error('Unknown tab.');
         task.view = undefined;
-        this.update(task, { tabId: id });
+        this.update(task, { tabId: id, site });
         return this.interact(scope, task, { action: 'read' }, check);
       }
       return this.interact(scope, task, command, check);
@@ -369,9 +377,13 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       const element = previous.page.elements.find(({ ref }) => ref === command.ref);
       if (!element) return { kind: 'stale' };
       if (!element.actions.includes(command.action)) {
+        const reason =
+          element.reason === 'cross_origin' && command.action !== 'click'
+            ? 'unsupported'
+            : (element.reason ?? 'unsupported');
         return {
           kind: 'unavailable',
-          reason: element.reason ?? 'unsupported',
+          reason,
           actions: element.actions,
         };
       }
@@ -402,7 +414,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
           // A dispatch, navigation, lost response or control change is never retried.
           if (
             result.kind === 'unavailable' &&
-            result.reason !== 'unsupported' &&
+            temporaryUnavailable.has(result.reason) &&
             targeted &&
             action === command &&
             Date.now() < targetDeadline
@@ -426,7 +438,7 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     const result = await observePage(command, initial, before, () => evaluate(read), deadline);
     check();
     if (result.kind !== 'page') return result;
-    task.hasSharedPage = true;
+    task.sharedSites.add(site);
     task.view = { page: result, full, viewport };
     return { ...result, tab: tabIds.indexOf(tabId) + 1, tabs: tabIds.length };
   }

@@ -1,6 +1,6 @@
 import * as z from 'zod';
 
-import { browserAction, type BrowserRuntime } from '@/backend/services/browser';
+import { browserAction, type BrowserAction, type BrowserRuntime } from '@/backend/services/browser';
 import { BUILT_IN_TOOL_CATALOG } from '@/shared/data/builtInTools/catalog';
 
 import {
@@ -93,11 +93,30 @@ export function createBrowserTools(
     };
   }
 
+  function unavailableHint(
+    result: Awaited<ReturnType<BrowserAccess['use']>>,
+    command?: BrowserAction,
+  ) {
+    if (result.kind !== 'unavailable') return undefined;
+    if (command?.action === 'click' && result.reason === 'cross_origin') {
+      return 'This link leaves the current origin. If an href is listed, open it with browser_open or use web_fetch for public text; otherwise use web_search or hand over to the user.';
+    }
+    if (
+      command?.action === 'scroll' &&
+      command.ref !== undefined &&
+      result.reason === 'unsupported'
+    ) {
+      return 'This element is not scrollable. Omit ref and revision to scroll the page.';
+    }
+    return undefined;
+  }
+
   async function finish(
     scope: Parameters<BrowserAccess['use']>[0],
     result: Awaited<ReturnType<BrowserAccess['use']>>,
     next?: z.infer<typeof handover>,
     opened = false,
+    command?: BrowserAction,
   ): Promise<RuntimeToolResult> {
     // Never replay a mutation or chain onto a stale, private or already handed-back view.
     if (next && result.kind === 'page' && !('handover' in result)) {
@@ -121,6 +140,7 @@ export function createBrowserTools(
             : page.matched
               ? 'found'
               : 'notFound'));
+    const hint = unavailableHint(result, command);
     const modelValue = returned
       ? {
           event:
@@ -130,7 +150,9 @@ export function createBrowserTools(
         }
       : !opened && page && observed?.sameTextAs
         ? { ...page, text: '' }
-        : result;
+        : hint
+          ? { ...result, next: hint }
+          : result;
     return {
       ...(page && ((opened && !returned) || signIn) ? { addTools: ['browser_use'] } : {}),
       instructions: {
@@ -151,7 +173,7 @@ export function createBrowserTools(
   const openSite = tool(
     'browser_open',
     'Open website',
-    'Open silently using the app browser session. Include requested scroll and next="login" if the user will sign in, even without a visible login form. Use next="handover" for other user control. Open tabs one at a time, up to four at one origin per turn. Use browser_use for existing tabs.',
+    'Open silently using the app browser session. Include requested scroll and next="login" if the user will sign in, even without a visible login form. Use next="handover" for other user control. Open tabs one at a time, up to four per turn; each new origin requires its own approval. Use browser_use for existing tabs.',
     open,
     async ({ url, purpose, scroll, next }, scope) => {
       let result = await browser.open(scope, url, purpose);
@@ -173,7 +195,7 @@ export function createBrowserTools(
       'browser_use',
       'Use website',
       `Operate the approved live page. Use only actions listed for a ref, with the latest revision. [#n] groups text with its card. read gets the visible page, or a region with ref and revision. find searches visible text and labels, not the website. wait with text and state visible/hidden waits for a condition. Truncated means omitted, not absent.
-Use search to run a public site query, including on dynamic pages. For autocomplete or a dedicated search button, fill first, inspect the updated page and click the listed suggestion or button. Click listed links, cards, tabs and browsing controls. Scroll the window or a listed scroll region. Switch tabs (1-based) or go back.
+Use search to run a public site query, including on dynamic pages. For autocomplete or a dedicated search button, fill first, inspect the updated page and click the listed suggestion or button. Click listed links, cards, tabs and browsing controls. Links marked cross_origin leave the current origin; if an href is listed, open it with browser_open or use web_fetch for public text. Scroll the page by omitting ref and revision, or target a listed scroll region. Switch tabs (1-based) or go back.
 Check the content for actual results. A fill or changed view alone proves nothing. sameTextAs references prior unchanged text. On unavailable, use the returned actions or read again for another target. On stale or pending, read again. Keep control during ordinary browsing. Never replay an uncertain action. No secrets, non-search submissions, sending or payments. Use next="login" for sign-in and next="handover" for requested or necessary manual steps.`,
       usePage,
       async ({ command, next }, scope) => {
@@ -181,7 +203,7 @@ Check the content for actual results. A fill or changed view alone proves nothin
           command.action === 'handover' && next === 'login'
             ? ({ action: 'handover', reason: 'login' } as const)
             : command;
-        return finish(scope, await browser.use(scope, action), next);
+        return finish(scope, await browser.use(scope, action), next, false, action);
       },
     ),
   ];

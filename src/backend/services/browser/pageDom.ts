@@ -231,7 +231,9 @@ export const pageControls = String.raw`
         actions.push('fill');
         if (target) actions.push('search');
       } else if (control && clickable(node, info, target)) actions.push('click');
-      if (!actions.length) info.reason = 'unsupported';
+      if (link && node.origin !== origin && !node.hasAttribute('download'))
+        info.reason = 'cross_origin';
+      else if (!actions.length) info.reason = 'unsupported';
     }
     const card = row || node;
     const rowId = card.getAttribute('data-id') || card.getAttribute('data-post-id') ||
@@ -245,8 +247,12 @@ export const pageControls = String.raw`
 
   function checkTarget(entry) {
     const node = entry.node;
-    if (!entry.info.actions.includes(command.action))
-      return unavailable(entry.info.reason || 'unsupported', entry.info.actions);
+    if (!entry.info.actions.includes(command.action)) {
+      const reason = entry.info.reason === 'cross_origin' && command.action !== 'click'
+        ? 'unsupported'
+        : (entry.info.reason || 'unsupported');
+      return unavailable(reason, entry.info.actions);
+    }
     if (!node.isConnected) return {kind:'stale'};
     if (!visible(node)) return unavailable('hidden');
     const live = describe(node, entry.region, interactive(node));

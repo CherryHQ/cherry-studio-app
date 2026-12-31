@@ -148,3 +148,25 @@ it('waits for the user before showing a login page and discards the panel when t
   expect(root.findAllByType('Sheet')).toHaveLength(0);
   expect(mockBrowser.control).toHaveBeenCalledTimes(1);
 });
+
+it('drops the previous tab host when switching to a tab at another origin', () => {
+  const { root } = renderer;
+  publish({ ...activity, control: 'user' });
+  act(() => root.findByType('Activity').props.onPress());
+  act(() =>
+    root.findByType('Page').props.onHostChange({ nativeEvent: { host: 'accounts.example.org' } }),
+  );
+  expect(root.findByType('Sheet').props.title).toBe('accounts.example.org');
+  publish({
+    ...activity,
+    site: 'https://other.org',
+    control: 'user',
+    tabId: 'two',
+    tabIds: ['one', 'two'],
+  });
+  expect(root.findByType('Sheet').props.title).toBe('other.org  ·  2/2');
+  act(() =>
+    root.findByType('Page').props.onHostChange({ nativeEvent: { host: 'login.other.org' } }),
+  );
+  expect(root.findByType('Sheet').props.title).toBe('login.other.org  ·  2/2');
+});

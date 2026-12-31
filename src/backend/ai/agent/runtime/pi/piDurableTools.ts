@@ -136,13 +136,14 @@ const TOOL_DISCOVERY_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_0
 const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
 /**
  * Built-in context loaders mutate system instructions and/or model tool offers (`control.addTools`)
- * and rely on top-level branch receipts for cross-turn restoration, so they must run directly
- * from the model rather than as nested Code Mode calls.
+ * and rely on top-level branch receipts for cross-turn restoration; browser tools share live turn
+ * tabs and return screenshots directly to the model. Keep them model-only outside Code Mode.
  */
 const MODEL_ONLY_BUILTIN_TOOLS = new Set([
   ...builtInToolsWithPromptRole('application'),
   'browser_open',
   'browser_use',
+  'browser_capture',
   'load_workflow',
   'load_skill',
   'install_skill',
@@ -685,11 +686,14 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         tool.ref.capabilityId === DURABLE_QUESTION_TOOL_NAME;
       const modelOnly =
         tool.ref.source === 'builtin' && MODEL_ONLY_BUILTIN_TOOLS.has(tool.ref.capabilityId);
+      const sequential =
+        tool.ref.source === 'builtin' && tool.ref.capabilityId.startsWith('browser_');
       return defineTool({
         name: tool.providerName,
         description: tool.description,
         parameters: toolParameters(tool),
         ...(modelOnly ? { callers: ['model'] as const } : {}),
+        ...(sequential ? { executionMode: 'sequential' as const } : {}),
         structuredOutputSchema: {
           type: 'object',
           properties: {

@@ -39,11 +39,15 @@ export const browserAction = z
     }),
     z.strictObject({ action: z.literal('click'), ...target }),
     z.strictObject({ action: z.enum(['fill', 'search']), ...target, text: z.string().max(500) }),
-    z.strictObject({
-      action: z.literal('scroll'),
-      direction: z.enum(['up', 'down']),
-      ...optionalTarget,
-    }),
+    z
+      .strictObject({
+        action: z.literal('scroll'),
+        direction: z.enum(['up', 'down']),
+        ...optionalTarget,
+      })
+      .describe(
+        'Omit ref and revision to scroll the page; supply both only for a listed scroll region.',
+      ),
     z.strictObject({ action: z.literal('back') }),
     z.strictObject({ action: z.literal('switch'), tab: z.number().int().positive() }),
     z.strictObject({ action: z.literal('handover'), reason: z.literal('login').optional() }),
@@ -57,7 +61,7 @@ export const browserAction = z
 export type BrowserAction = z.infer<typeof browserAction>;
 
 const actions = z.array(z.enum(['read', 'click', 'fill', 'search', 'scroll'])).max(5);
-const unavailableReason = z.enum(['disabled', 'covered', 'unsupported']);
+const unavailableReason = z.enum(['disabled', 'covered', 'cross_origin', 'unsupported']);
 const element = z.object({
   ref: target.ref,
   group: target.ref.optional(),

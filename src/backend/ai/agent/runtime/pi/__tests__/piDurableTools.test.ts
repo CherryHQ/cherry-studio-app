@@ -4752,6 +4752,39 @@ describe('durable capability boundary', () => {
     }
   });
 
+  test('keeps all browser tools model-only and sequential so capture cannot race with tab changes', () => {
+    const extension = capabilityExtension({
+      name: 'cherry',
+      tools: [
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_open' },
+          providerName: 'browser_open',
+        }),
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_use' },
+          providerName: 'browser_use',
+          approval: 'auto',
+          deferred: true,
+        }),
+        capability({
+          ref: { source: 'builtin', capabilityId: 'browser_capture' },
+          providerName: 'browser_capture',
+          deferred: true,
+        }),
+      ],
+    });
+    const browserTools = (extension.tools ?? []).filter((tool) => tool.name.startsWith('browser_'));
+    expect(browserTools.map((tool) => tool.name)).toEqual([
+      'browser_open',
+      'browser_use',
+      'browser_capture',
+    ]);
+    for (const tool of browserTools) {
+      expect(tool.callers).toEqual(['model']);
+      expect(tool.executionMode).toBe('sequential');
+    }
+  });
+
   test('forwards trusted built-in addTools as Pi control without storing it in tool output details', async () => {
     const extension = capabilityExtension({
       name: 'cherry',
