@@ -126,6 +126,11 @@ public final class WorkspaceV8 implements AutoCloseable {
       return files != null && files.write(offset, view(bytes));
     }
 
+    @V8Function public double workspaceSourceSize(int slot) throws Exception {
+      if (files == null) throw new IOException("Idle workspace");
+      return files.sourceSize(slot);
+    }
+
     @V8Function public boolean workspaceResize(int slot, double size) throws Exception {
       return files != null && files.resize(slot, size);
     }

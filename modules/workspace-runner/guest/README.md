@@ -20,11 +20,13 @@ Setup, probes and verified tool extensions run offline. Without a writable mount
 directory is `/data/project`, so relative downloads survive a change of the mounted folder.
 
 A project mount exports one snapshot of relative paths through the SDK filesystem interface.
-`read("source:<slot>", offset, count)` reads a range from the managed version. A writable mount
+`sourceSize(slot)` resolves the actual length of the opened managed version at first lookup.
+`read("source:<slot>", offset, count)` reads a range from the same version. A writable mount
 can call `resize(slot, size)` and `stage(slot, offset, buffer)` on private scratch files and read
 them back via `staged:<slot>`. No guest path is used as a phone path. On exit zero, after unmount,
 the host returns only changed paths and scratch slots. New directories and binary files are
-supported. Removing existing paths and creating links are unsupported. Explicit legacy imports
+supported. A busy mount or failed file operation prevents publication and reuse. Removing
+existing paths and creating links are unsupported. Explicit legacy imports
 remain read-only. The Linux writable layer commits system changes and downloads together.
 
 The native caller opts in with `reuse`. Interactive commands and installs can return `reusable`.

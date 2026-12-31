@@ -47,13 +47,30 @@ export async function executeProject(vm, job, signal, handles) {
     const mount = await vm.mount('/workspace', fs, { readOnly: !job.mount.writable });
     let result;
     try {
-      const [program, ...args] = job.argv;
-      result = await vm.exec(program, args, options);
-    } finally {
-      await mount.unmount();
+      try {
+        const [program, ...args] = job.argv;
+        result = await vm.exec(program, args, options);
+      } finally {
+        await mount.unmount();
+      }
+      signal.throwIfAborted();
+      return { ...result, changes: result.exitCode === 0 ? changes() : [] };
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!result || (error.code !== 'EBUSY' && error.code !== 'EIO')) throw error;
+      // A detached writer or swallowed I/O failure invalidates both checkpoints.
+      const reason =
+        error.code === 'EBUSY'
+          ? 'A process kept /workspace busy. Run project work in the foreground.'
+          : 'Project file I/O failed.';
+      return {
+        ...result,
+        exitCode: null,
+        stderr:
+          result.stderr + '\n' + reason + ' No changes were saved. Do not replay automatically.',
+        changes: [],
+      };
     }
-    signal.throwIfAborted();
-    return { ...result, changes: result.exitCode === 0 ? changes() : [] };
   }
   const files = Object.create(null);
   for (const { name, text } of job.files) {

@@ -39,6 +39,7 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   const network = linuxNetwork(transport);
   const handles = {
     read: scope.workspaceRead,
+    sourceSize: scope.workspaceSourceSize,
     write: scope.workspaceWrite,
     stage: scope.workspaceStage,
     resize: scope.workspaceResize,
