@@ -1,12 +1,22 @@
 import 'tsx/cjs';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+import { integrationProfile, otaUpdatesConfig } from './scripts/release/otaConfig';
 import reportingServices from './src/frontend/appShell/observability/reportingServices.json';
 import { isCloudDistributionChannel } from './src/shared/contracts/cloudDistributionChannel';
 import { APP_LANGUAGES } from './src/shared/utils/languages';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-  const profile = process.env.PROFILE ?? 'production';
+  const integration = process.env.PROFILE === integrationProfile;
+  if (
+    integration &&
+    ((process.env.EAS_BUILD_PROFILE && process.env.EAS_BUILD_PROFILE !== integrationProfile) ||
+      process.env.EAS_BUILD_PLATFORM === 'ios' ||
+      process.env.EXPO_PUBLIC_STORYBOOK_ENABLED === 'true')
+  ) {
+    throw new Error('OTA integration requires the isolated Android profile.');
+  }
+  const profile = integration ? 'production' : (process.env.PROFILE ?? 'production');
   if (!['development', 'preview', 'production'].includes(profile)) {
     throw new Error(`Unknown PROFILE: ${profile}. Expected development, preview, or production.`);
   }
@@ -32,7 +42,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     throw new Error(`Invalid REPORTING_ENABLED: ${reportingSetting}. Expected true or false.`);
   }
 
-  const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
+  const suffix = integration
+    ? '.ota'
+    : profile === 'development'
+      ? '.dev'
+      : profile === 'preview'
+        ? '.preview'
+        : '';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
   const groupIdentifier = `group.${bundleIdentifier}`;
   const widgetBundleIdentifier = `${bundleIdentifier}.ExpoWidgetsTarget`;
@@ -45,6 +61,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       Object.entries(reportingServices).map(([name, service]) => [
         name,
         profile === 'production' &&
+          !integration &&
           reportingSetting === 'true' &&
           process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true' &&
           service.enabled,
@@ -54,18 +71,22 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    name:
-      profile === 'development'
+    name: integration
+      ? `${config.name} OTA`
+      : profile === 'development'
         ? `${config.name} Dev`
         : profile === 'preview'
           ? `${config.name} Preview`
           : config.name!,
     slug: config.slug!,
     scheme: `cherrystudio${suffix.replace('.', '-')}`,
-    updates: {
-      ...config.updates,
-      enabled: profile !== 'development' && process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true',
-    },
+    updates: integration
+      ? otaUpdatesConfig(process.env.OTA_PUBLIC_MANIFEST_URL)
+      : {
+          ...config.updates,
+          enabled:
+            profile !== 'development' && process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true',
+        },
     ios: {
       ...config.ios,
       buildNumber: process.env.EAS_BUILD_IOS_BUILD_NUMBER ?? config.ios?.buildNumber,
@@ -91,8 +112,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         './plugins/withAppUpdates',
         {
           // Profile env is shared by build submission, native generation and OTA fingerprints.
-          domesticStoresEnabled: domesticStoresSetting === 'true',
+          domesticStoresEnabled: !integration && domesticStoresSetting === 'true',
           apkUpdatesEnabled:
+            !integration &&
             profile !== 'preview' &&
             apkUpdatesSetting === 'true' &&
             !['production-google-play', 'production-domestic-stores'].includes(
@@ -158,7 +180,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       ...extra,
       ...(cloudDistributionChannel && { cloudDistributionChannel }),
-      configServiceOrigin: process.env.CONFIG_SERVICE_ORIGIN,
+      configServiceOrigin: integration ? undefined : process.env.CONFIG_SERVICE_ORIGIN,
       // Packaged builds gate on the native `production-apk` channel; only development reads the flag.
       // Native APK installation capability is separately embedded by withAppUpdates.
       isApkUpdatesEnabled: profile === 'development' && apkUpdatesSetting === 'true',

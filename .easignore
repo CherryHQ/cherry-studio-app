@@ -35,6 +35,8 @@ yarn-error.*
 # local env files
 .env
 .env*.local
+.env.runtime
+.env.release
 .local/
 .conductor/
 

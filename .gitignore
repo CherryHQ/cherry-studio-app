@@ -34,6 +34,8 @@ yarn-error.*
 # local env files
 .env
 .env*.local
+.env.runtime
+.env.release
 .local/
 .conductor/settings.local.toml
 
@@ -60,3 +62,6 @@ yarn-error.*
 .claude/worktrees/
 .cindy-worktrees/
 .playwright-cli/
+
+# Local OTA integration public certificate
+/certs/cherry-ota-integration.crt
