@@ -22,6 +22,35 @@ export async function inspectVideoFile(uri: string) {
   return info;
 }
 
+export const canComposeVideo =
+  typeof fileMedia?.composeVideo === 'function' && typeof fileMedia.cancelVideo === 'function';
+
+export async function composeVideoFile(
+  job: {
+    width: number;
+    height: number;
+    fit: 'contain' | 'cover';
+    clips: { uri: string; inMs: number; outMs: number; muted: boolean; hasAudio: boolean }[];
+  },
+  output: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  if (!fileMedia?.composeVideo || !fileMedia.cancelVideo)
+    throw new FileOperationError('Video export requires an updated client.');
+  const stop = () => {
+    // Wait for the encoder promise before removing the target, even if cancellation itself fails.
+    void fileMedia.cancelVideo?.(output).catch(() => undefined);
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    await fileMedia.composeVideo(JSON.stringify(job), output);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+  signal.throwIfAborted();
+}
+
 export const canRenderMedia = typeof fileMedia?.render === 'function';
 export function canDecodeMedia() {
   return typeof getVoiceInput()?.decodeMediaChunk === 'function';

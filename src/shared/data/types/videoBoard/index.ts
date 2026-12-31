@@ -2,22 +2,14 @@ import * as z from 'zod';
 
 import { FileEntryIdSchema, SafeNameSchema } from '../file';
 import { VideoInputSchema, VideoRequestSchema } from '../video';
+import { VideoClipSchema, type VideoClip } from '../videoEditing';
 
 export const BOARD_EXTENSION = 'cherryboard';
 export const BOARD_MEDIA_TYPE = 'application/vnd.cherrystudio.video-board+json';
 
 const point = { x: z.number(), y: z.number() };
 const position = { ...point, id: z.uuid() };
-const clipSchema = z
-  .strictObject({
-    id: z.uuid(),
-    fileId: FileEntryIdSchema,
-    inMs: z.int().nonnegative(),
-    outMs: z.int().positive(),
-    muted: z.boolean(),
-  })
-  .refine((clip) => clip.outMs > clip.inMs);
-export type BoardClip = z.infer<typeof clipSchema>;
+export type BoardClip = VideoClip;
 
 const source = VideoInputSchema.extend({ nodeId: z.uuid().optional() });
 export type BoardInput = z.infer<typeof source>;
@@ -67,7 +59,7 @@ export const VideoBoardSchema = z
     focus: z.uuid().nullable(),
     viewport: z.strictObject({ ...point, zoom: z.number().positive() }).optional(),
     nodes: z.array(nodeSchema),
-    sequence: z.array(clipSchema),
+    sequence: z.array(VideoClipSchema),
   })
   .superRefine((board, ctx) => {
     const nodes = new Map(board.nodes.map((node) => [node.id, node]));
