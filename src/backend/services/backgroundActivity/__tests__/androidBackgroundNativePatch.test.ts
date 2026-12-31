@@ -134,14 +134,53 @@ test('only a denied wake lock turns Headless JS admission into a failed start', 
   expect(start).toMatch(/stopReason = "start-denied";\s*stopSelf\(startId\);/);
 });
 
-test('both system timeouts stop every start request on the expired service', () => {
+test('both system timeouts exit foreground synchronously, block re-promotion, and stop the service', () => {
   const callbacks = service.slice(
     service.indexOf('public void onTimeout(int startId)'),
     service.indexOf('private void createNotificationChannel('),
   );
-  expect(callbacks).toMatch(/detachFinishedResult\(\);\s*} finally \{\s*stopSelf\(\);/);
+  expect(callbacks).toContain('timedOut = true;');
+  expect(callbacks).toContain('stopReason = "timeout";');
+  expect(callbacks).toContain('currentOptions = null;');
+  expect(callbacks).toContain('if (instance == this) instance = null;');
+  expect(callbacks).toContain('ProcessLifecycleOwner.get().getLifecycle().removeObserver(this);');
+  expect(callbacks).toMatch(/exitForeground\(\);\s*} finally \{\s*stopSelf\(\);/);
   expect(callbacks).toMatch(/onTimeout\(int startId, int fgsType\) \{\s*onTimeout\(startId\);/);
+  expect(callbacks).not.toContain('detachFinishedResult(');
   expect(callbacks).not.toContain('emitProtection(');
+
+  const exitForeground = service.slice(
+    service.indexOf('private void exitForeground()'),
+    service.indexOf('static void prepareStop()'),
+  );
+  expect(exitForeground).toContain('final boolean retainResult = !anchorOngoing;');
+  expect(exitForeground).toContain('foreground = false;');
+  expect(exitForeground).toContain('ServiceCompat.stopForeground(');
+  expect(exitForeground).toContain('ServiceCompat.STOP_FOREGROUND_DETACH');
+  expect(exitForeground).toContain('ServiceCompat.STOP_FOREGROUND_REMOVE');
+
+  const updateForeground = service.slice(
+    service.indexOf('private void updateForeground()'),
+    service.indexOf('private Notification anchorNotification()'),
+  );
+  expect(updateForeground).toContain('if (timedOut || currentOptions == null) return;');
+
+  const updateNotification = service.slice(
+    service.indexOf('static void updateNotification('),
+    service.indexOf('private void updateForeground()'),
+  );
+  expect(updateNotification).toContain('if (instance.timedOut ||');
+
+  const startCommand = service.slice(
+    service.indexOf('public int onStartCommand('),
+    service.indexOf('private void detachFinishedResult()'),
+  );
+  expect(startCommand).toMatch(
+    /if \(timedOut\) \{\s*stopSelf\(\);[\s\S]*?return START_NOT_STICKY;/,
+  );
+  expect(startCommand.indexOf('if (timedOut)')).toBeLessThan(
+    startCommand.indexOf('updateForeground();'),
+  );
 });
 
 test('the service channel takes a fixed name instead of task content', () => {

@@ -228,21 +228,26 @@ export class AndroidBackgroundActivityRuntime
     this.nativeDisposables.push(
       this.registerDisposable(() => background.off('protectionChanged', handleProtectionChanged)),
     );
-    const handleServiceStopped = (reason?: 'start-denied' | null) => {
+    const handleServiceStopped = (reason?: 'start-denied' | 'timeout' | null) => {
+      this.clearDeadline();
+      this.lastServiceContent = undefined;
       // The system can deny the wake lock after accepting the service start.
       if (reason === 'start-denied') {
-        this.clearDeadline();
-        this.lastServiceContent = undefined;
         this.continueUnprotected(this.admissionGeneration);
         return;
       }
-      void this.interruptLeases(new KeepAliveInterruptionError('service-stopped')).catch(
-        (error: unknown) =>
-          logger.warn('Background service interruption failed', error as Error, {
-            operation: 'background.interrupt.service_stopped',
-            appState: AppState.currentState,
-            leaseCount: this.leases.size,
-          }),
+      const timedOut = reason === 'timeout';
+      if (timedOut && AppState.currentState !== 'active') {
+        this.backgroundLimitReached = true;
+      }
+      void this.interruptLeases(
+        new KeepAliveInterruptionError(timedOut ? 'execution-limit' : 'service-stopped'),
+      ).catch((error: unknown) =>
+        logger.warn('Background service interruption failed', error as Error, {
+          operation: 'background.interrupt.service_stopped',
+          appState: AppState.currentState,
+          leaseCount: this.leases.size,
+        }),
       );
     };
     background.on('stopped', handleServiceStopped);

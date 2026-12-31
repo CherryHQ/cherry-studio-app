@@ -85,7 +85,7 @@ const environment = {
 let running: boolean;
 let runtime: AndroidBackgroundActivityRuntime;
 const listeners = new Set<(state: AppStateStatus) => void>();
-const serviceStoppedListeners = new Set<(reason?: 'start-denied' | null) => void>();
+const serviceStoppedListeners = new Set<(reason?: 'start-denied' | 'timeout' | null) => void>();
 
 beforeEach(async () => {
   jest.clearAllMocks();
@@ -739,6 +739,67 @@ test('unexpected native destruction interrupts every protected task without rest
   runtime.acquire('new-task');
   await flush();
   expect(native.start).toHaveBeenCalledTimes(2);
+});
+
+test('a native timeout enforces the background execution limit without restarting until foreground return', async () => {
+  const reporter = jest.fn();
+  const removeReporter = installAppFailureReporter(reporter);
+  try {
+    const interrupted = jest.fn();
+    runtime.acquire('remote.connection', interrupted);
+    await flush();
+    setAppState('background');
+    running = false;
+    for (const listener of serviceStoppedListeners) listener('timeout');
+    await flush();
+
+    expect(interrupted).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'KeepAliveInterruptionError', reason: 'execution-limit' }),
+    );
+    expect(runtime.getStatus()).toBe('interrupted');
+    expect(native.start).toHaveBeenCalledTimes(1);
+    expect(reporter).not.toHaveBeenCalled();
+
+    // Additional background work is immediately rejected with the same execution-limit reason.
+    const queued = jest.fn();
+    runtime.acquire('queued', queued);
+    await flush();
+    expect(queued).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'KeepAliveInterruptionError', reason: 'execution-limit' }),
+    );
+    expect(native.start).toHaveBeenCalledTimes(1);
+
+    // Returning to foreground clears the background limit without auto-restarting old work.
+    setAppState('active');
+    await flush();
+    expect(native.start).toHaveBeenCalledTimes(1);
+
+    runtime.acquire('new-user-task');
+    await flush();
+    expect(native.start).toHaveBeenCalledTimes(2);
+    expect(running).toBe(true);
+  } finally {
+    removeReporter();
+  }
+});
+
+test('a native timeout arriving while active interrupts active leases without sticking the background limit', async () => {
+  const interrupted = jest.fn();
+  runtime.acquire('chat', interrupted);
+  await flush();
+  running = false;
+  for (const listener of serviceStoppedListeners) listener('timeout');
+  await flush();
+
+  expect(interrupted).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'KeepAliveInterruptionError', reason: 'execution-limit' }),
+  );
+  expect(native.start).toHaveBeenCalledTimes(1);
+
+  runtime.acquire('fresh-foreground-task');
+  await flush();
+  expect(native.start).toHaveBeenCalledTimes(2);
+  expect(running).toBe(true);
 });
 
 test('hidden admissions and failed service starts stay in local diagnostics without entering Sentry', async () => {

@@ -144,8 +144,11 @@ Android 15+ limits `dataSync` background execution to six hours; bringing the ap
 resets its budget. The adapter interrupts work one minute before that boundary, drains normal
 cancellation for at most 30 seconds, and stops the library service. More background jobs are
 interrupted until the app returns to the foreground. This timer is an application cutoff. If
-native `onTimeout` or the system stops the service first, the patched destruction event interrupts current work while JavaScript
-remains alive. A refused foreground promotion does not stop it: the service logs it and stays a
+native `onTimeout` fires first, the patched service synchronously exits foreground mode (detaching
+a finished result or removing an ongoing anchor), unregisters lifecycle observation and blocks
+re-promotion or queued starts before `onDestroy`, stops itself unconditionally, and reports
+`"timeout"` on destruction so the adapter enforces the same background execution-limit cutoff while
+JavaScript remains alive. A refused foreground promotion does not stop it: the service logs it and stays a
 started service, so a short task can still finish; Android stops that service once the application
 is idle in the background, and only that destruction interrupts the work. Neither path restarts
 paid requests. Whole-process termination still requires reconciliation at the next process start.
