@@ -1,5 +1,13 @@
 import { CardAction, ActionNote, ActionScroll } from './actions';
-import { CardForm, CardInput, ControlField, InlineGuidanceRow, NumberedOptionRow } from './fields';
+import {
+  CardFieldLabel,
+  CardForm,
+  CardInput,
+  CardNote,
+  ControlField,
+  InlineGuidanceRow,
+  NumberedOptionRow,
+} from './fields';
 import {
   CardBody,
   CardOverlay,
@@ -23,11 +31,13 @@ export const InteractionCard = Object.assign(InteractionCardRoot, {
   ComposerStack,
   Control: ControlField,
   DetailValue,
+  FieldLabel: CardFieldLabel,
   Form: CardForm,
   Guidance: InlineGuidanceRow,
   Header: CardHeader,
   Inline: InlineCard,
   Input: CardInput,
+  Note: CardNote,
   Option: NumberedOptionRow,
   Overlay: CardOverlay,
   Preview: CardPreview,

@@ -1,4 +1,5 @@
 import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { Skeleton } from '@ui/components/skeleton';
 import { Typography } from '@ui/components/typography';
 import { CardContainer } from '@ui/layout/card-container';
@@ -49,9 +50,17 @@ export function InlineCard({
       {title || navigation ? (
         <Inline wrap gap="compact" justify="between">
           {title ? (
-            <Typography.Heading accessibilityRole="header" fit="compress">
-              {title}
-            </Typography.Heading>
+            <CardMathText
+              accessibilityRole="header"
+              fallback={
+                <Typography.Heading accessibilityRole="header" fit="compress">
+                  {title}
+                </Typography.Heading>
+              }
+              fit="remaining"
+              role="heading"
+              text={title}
+            />
           ) : null}
           {navigation}
         </Inline>

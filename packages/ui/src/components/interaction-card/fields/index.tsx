@@ -2,6 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import { Input } from '@ui/components/input';
 import type { InputTextProps } from '@ui/components/input/input.types';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { TactilePressable } from '@ui/components/tactile-pressable';
 import { Typography } from '@ui/components/typography';
 import { ContentStack, Inline } from '@ui/layout/content-stack';
@@ -134,10 +135,26 @@ export function NumberedOptionRow({
         </Text>
       </View>
       <View className="min-w-0 grow shrink gap-0.5">
-        <Text className={`text-sm ${selected ? 'font-medium text-foreground' : 'text-foreground'}`}>
-          {label}
-        </Text>
-        {description ? <Typography.Caption>{description}</Typography.Caption> : null}
+        <CardMathText
+          fallback={
+            <Text
+              className={`text-sm ${selected ? 'font-medium text-foreground' : 'text-foreground'}`}
+            >
+              {label}
+            </Text>
+          }
+          interactive={false}
+          role={selected ? 'compactMedium' : 'compact'}
+          text={label}
+        />
+        {description ? (
+          <CardMathText
+            fallback={<Typography.Caption>{description}</Typography.Caption>}
+            interactive={false}
+            role="caption"
+            text={description}
+          />
+        ) : null}
       </View>
       {selected ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
     </TactilePressable>
@@ -231,8 +248,18 @@ export function ControlField({
     <View className={control === 'segments' ? 'gap-1.5 py-1' : 'gap-1 py-1'} testID={testID}>
       <Inline gap="item" justify="between">
         <ContentStack gap="detail" size="remaining">
-          <Typography.Compact emphasis="medium">{label}</Typography.Compact>
-          {description ? <Typography.Caption>{description}</Typography.Caption> : null}
+          <CardMathText
+            fallback={<Typography.Compact emphasis="medium">{label}</Typography.Compact>}
+            role="compactMedium"
+            text={label}
+          />
+          {description ? (
+            <CardMathText
+              fallback={<Typography.Caption>{description}</Typography.Caption>}
+              role="caption"
+              text={description}
+            />
+          ) : null}
         </ContentStack>
         {children}
       </Inline>
@@ -242,5 +269,32 @@ export function ControlField({
         </Typography.Caption>
       ) : null}
     </View>
+  );
+}
+
+export function CardNote({
+  children,
+  selectable = false,
+}: {
+  children: string;
+  selectable?: boolean;
+}) {
+  return (
+    <CardMathText
+      fallback={<Typography.Caption selectable={selectable}>{children}</Typography.Caption>}
+      role="caption"
+      selectable={selectable}
+      text={children}
+    />
+  );
+}
+
+export function CardFieldLabel({ children }: { children: string }) {
+  return (
+    <CardMathText
+      fallback={<Typography.Compact emphasis="medium">{children}</Typography.Compact>}
+      role="compactMedium"
+      text={children}
+    />
   );
 }

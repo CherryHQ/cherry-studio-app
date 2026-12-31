@@ -1,5 +1,6 @@
 import { TableActionContext } from '@ui/components/analytics/table/action-context';
 import { Button } from '@ui/components/button';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { Typography } from '@ui/components/typography';
 import { Glyph } from '@ui/components/typography/glyph';
 import { ContentStack } from '@ui/layout/content-stack';
@@ -44,7 +45,13 @@ export function Action({
   if (!detail && !error) return button;
   return (
     <ContentStack gap="tight">
-      {detail ? <Typography.Description>{detail}</Typography.Description> : null}
+      {detail ? (
+        <CardMathText
+          fallback={<Typography.Description>{detail}</Typography.Description>}
+          role="description"
+          text={detail}
+        />
+      ) : null}
       {error ? <Typography.Description>{error}</Typography.Description> : null}
       {button}
     </ContentStack>

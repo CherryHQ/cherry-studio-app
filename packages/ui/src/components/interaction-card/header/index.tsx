@@ -3,6 +3,7 @@ import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { BackgroundPressExclusion } from '@ui/components/background-press';
 import { Button } from '@ui/components/button';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { Surface } from '@ui/components/surface';
 import { TactilePressable } from '@ui/components/tactile-pressable';
 import { Typography } from '@ui/components/typography';
@@ -38,9 +39,15 @@ export function CardHeader({
             {subtitle}
           </Typography.Caption>
         ) : null}
-        <Typography.Body emphasis="medium" numberOfLines={3}>
-          {title}
-        </Typography.Body>
+        <CardMathText
+          fallback={
+            <Typography.Body emphasis="medium" numberOfLines={3}>
+              {title}
+            </Typography.Body>
+          }
+          role="bodyMedium"
+          text={title}
+        />
       </View>
       {step || meta || collapse ? (
         <Inline gap="detail" size="fixed">

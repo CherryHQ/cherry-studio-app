@@ -139,7 +139,7 @@ export function LocalQuestionDock({
       {hasBody ? (
         <InteractionCard.Body>
           {form.question.description ? (
-            <Typography.Caption selectable>{form.question.description}</Typography.Caption>
+            <InteractionCard.Note selectable>{form.question.description}</InteractionCard.Note>
           ) : null}
           {hasOptions ? (
             <ContentStack>

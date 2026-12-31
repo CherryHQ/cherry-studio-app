@@ -1995,3 +1995,41 @@ test('a legacy partial answer cannot inherit unsent free text', async () => {
   );
   expect(renderer.root.findByType('Input').props.value).toBe('');
 });
+
+test('math choice card selects formula options, renders submit preview detail, and submits exact values', async () => {
+  const source = [
+    'root = Card("求值", [answer, hint, Button("提交")])',
+    '$answer = 0',
+    'answer = RadioGroup("计算 $\\\\frac{1}{2} + \\\\frac{1}{2}$", $answer, ["- $\\\\frac{1}{2}$", "$1$", "$\\\\cos(\\\\alpha+\\\\beta)$"])',
+    'hint = Details("提示 $\\\\sqrt{2}$", "使用通分公式 $\\\\frac{a}{b}$")',
+  ].join('\n');
+  const { root, button, press } = await interactive(source);
+
+  const options = root.findAllByType('Option');
+  expect(options).toHaveLength(3);
+  expect(options.map((node) => node.props.label)).toEqual([
+    String.raw`- $\frac{1}{2}$`,
+    '$1$',
+    String.raw`$\cos(\alpha+\beta)$`,
+  ]);
+  expect(
+    root.findByProps({ flavor: 'github', markdown: String.raw`计算 $\frac{1}{2} + \frac{1}{2}$` }),
+  ).toBeDefined();
+  expect(
+    root.findByProps({ flavor: 'github', markdown: String.raw`提示 $\sqrt{2}$` }),
+  ).toBeDefined();
+  expect(
+    root.findByProps({ flavor: 'github', markdown: String.raw`使用通分公式 $\frac{a}{b}$` }),
+  ).toBeDefined();
+
+  act(() => options[1].props.onPress());
+  expect(button('提交')).toBeDefined();
+  expect(
+    root.findByProps({
+      flavor: 'github',
+      markdown: '提交\n' + String.raw`• 计算 $\frac{1}{2} + \frac{1}{2}$ = $1$`,
+    }),
+  ).toBeDefined();
+  await press('提交');
+  expect(send).toHaveBeenCalledWith('提交\n• 计算 $\\frac{1}{2} + \\frac{1}{2}$ = $1$');
+});
