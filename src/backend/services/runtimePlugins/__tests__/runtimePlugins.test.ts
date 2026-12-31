@@ -1,12 +1,13 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { createRuntimePlugins, createRuntimePluginsModule, type RuntimePluginEngine } from '..';
 import { getRuntimeDevice } from '../device';
 import { selectRegistry } from '../registries';
 import { bundle, bundleUri, catalogPin, createDisk, directory, objectUri } from './_files';
-import { base, linux, node, python, target } from './_fixtures';
+import { base, linux, manifest, node, python, target } from './_fixtures';
 
 jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
@@ -139,6 +140,67 @@ test('a bundled runtime downloads only tool archives and restores a selected too
   expect(getRegion).not.toHaveBeenCalled();
   expect(requests).toHaveLength(2);
 });
+
+test.each([false, true])(
+  'a disk survives consecutive host-only replacements offline (tools=%s)',
+  async (withTools) => {
+    const { runtime, contents, requests, prepare, probe, execute, getRegion } = setup();
+    const job = { kind: 'run' as const, argv: ['id'], files: [] };
+    if (withTools) await runtime.install(selection, signal);
+    await runtime.execute('orders', job, signal);
+    const first = execute.mock.calls[0]![0];
+    await runtime.dispose();
+    requests.length = 0;
+    function changeHost(digit: string, rootfs = base.rootfs) {
+      const host = { ...base.host, sha256: digit.repeat(64) };
+      const next = {
+        ...base,
+        host,
+        kernel: { ...base.kernel, tag: 'linux-' + digit },
+        rootfs: { ...rootfs, tag: 'linux-' + digit },
+      };
+      const text = JSON.stringify({ ...manifest, releases: [next, ...manifest.releases.slice(1)] });
+      const pin = { ...catalogPin, bytes: text.length, sha256: sha256HexOfText(text) };
+      contents.set(bundleUri(pin.sha256), { text, bytes: pin.bytes, digest: pin.sha256 });
+      contents.set(bundleUri(host.sha256), { bytes: host.bytes, digest: host.sha256 });
+      contents.set(bundleUri(rootfs.sha256), { bytes: rootfs.bytes, digest: rootfs.sha256 });
+      const owner = createRuntimePlugins({
+        directory,
+        catalogs: [pin],
+        getRegion,
+        bundle: {
+          ...bundle,
+          digests: [pin.sha256, host.sha256, next.kernel.sha256, rootfs.sha256],
+        },
+        engine: { prepare, probe, execute, target, fingerprint: 'engine-1' },
+      });
+      return { owner, pin, host };
+    }
+    for (const digit of ['b', 'c']) {
+      const { owner, pin, host } = changeHost(digit);
+      const selected = await owner.selected(signal);
+      expect(selected.catalog).toBe(pin.sha256);
+      expect(await owner.preview(selected, signal)).toMatchObject({
+        key: first.key,
+        status: 'ready',
+        downloadBytes: 0,
+      });
+      await owner.execute('orders', job, signal);
+      const opened = execute.mock.calls.at(-1)![0];
+      expect(opened.systemImage).toBe(first.systemImage);
+      expect(opened.releases[0]).toMatchObject({ host });
+      await owner.dispose();
+    }
+    const { owner } = changeHost('d', { ...base.rootfs, sha256: 'f'.repeat(64) });
+    await expect(owner.execute('orders', job, signal)).rejects.toMatchObject({
+      code: 'untrusted-catalog',
+    });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(3);
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(requests).toEqual([]);
+  },
+);
 
 test.each([catalog, base.host.sha256, base.kernel.sha256, base.rootfs.sha256])(
   'corrupt or absent app asset %s never falls back to the network or a cached copy',
@@ -470,6 +532,62 @@ const command = {
   argv: ['cat', '/workspace/orders.csv'],
   files: [{ name: 'orders.csv', text: '123' }],
 };
+
+test('an existing project gains installed tools offline without swapping out its committed base', async () => {
+  const { runtime, execute, create, getRegion, requests } = setup();
+  const first = await runtime.install(selection, signal);
+  await runtime.execute('folder A', command, signal);
+  const second = await runtime.install({ catalog, plugins: [node, python] }, signal);
+  await runtime.dispose();
+  getRegion.mockClear();
+  requests.length = 0;
+  const reopened = create();
+  await reopened.execute('folder A', command, signal);
+  await reopened.dispose();
+  await create().execute('folder A', command, signal);
+  await create().execute('folder B', command, signal);
+  expect(execute.mock.calls.map(([image, op]) => [image.key, op.kind])).toEqual([
+    [first, 'run'],
+    [first, 'extend'],
+    [first, 'run'],
+    [first, 'run'],
+    [second, 'run'],
+  ]);
+  expect(execute.mock.calls[1]![0].releases.map(({ id }) => id)).toEqual(['linux', 'python']);
+  expect(new Set(execute.mock.calls.slice(0, 4).map(([, op]) => op.project)).size).toBe(1);
+  expect(getRegion).not.toHaveBeenCalled();
+  expect(requests).toEqual([]);
+});
+
+test('missing archives leave previous tools usable without a background download', async () => {
+  const { runtime, execute, contents, requests } = setup();
+  await runtime.execute('folder A', command, signal);
+  await runtime.install(selection, signal);
+  contents.delete(objectUri('4'.repeat(64)));
+  requests.length = 0;
+  await runtime.execute('folder A', command, signal);
+  await expect(
+    runtime.execute(
+      'folder A',
+      { kind: 'install', manager: 'npm', packages: ['is-number'] },
+      signal,
+    ),
+  ).rejects.toMatchObject({ code: 'missing' });
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'run']);
+  expect(requests).toEqual([]);
+});
+
+test('failed extension never advances the tools or starts the requested command', async () => {
+  const { runtime, execute, create } = setup();
+  await runtime.execute('folder A', command, signal);
+  await runtime.install(selection, signal);
+  execute.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'probe failed' });
+  await expect(runtime.execute('folder A', command, signal)).rejects.toMatchObject({
+    code: 'probe',
+  });
+  await create().execute('folder A', command, signal);
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'extend', 'run']);
+});
 
 test('existing folders reopen their pinned environment after a change of default and process restart', async () => {
   const { runtime, execute, create, getRegion } = setup();

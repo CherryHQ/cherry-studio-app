@@ -2400,7 +2400,7 @@
   "plugins.runtime.preparing": "Se pregătește…",
   "plugins.runtime.repair": "Repară",
   "plugins.runtime.storage": "Eliberează spațiu și încearcă din nou.",
-  "plugins.runtime.summary": "Lucrează offline cu fișierele proiectului. Fiecare proiect păstrează instrumentele de la prima rulare. Folosește instrumentele noi într-un dosar nou.",
+  "plugins.runtime.summary": "Alege un dosar în chat pentru a folosi Linux. Proiectele existente vor integra instrumentele compatibile la următoarea rulare.",
   "plugins.runtime.title": "Instrumente locale",
   "plugins.showCredential": "Afișați acreditările",
   "plugins.title": "Module suplimentare",

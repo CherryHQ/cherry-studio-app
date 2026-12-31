@@ -2352,7 +2352,7 @@
   "plugins.runtime.preparing": "準備中…",
   "plugins.runtime.repair": "修復",
   "plugins.runtime.storage": "請釋出儲存空間後再試一次。",
-  "plugins.runtime.summary": "可離線處理專案檔案。每個專案沿用首次執行時的工具。請在新資料夾中使用新安裝的工具。",
+  "plugins.runtime.summary": "在聊天中選擇資料夾即可使用 Linux。現有專案下次執行時會自動加入相容的新工具。",
   "plugins.runtime.title": "本機工具",
   "plugins.showCredential": "顯示密鑰",
   "plugins.title": "外掛",

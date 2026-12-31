@@ -21,6 +21,7 @@ export type WorkspaceOperation = {
   project: string;
 } & (
   | { kind: 'run'; argv: string[]; files: { name: string; text: string }[] }
+  | { kind: 'extend' }
   | { kind: 'install'; manager: 'pip' | 'npm'; packages: string[]; registry: string }
 );
 

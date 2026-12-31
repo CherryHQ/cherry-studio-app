@@ -114,7 +114,7 @@ final class WorkspaceSession {
     try verify(host, name: "host", directory: bundledRoot)
     try verify(kernel, name: "kernel", directory: bundledRoot)
     try verify(rootfs, name: "root", directory: bundledRoot)
-    if mode == "prepare" {
+    if mode == "prepare" || (mode == "execute" && operation?["kind"] as? String == "extend") {
       for asset in packages { try verify(asset, name: nil, directory: objects) }
     }
     let published = mode == "execute" || (mode == "probe" && installation["systemDigest"] != nil)
