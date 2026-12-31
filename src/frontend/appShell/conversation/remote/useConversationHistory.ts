@@ -57,16 +57,22 @@ export function useConversationHistory(
   const around = navigation && navigation.key !== latestKey ? navigation.messageId : undefined;
   const navigationKey = navigation?.key;
   const previews = useMemo(() => {
-    const read = () => (!retired && !around ? session?.history.peekLatest?.() : undefined);
+    const read = () =>
+      !retired && !around && session && session.state.getSnapshot().freshness.state !== 'retired'
+        ? session.history.peekLatest?.()
+        : undefined;
     let snapshot = read();
     return {
       getSnapshot: () => snapshot,
       subscribe: (listener: () => void) => {
+        if (!session || retired || session.state.getSnapshot().freshness.state === 'retired') {
+          return () => undefined;
+        }
         const refresh = () => {
           snapshot = read();
           listener();
         };
-        const unsubscribe = session?.history.subscribePreview?.(refresh);
+        const unsubscribe = session.history.subscribePreview?.(refresh);
         // Close the render-to-subscribe gap, including Strict Mode's resubscription.
         refresh();
         return unsubscribe ?? (() => undefined);

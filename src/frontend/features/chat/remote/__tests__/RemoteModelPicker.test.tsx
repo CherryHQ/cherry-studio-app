@@ -2,7 +2,7 @@ import { BottomSheet, Button, Composer } from '@cherrystudio/ui/components';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { AgentRef } from '@/frontend/appShell/conversation';
+import { type AgentRef, ConversationReadError } from '@/frontend/appShell/conversation';
 import { RemoteModelPicker } from '@/frontend/appShell/conversation/remote';
 import { useRemoteModels } from '@/frontend/appShell/conversation/remote/useRemoteModelCatalog';
 import {
@@ -21,6 +21,7 @@ import { RemoteComposer } from '../RemoteComposer';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
 const mockText = createComposerValue('');
+const mockToastShow = jest.fn();
 let mockAttachments: ReturnType<typeof useComposerAttachments> = [];
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerSurface: jest.fn(({ children }: { children: ReactNode }) => children),
@@ -118,7 +119,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
     },
   ),
   Composer: { ExpansionMeasure: ({ children }: { children: ReactNode }) => children },
-  useToast: () => ({ toast: { show: jest.fn() } }),
+  useToast: () => ({ toast: { show: mockToastShow } }),
   BottomSheet: ({
     open,
     children,
@@ -1064,4 +1065,91 @@ test('RemoteComposer keeps EffortPicker enabled while coalescing rapid effort up
     parts: [{ type: 'text', text: 'Hello' }],
     remoteEffort: { controlId: 'thought-level', value: 'high', modelId: 'gpt-5' },
   });
+});
+
+test('UndeliveredMessageRow disables discard for retired sources and catches synchronous discard errors', () => {
+  type Message = NonNullable<ComponentProps<typeof UndeliveredMessageRow>['message']>;
+  const discard = jest
+    .fn()
+    .mockImplementationOnce(() => {
+      throw new ConversationReadError({ code: 'retired', retry: 'none' });
+    })
+    .mockImplementationOnce(() => {
+      throw new Error('unexpected');
+    });
+  const baseMessage: Message = {
+    id: 'm-discard' as Message['id'],
+    input: { parts: [{ type: 'text', text: 'hello' }] },
+    state: 'rejected',
+    resend: { availability: { state: 'enabled' }, execute: jest.fn() },
+    discard,
+  };
+  act(() => {
+    screen = create(<UndeliveredMessageRow message={baseMessage} onEdit={jest.fn()} />);
+  });
+  const inlineDiscard = () =>
+    screen.root
+      .findAllByType(Button)
+      .find((node) => node.props.accessibilityLabel === 'remoteAgent.undelivered.discard')!;
+  const sheetDiscard = () =>
+    screen.root
+      .findAllByType(Button)
+      .find((node) => node.props.children === 'remoteAgent.undelivered.discard')!;
+
+  expect(inlineDiscard().props.disabled).toBe(false);
+  expect(() => {
+    act(() => inlineDiscard().props.onPress());
+  }).not.toThrow();
+  expect(mockToastShow).toHaveBeenLastCalledWith({
+    label: 'remoteAgent.pairAgain',
+    variant: 'danger',
+  });
+
+  // Open details sheet and verify synchronous unexpected errors from sheet Discard are caught too.
+  act(() => {
+    screen.root.findByProps({ testID: 'undelivered-message' }).props.onDetails();
+  });
+  expect(sheetDiscard().props.disabled).toBe(false);
+  expect(() => {
+    act(() => sheetDiscard().props.onPress());
+  }).not.toThrow();
+  expect(screen.root.findAllByType(BottomSheet)).toHaveLength(0);
+  expect(mockToastShow).toHaveBeenLastCalledWith({
+    label: 'remoteAgent.loadFailed',
+    variant: 'danger',
+  });
+
+  // Offline keeps discard enabled; retired/needs-repair/not-authorized disables both discard controls.
+  act(() => {
+    screen.update(
+      <UndeliveredMessageRow
+        message={{
+          ...baseMessage,
+          resend: { availability: { state: 'disabled', reason: 'offline' }, execute: jest.fn() },
+        }}
+        onEdit={jest.fn()}
+      />,
+    );
+  });
+  expect(inlineDiscard().props.disabled).toBe(false);
+
+  for (const reason of ['retired', 'needs-repair', 'not-authorized'] as const) {
+    act(() => {
+      screen.update(
+        <UndeliveredMessageRow
+          message={{
+            ...baseMessage,
+            resend: { availability: { state: 'disabled', reason }, execute: jest.fn() },
+          }}
+          onEdit={jest.fn()}
+        />,
+      );
+    });
+    expect(inlineDiscard().props.disabled).toBe(true);
+    act(() => {
+      screen.root.findByProps({ testID: 'undelivered-message' }).props.onDetails();
+    });
+    expect(sheetDiscard().props.disabled).toBe(true);
+    act(() => screen.root.findByType(BottomSheet).props.onClose());
+  }
 });

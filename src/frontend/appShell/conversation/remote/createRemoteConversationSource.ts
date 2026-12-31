@@ -64,9 +64,9 @@ export function createRemoteConversationSource(
   const systemWorkspaces = new Map<string, WorkspaceRef>();
   const sessions = new Set<ReturnType<typeof createRemoteConversationSession>>();
   const drafts = new Set<ConversationDraft>();
+  const isRetired = () => disposed || remote.getState().status === 'retired';
   const assertSource = () => {
-    if (disposed || remote.getState().status === 'retired')
-      throw new ConversationReadError({ code: 'retired', retry: 'none' });
+    if (isRetired()) throw new ConversationReadError({ code: 'retired', retry: 'none' });
   };
   const read = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
     assertSource();
@@ -830,7 +830,7 @@ export function createRemoteConversationSource(
               refs.issue<OperationId>('operation', failed.id),
               { availability: ready, execute: (value) => resend(value, failed.model) },
               () => {
-                assertSource();
+                if (retired || isRetired()) return;
                 remote.discard(failed.id);
               },
             );
@@ -907,7 +907,10 @@ export function createRemoteConversationSource(
               upload?.draftId === input.draftId
                 ? {
                     ...upload,
-                    cancel: () => remote.cancelUpload?.(upload.id),
+                    cancel: () => {
+                      if (retired || isRetired()) return;
+                      remote.cancelUpload?.(upload.id);
+                    },
                   }
                 : undefined,
             start,
@@ -918,7 +921,7 @@ export function createRemoteConversationSource(
                     inputDraftId: own.inputDraftId,
                     agentId: own.agentId,
                     release: () => {
-                      assertSource();
+                      if (retired || isRetired()) return;
                       remote.release(own.id);
                     },
                   },
