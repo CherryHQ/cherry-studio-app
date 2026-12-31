@@ -9,7 +9,8 @@ export type SpeechVoice = {
 
 type VoiceEngineDefinition = {
   capabilities: readonly VoiceCapability[];
-  automaticSelection: boolean;
+  /** Engines with fixed speech voices use the first preset by default. */
+  voices?: readonly [SpeechVoice, ...SpeechVoice[]];
 } & (
   | { setup: 'system' }
   | {
@@ -24,21 +25,17 @@ type VoiceEngineDefinition = {
         setupMessage: string;
         transcriptionDescription: string;
       };
-      voices: readonly [SpeechVoice, ...SpeechVoice[]];
     }
 );
 
-/** Ordered public catalog. Native bindings, files and credentials stay in the backend.
- * The first preset is the default for engines with a fixed list of voices. */
+/** Ordered public catalog. Native bindings, files and credentials stay in the backend. */
 export const VOICE_ENGINE_DEFINITIONS = {
   system: {
     capabilities: ['dictation', 'transcription', 'speech'],
-    automaticSelection: true,
     setup: 'system',
   },
   sensevoice: {
     capabilities: ['dictation', 'transcription'],
-    automaticSelection: true,
     setup: 'model',
     model: {
       id: 'voice-model',
@@ -48,7 +45,6 @@ export const VOICE_ENGINE_DEFINITIONS = {
   },
   deepseek: {
     capabilities: ['dictation', 'transcription', 'speech'],
-    automaticSelection: false,
     setup: 'provider',
     provider: {
       id: 'deepseek',
@@ -65,8 +61,10 @@ export const VOICE_ENGINE_DEFINITIONS = {
 
 type Definitions = typeof VOICE_ENGINE_DEFINITIONS;
 export type VoiceEngineId = keyof Definitions;
-export type VoiceEngineFor<C extends VoiceCapability> = {
-  [E in VoiceEngineId]: C extends Definitions[E]['capabilities'][number] ? E : never;
+export type VoiceEngineCapabilities<E extends VoiceEngineId> =
+  Definitions[E]['capabilities'][number];
+type VoiceEngineFor<C extends VoiceCapability> = {
+  [E in VoiceEngineId]: C extends VoiceEngineCapabilities<E> ? E : never;
 }[VoiceEngineId];
 export type SpeechEngineId = VoiceEngineFor<'speech'>;
 export type SpeechVoicePreference<E extends SpeechEngineId = SpeechEngineId> =
@@ -102,20 +100,17 @@ export function speechVoicePreference<E extends SpeechEngineId>(
   return `feature.voice.${engine}_voice`;
 }
 
+export function voiceEngineLabelKey(engine: VoiceEngineId) {
+  return `settings.voice.engine.${engine}` as const;
+}
+
 export function voiceProvider(engine: VoiceEngineId) {
   const definition = VOICE_ENGINE_DEFINITIONS[engine];
   return definition?.setup === 'provider' ? definition.provider : undefined;
 }
 
-export function automaticVoiceEnginesForCapability(
-  capability: VoiceCapability,
-): readonly VoiceEngineId[] {
-  return voiceEnginesForCapability(capability).filter(
-    (engine) => VOICE_ENGINE_DEFINITIONS[engine].automaticSelection,
-  );
-}
-
-/** Dictation is opt-in; speech finds a supported engine; transcription defaults to SenseVoice. */
+/** Only system speech can start without an explicit speech engine choice. */
+export const DEFAULT_SPEECH_ENGINE = 'system' satisfies VoiceEngineFor<'speech'>;
 export const DEFAULT_TRANSCRIPTION_ENGINE = 'sensevoice' satisfies VoiceEngineFor<'transcription'>;
 export const VOICE_ENGINE_PREFERENCE = {
   dictation: 'feature.voice.dictation_engine',
@@ -158,17 +153,20 @@ export type VoiceModelState = {
 export interface VoiceModelModule {
   getState(): VoiceModelState;
   subscribe(listener: () => void): () => void;
-  refresh(): Promise<void>;
   download(): Promise<void>;
   cancel(): Promise<void>;
   remove(): Promise<void>;
 }
 
-type ModelEngineId = {
+export type ModelEngineId = {
   [E in VoiceEngineId]: Definitions[E]['setup'] extends 'model' ? E : never;
 }[VoiceEngineId];
 
-export type VoiceModelPackage<E extends ModelEngineId = ModelEngineId> = Definitions[E]['model'] & {
+export const MODEL_ENGINES = VOICE_ENGINES.filter(
+  (id): id is ModelEngineId => VOICE_ENGINE_DEFINITIONS[id].setup === 'model',
+);
+
+export type VoiceModelPackage = Definitions[ModelEngineId]['model'] & {
   readonly model: VoiceModelModule;
   status(signal: AbortSignal): Promise<VoiceEngineStatus>;
 };
@@ -339,7 +337,7 @@ export class VoiceError extends Error {
  * One voice operation runs at a time. Backgrounding ends live capture/playback; file work follows its caller's abort signal.
  */
 export interface VoiceModule {
-  readonly modelPackages: { readonly [E in ModelEngineId]: VoiceModelPackage<E> };
+  readonly modelPackages: readonly VoiceModelPackage[];
   getTranscriptionStatus(options?: VoiceRequestOptions): Promise<VoiceEngineStatus>;
   getReadyTranscriptionEngine(options?: VoiceRequestOptions): Promise<VoiceEngineId | null>;
   /** Creates a managed text document; an explicitly selected cloud engine uploads audio windows. */

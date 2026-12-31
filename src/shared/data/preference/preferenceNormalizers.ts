@@ -3,10 +3,6 @@ import {
   normalizeOcrEngine,
 } from '@/shared/contracts/fileAttachment';
 import {
-  SPEECH_ENGINES,
-  speechVoicePreference,
-  type SpeechVoicePreference,
-  isSpeechVoiceId,
   normalizeSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
 } from '@/shared/contracts/voice';
@@ -16,6 +12,7 @@ import {
   FONT_SIZE_STEPS,
   type FontSizeStep,
   PreferenceDefaults,
+  SPEECH_VOICE_NORMALIZERS,
   type PreferenceKeyType,
   type PreferenceSchema,
 } from './preferenceSchema';
@@ -25,16 +22,6 @@ import { normalizeNavigationPinnedTabs, resolveModelWebToolsPreference } from '.
 export type PreferenceValueNormalizerMap = {
   readonly [K in PreferenceKeyType]?: (value: unknown) => PreferenceSchema[K];
 };
-
-const SPEECH_NORMALIZERS = Object.fromEntries(
-  SPEECH_ENGINES.map((engine) => {
-    const key = speechVoicePreference(engine);
-    return [
-      key,
-      (value: unknown) => (isSpeechVoiceId(engine, value) ? value : PreferenceDefaults[key]),
-    ];
-  }),
-) as Pick<PreferenceValueNormalizerMap, SpeechVoicePreference>;
 
 /**
  * Runtime normalization registry for constrained/structured DB-backed preferences.
@@ -62,7 +49,7 @@ export const PREFERENCE_VALUE_NORMALIZERS = {
     value === 'agents' || value === 'sessions'
       ? value
       : PreferenceDefaults['ui.sidebar.recent_view_mode'],
-  ...SPEECH_NORMALIZERS,
+  ...SPEECH_VOICE_NORMALIZERS,
   'app.feedback.shake_hint_decision': (value) =>
     value === 'unseen' || value === 'accepted' || value === 'ignored'
       ? value

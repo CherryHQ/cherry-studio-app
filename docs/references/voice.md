@@ -66,8 +66,8 @@ or model catalogs.
 
 `src/backend/services/voice` owns the implementation:
 
-- The shared `VOICE_ENGINE_DEFINITIONS` catalog declares capabilities, automatic selection,
-  provider setup, voice presets and downloadable model metadata. Engine IDs, voice preference keys
+- The shared `VOICE_ENGINE_DEFINITIONS` catalog declares capabilities, provider setup,
+  voice presets and downloadable model metadata. Engine IDs, voice preference keys
   and preset validation follow the catalog. The existing system and DeepSeek preference keys stay
   unchanged. System voice selections stay on the device and DeepSeek presets are portable.
 - `engines.ts` checks that the backend binds each declared capability to an adapter. A registered
@@ -118,9 +118,11 @@ the generated text through the existing file commit boundary.
   Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
   settings. Voice engine and voice selection stay in Settings → Voice. See
   [DeepSeek Services](./deepseek-services.md) for batch recognition and settled-answer boundaries.
-- [`voice/index.ts`](../../src/backend/services/voice/index.ts) binds the adapters and
-  `modelPackages` for the host. Settings lists each registered download once, independently of
-  the selected engines. Chat, the file library and Mini Apps read provider details from the catalog.
+- [`voice/index.ts`](../../src/backend/services/voice/index.ts) registers each engine once with
+  its adapters and any model owner. The runtime looks up a capability on that engine. The same
+  bindings supply the settings downloads and disposal list. Mini App consent shows the selected
+  engine's localized label and binds the request to that engine. The Agent describes cloud
+  transcription using the registered provider name.
 
 The frontend uses `useBackendModule('voice')`. Chat owns the dictation and read-aloud hooks in
 `src/frontend/features/chat/voice`; settings owns `src/frontend/features/settings/voice`.
@@ -188,7 +190,8 @@ config-plugin version; its installation script downloads prebuilt libraries rath
 The Voice Models row in local storage opens the same settings page. Changing an engine leaves the
 files intact. Downloading a model leaves the selected engines intact. The model row shows progress,
 availability and retry actions. A partial or corrupt download can be deleted after an app restart.
-The `senseVoiceAssets.ts` manifest pins byte-identical ModelScope and Hugging Face revisions, exact sizes and SHA-256 values for
+The model owner records file presence before reading checksums so even an unreadable installation
+can be removed. The `senseVoiceAssets.ts` manifest pins byte-identical ModelScope and Hugging Face revisions, exact sizes and SHA-256 values for
 `model.int8.onnx` and `tokens.txt`, totaling 239,549,735 bytes (about 240 MB). The model source is
 [pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue](https://www.modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue);
 the overseas mirror is

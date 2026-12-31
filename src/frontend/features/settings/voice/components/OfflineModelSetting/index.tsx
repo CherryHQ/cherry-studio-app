@@ -27,7 +27,7 @@ export function OfflineModelSetting() {
   const { t } = useI18n();
   return (
     <Section title={t('settings.voice.model.title')} testID="settings-voice-models">
-      {Object.values(modelPackages).map((item) => (
+      {modelPackages.map((item) => (
         <OfflineModelRow key={item.id} item={item} />
       ))}
     </Section>

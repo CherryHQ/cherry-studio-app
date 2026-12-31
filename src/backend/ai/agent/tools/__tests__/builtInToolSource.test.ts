@@ -131,25 +131,25 @@ describe('createSystemCapabilitySource', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  test.each([null, 'sensevoice', 'deepseek'] as const)(
-    'offers the available transcription engine: %s',
-    async (engine) => {
-      const tools = await resolve({
-        voice: { getReadyTranscriptionEngine: async () => engine, transcribeAudio: jest.fn() },
+  test.each([
+    [null, null],
+    ['system', 'on-device'],
+    ['sensevoice', 'on-device'],
+    ['deepseek', 'sent to DeepSeek'],
+  ] as const)('offers the available transcription engine: %s', async (engine, disclosure) => {
+    const tools = await resolve({
+      voice: { getReadyTranscriptionEngine: async () => engine, transcribeAudio: jest.fn() },
+    });
+    const tool = tools.find(({ providerName }) => providerName === 'transcribe_audio');
+    if (engine) {
+      expect(tool).toMatchObject({
+        executionSettingsKey: engine,
+        approval: 'auto',
+        deferred: true,
       });
-      const tool = tools.find(({ providerName }) => providerName === 'transcribe_audio');
-      if (engine) {
-        expect(tool).toMatchObject({
-          executionSettingsKey: engine,
-          approval: 'auto',
-          deferred: true,
-        });
-        expect(tool?.description).toContain(
-          engine === 'deepseek' ? 'sent to DeepSeek' : 'on-device',
-        );
-      } else expect(tool).toBeUndefined();
-    },
-  );
+      expect(tool?.description).toContain(disclosure);
+    } else expect(tool).toBeUndefined();
+  });
 
   test('offers the always-available catalog when nothing is granted or configured', async () => {
     const tools = await resolve({ deviceAccess: {}, paintingModel: null });

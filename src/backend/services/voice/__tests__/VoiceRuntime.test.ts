@@ -80,12 +80,16 @@ function setup({
   let background: (() => void) | undefined;
   const runtime = createVoiceRuntime({
     engines: {
-      dictation,
-      speech,
-      transcription: {
-        sensevoice: transcription,
-        system: systemTranscription,
-        deepseek: cloudTranscription,
+      system: {
+        dictation: dictation.system,
+        speech: speech.system,
+        transcription: systemTranscription,
+      },
+      sensevoice: { dictation: dictation.sensevoice, transcription },
+      deepseek: {
+        dictation: dictation.deepseek,
+        speech: speech.deepseek,
+        transcription: cloudTranscription,
       },
     },
     preference: {

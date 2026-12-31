@@ -6,6 +6,7 @@ import {
   SPEECH_PLAYBACK_RATE_PREFERENCE,
   type VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINE_DEFINITIONS,
+  MODEL_ENGINES,
   speechVoicePreference,
   type SpeechVoicePreference,
   type SpeechPlaybackRate,
@@ -23,6 +24,7 @@ import { createDeepseekDictation, createDeepseekTranscription } from './deepseek
 import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine, RegisteredVoiceEngines } from './engines';
 import type { SystemPromptQueue } from './microphoneAccess';
+import { SENSE_VOICE_MANIFEST } from './senseVoiceAssets';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { getSenseVoiceStatus } from './senseVoiceRecognition';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
@@ -61,7 +63,6 @@ export function createVoice({
   transcriptionLanguage(): AppLanguage;
   getRegion(): Promise<NetworkRegion>;
 }) {
-  const model = createVoiceModel(getRegion);
   const isBackgroundReadingAllowed = () =>
     preference.readCached('feature.voice.background_reading');
 
@@ -90,27 +91,32 @@ export function createVoice({
       }
     },
   });
+  const senseVoice = createVoiceModel(SENSE_VOICE_MANIFEST, getRegion);
+  const engines = {
+    system: {
+      dictation: bindDictation(createSystemDictationEngine({ permissions })),
+      transcription: bindTranscription(
+        createSystemTranscription({ permissions, language: transcriptionLanguage }),
+      ),
+      speech: createSystemSpeechEngine({
+        voice: () => preference.get(speechVoicePreference('system')),
+      }),
+    },
+    sensevoice: {
+      model: senseVoice,
+      modelStatus: (signal) => getSenseVoiceStatus(senseVoice, signal),
+      dictation: bindDictation(createSenseVoiceDictationEngine(senseVoice, permissions)),
+      transcription: bindTranscription(createSenseVoiceTranscription(senseVoice)),
+    },
+    deepseek: {
+      dictation: bindDictation(createDeepseekDictation(permissions)),
+      transcription: bindTranscription(createDeepseekTranscription()),
+      speech: createDeepseekSpeech(() => preference.get(speechVoicePreference('deepseek'))),
+    },
+  } satisfies RegisteredVoiceEngines;
+
   const runtime = createVoiceRuntime({
-    engines: {
-      transcription: {
-        deepseek: bindTranscription(createDeepseekTranscription()),
-        sensevoice: bindTranscription(createSenseVoiceTranscription(model)),
-        system: bindTranscription(
-          createSystemTranscription({ permissions, language: transcriptionLanguage }),
-        ),
-      },
-      dictation: {
-        deepseek: bindDictation(createDeepseekDictation(permissions)),
-        system: bindDictation(createSystemDictationEngine({ permissions })),
-        sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
-      },
-      speech: {
-        deepseek: createDeepseekSpeech(() => preference.get(speechVoicePreference('deepseek'))),
-        system: createSystemSpeechEngine({
-          voice: () => preference.get(speechVoicePreference('system')),
-        }),
-      },
-    } satisfies RegisteredVoiceEngines,
+    engines,
     preference,
     playbackRate: {
       get: () => preference.readCached(SPEECH_PLAYBACK_RATE_PREFERENCE),
@@ -216,19 +222,20 @@ export function createVoice({
   return {
     module: {
       ...runtime.module,
-      modelPackages: {
-        sensevoice: {
-          ...VOICE_ENGINE_DEFINITIONS.sensevoice.model,
-          model: model.module,
-          status: (signal) => getSenseVoiceStatus(model, signal),
-        },
-      },
+      modelPackages: MODEL_ENGINES.map((id) => ({
+        ...VOICE_ENGINE_DEFINITIONS[id].model,
+        model: engines[id].model.module,
+        status: engines[id].modelStatus,
+      })),
     } satisfies VoiceModule,
     transcribePrivate: runtime.transcribePrivate,
     async dispose() {
       unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
-      await Promise.all([runtime.dispose(), model.dispose()]);
+      await Promise.all([
+        runtime.dispose(),
+        ...MODEL_ENGINES.map((id) => engines[id].model.dispose()),
+      ]);
     },
   };
 }

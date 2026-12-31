@@ -13,6 +13,7 @@ import {
   isVoiceModelFailure,
   VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
+  voiceEngineLabelKey,
   voiceEnginesForCapability,
   voiceProvider,
   type VoiceEngineId,
@@ -115,7 +116,7 @@ export function VoiceEngineSection({
           testID={`settings-voice-${capability}-engine`}
           value={
             effectiveEngine
-              ? t(`settings.voice.engine.${effectiveEngine}`)
+              ? t(voiceEngineLabelKey(effectiveEngine))
               : t('settings.voice.engine.off')
           }
         />
@@ -160,7 +161,7 @@ export function VoiceEngineSection({
               description={describe(engine, true)}
               disabled={!statuses.data || statuses.data[engine] === 'unsupported'}
               key={engine}
-              label={t(`settings.voice.engine.${engine}`)}
+              label={t(voiceEngineLabelKey(engine))}
               onPress={() => {
                 select(engine);
                 setIsPickerOpen(false);

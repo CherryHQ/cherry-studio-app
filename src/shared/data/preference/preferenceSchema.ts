@@ -21,6 +21,7 @@ import {
   DEFAULT_SPEECH_PLAYBACK_RATE,
   DEFAULT_TRANSCRIPTION_ENGINE,
   SPEECH_ENGINES,
+  isSpeechVoiceId,
   type SpeechEngineId,
   type SpeechVoicePreference,
   speechVoicePreference,
@@ -108,32 +109,36 @@ type SpeechPreferences = {
     : string;
 };
 
-// Keep existing on-disk keys. Only provider presets travel with a restored profile.
-const SPEECH_DEFAULTS = Object.fromEntries(
-  SPEECH_ENGINES.map((engine) => {
+// A single catalog pass keeps persisted keys, defaults, validation and restore policy together.
+function createSpeechPreferences() {
+  const defaults: Record<string, string> = {};
+  const lifecycle: Record<string, PreferenceLifecycle> = {};
+  const normalizers: Record<string, (value: unknown) => string> = {};
+  for (const engine of SPEECH_ENGINES) {
+    const key = speechVoicePreference(engine);
     const definition = VOICE_ENGINE_DEFINITIONS[engine];
-    return [
-      speechVoicePreference(engine),
-      definition.setup === 'system' ? '' : definition.voices[0].id,
-    ];
-  }),
-) as SpeechPreferences;
-
-const SPEECH_LIFECYCLE = Object.fromEntries(
-  SPEECH_ENGINES.map((engine) => [
-    speechVoicePreference(engine),
-    {
+    const fallback = definition.setup === 'system' ? '' : definition.voices[0].id;
+    defaults[key] = fallback;
+    lifecycle[key] = {
       inherit: 'never',
-      restore:
-        VOICE_ENGINE_DEFINITIONS[engine].setup === 'provider' ? 'portable' : 'keepDeviceValue',
-    },
-  ]),
-) as {
-  [E in SpeechEngineId as SpeechVoicePreference<E>]: {
-    inherit: 'never';
-    restore: SpeechDefinitions[E]['setup'] extends 'provider' ? 'portable' : 'keepDeviceValue';
+      restore: definition.setup === 'provider' ? 'portable' : 'keepDeviceValue',
+    };
+    normalizers[key] = (value) => (isSpeechVoiceId(engine, value) ? value : fallback);
+  }
+  return { defaults, lifecycle, normalizers } as {
+    defaults: SpeechPreferences;
+    lifecycle: {
+      [E in SpeechEngineId as SpeechVoicePreference<E>]: {
+        inherit: 'never';
+        restore: SpeechDefinitions[E]['setup'] extends 'provider' ? 'portable' : 'keepDeviceValue';
+      };
+    };
+    normalizers: { [K in keyof SpeechPreferences]: (value: unknown) => SpeechPreferences[K] };
   };
-};
+}
+
+const speechPreferences = createSpeechPreferences();
+export const SPEECH_VOICE_NORMALIZERS = speechPreferences.normalizers;
 
 export interface PreferenceSchema extends SpeechPreferences {
   /** Device-local opt-in to foreground shake detection and feedback screenshots. */
@@ -292,7 +297,7 @@ export const PreferenceDefaults = {
   'feature.voice.speech_engine': null,
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
-  ...SPEECH_DEFAULTS,
+  ...speechPreferences.defaults,
   'feature.voice.transcription_engine': DEFAULT_TRANSCRIPTION_ENGINE,
   'feature.voice.transcription_language': null,
 
@@ -375,7 +380,7 @@ export const PREFERENCE_LIFECYCLE = {
   'feature.voice.background_reading': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_engine': { inherit: 'never', restore: 'keepDeviceValue' },
   'feature.voice.transcription_language': { inherit: 'never', restore: 'portable' },
-  ...SPEECH_LIFECYCLE,
+  ...speechPreferences.lifecycle,
 
   'file.document_parser.mode': { inherit: 'normalize', restore: 'portable' },
   'file.ocr.engine': { inherit: 'never', restore: 'portable' },

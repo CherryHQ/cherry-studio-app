@@ -13,22 +13,26 @@ import {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
-import {
-  getSenseVoiceAssets,
-  SENSE_VOICE_ASSETS,
-  SENSE_VOICE_BYTES,
-  SENSE_VOICE_DIRECTORY,
-} from './senseVoiceAssets';
+
+export type VoiceModelManifest = {
+  directory: string;
+  files: readonly { name: string; bytes: number; sha256: string }[];
+  url(name: string, region: NetworkRegion): string;
+};
 
 const logger = loggerService.withContext('VoiceModel');
 
 /** One app generation owns download, verification and deletion. No startup work until requested. */
-export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
+export function createVoiceModel(
+  manifest: VoiceModelManifest,
+  getRegion: () => Promise<NetworkRegion>,
+) {
+  const totalBytes = manifest.files.reduce((sum, file) => sum + file.bytes, 0);
   let state: VoiceModelState = {
     status: 'not-downloaded',
     receivedBytes: 0,
     hasLocalFiles: false,
-    totalBytes: SENSE_VOICE_BYTES,
+    totalBytes,
   };
   const listeners = new Set<() => void>();
   let active:
@@ -55,7 +59,7 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
       status,
       receivedBytes,
       hasLocalFiles,
-      totalBytes: SENSE_VOICE_BYTES,
+      totalBytes,
       ...(failure ? { failure } : {}),
     };
     listeners.forEach((listener) => listener());
@@ -65,13 +69,13 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
     const native = getVoiceInput();
     if (!native)
       throw new VoiceError('unsupported', 'Offline voice needs a compatible native client.');
-    return `${(await native.modelDirectory()).replace(/\/$/, '')}/${SENSE_VOICE_DIRECTORY}/`;
+    return `${(await native.modelDirectory()).replace(/\/$/, '')}/${manifest.directory}/`;
   }
 
   async function inventory() {
     const root = await directory();
     const files = await Promise.all(
-      SENSE_VOICE_ASSETS.map(async (asset) => {
+      manifest.files.map(async (asset) => {
         const uri = root + asset.name;
         return { asset, uri, file: await FileSystem.getInfoAsync(uri) };
       }),
@@ -91,6 +95,8 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
 
   async function inspect(signal: AbortSignal) {
     const { files, hasLocalFiles } = await inventory();
+    // Verification can throw even when the files exist. Keep deletion available in that case.
+    publish('checking', state.receivedBytes, undefined, hasLocalFiles);
     let received = 0;
     let corrupt = false;
     for (const { asset, uri, file } of files) {
@@ -105,9 +111,9 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
       else corrupt = true;
     }
     signal.throwIfAborted();
-    verified = received === SENSE_VOICE_BYTES;
-    if (corrupt) return publish('failed', received, 'model-verification-failed', hasLocalFiles);
-    publish(verified ? 'ready' : 'not-downloaded', received, undefined, hasLocalFiles);
+    verified = received === totalBytes;
+    if (corrupt) return publish('failed', received, 'model-verification-failed');
+    publish(verified ? 'ready' : 'not-downloaded', received);
   }
 
   function run(
@@ -130,9 +136,9 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
           status === 'downloading' && !stopped
             ? await inventory().then(
                 (snapshot) => snapshot.hasLocalFiles,
-                () => previous.hasLocalFiles,
+                () => state.hasLocalFiles,
               )
-            : previous.hasLocalFiles;
+            : state.hasLocalFiles;
         if (controller.signal.aborted) {
           publish(previous.status, previous.receivedBytes, previous.failure, hasLocalFiles);
           return;
@@ -163,23 +169,18 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
         listeners.delete(listener);
       };
     },
-    refresh() {
-      if (leases) return Promise.resolve();
-      return run('checking', inspect);
-    },
     download() {
-      if (leases)
-        return Promise.reject(new VoiceError('busy', 'The offline recognizer is in use.'));
+      if (leases) return Promise.reject(new VoiceError('busy', 'The offline model is in use.'));
       return run('downloading', async (signal) => {
         const root = await directory();
         signal.throwIfAborted();
-        const assets = getSenseVoiceAssets(await raceAbort(getRegion(), signal));
+        const region = await raceAbort(getRegion(), signal);
         let completed = 0;
-        for (const asset of assets) {
+        for (const asset of manifest.files) {
           signal.throwIfAborted();
           publish('downloading', completed);
           await downloadFile({
-            url: asset.url,
+            url: manifest.url(asset.name, region),
             destination: `${root}${asset.name}`,
             sha256: asset.sha256,
             bytes: asset.bytes,
@@ -198,7 +199,7 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
         }
         signal.throwIfAborted();
         verified = true;
-        publish('ready', SENSE_VOICE_BYTES, undefined, true);
+        publish('ready', totalBytes, undefined, true);
       });
     },
     async cancel() {
@@ -226,7 +227,7 @@ export function createVoiceModel(getRegion: () => Promise<NetworkRegion>) {
       if (state.failure) return state.failure;
       if (active && active.status !== 'checking') return 'needs-model';
       try {
-        await module.refresh();
+        if (!leases) await run('checking', inspect);
       } catch {
         signal.throwIfAborted();
         return 'model-storage-failed';
