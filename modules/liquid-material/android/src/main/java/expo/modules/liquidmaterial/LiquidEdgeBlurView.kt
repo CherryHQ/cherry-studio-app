@@ -15,6 +15,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import android.os.SystemClock
+import android.view.View
 import androidx.annotation.RequiresApi
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
@@ -190,6 +191,12 @@ class LiquidEdgeBlurView(
     lastRecordedGen = -1L
   }
 
+  override val consumerView: View
+    get() = this
+
+  override val currentBackdropHost: LiquidBackdropHostView?
+    get() = hostRef
+
   override fun isConsumerVisibleOnScreen(): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
     if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
@@ -198,6 +205,7 @@ class LiquidEdgeBlurView(
 
   override fun getConsumerSampleBoundsInWindow(out: Rect): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
+    if (!LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
     if (!getGlobalVisibleRect(out) || out.isEmpty) return false
     getLocationOnScreen(myLoc)
     out.set(myLoc[0], myLoc[1], myLoc[0] + width, myLoc[1] + height)
@@ -257,6 +265,12 @@ class LiquidEdgeBlurView(
     if (!isConsumerVisibleOnScreen()) return
 
     val host = hostRef
+    if (host != null && LiquidBackdropRegistry.isAncestorOf(host, this)) {
+      hostRef = null
+      invalidateSampleCache()
+      drawFallbackGradient(canvas)
+      return
+    }
     val sourceNode = host?.contentNode
     val maxRadiusPx = blurRadiusDp * density
 

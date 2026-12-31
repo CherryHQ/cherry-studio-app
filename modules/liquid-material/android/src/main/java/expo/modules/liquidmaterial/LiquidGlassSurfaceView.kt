@@ -441,6 +441,12 @@ class LiquidGlassSurfaceView(
     return handled
   }
 
+  override val consumerView: View
+    get() = this
+
+  override val currentBackdropHost: LiquidBackdropHostView?
+    get() = hostRef
+
   override fun isConsumerVisibleOnScreen(): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
     // Only a surface that actually requested its first frame can bypass alpha culling.
@@ -450,6 +456,7 @@ class LiquidGlassSurfaceView(
 
   override fun getConsumerSampleBoundsInWindow(out: Rect): Boolean {
     if (!effectEnabled || !isAttachedToWindow || !isShown || width <= 0 || height <= 0) return false
+    if (!isWaitingForBackdrop && !LiquidBackdropRegistry.hasVisibleAlpha(this)) return false
     if (!getGlobalVisibleRect(out) || out.isEmpty) return false
     getLocationOnScreen(myLoc)
     out.set(myLoc[0], myLoc[1], myLoc[0] + width, myLoc[1] + height)
@@ -522,6 +529,12 @@ class LiquidGlassSurfaceView(
 
     val host = hostRef ?: return
     if (!host.hostEnabled || host.isRecordingBackdrop) return
+    if (LiquidBackdropRegistry.isAncestorOf(host, this)) {
+      hostRef = null
+      updatePreDrawObserver()
+      invalidateSampleCache()
+      return
+    }
     val sourceNode = host.contentNode ?: return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !canvas.isHardwareAccelerated) return
     if (!sourceNode.hasDisplayList()) {
