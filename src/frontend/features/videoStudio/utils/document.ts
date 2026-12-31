@@ -17,6 +17,7 @@ export function hasEdits(doc: BoardDocument) {
   return (
     doc.board.nodes !== doc.saved.nodes ||
     doc.board.sequence !== doc.saved.sequence ||
+    doc.board.layout !== doc.saved.layout ||
     doc.board.title !== doc.saved.title
   );
 }

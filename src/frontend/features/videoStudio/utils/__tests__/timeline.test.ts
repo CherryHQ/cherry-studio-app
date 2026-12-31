@@ -4,8 +4,9 @@ import type { VideoBoard } from '@/shared/data/types/videoBoard';
 import { clipDuration } from '@/shared/data/types/videoEditing';
 
 import { emptyBoard } from '../board';
+import { changeDocument, hasEdits, openDocument } from '../document';
 import { fullClip } from '../storyboard';
-import { layoutFor, playableSequence, setBoundary, splitClip } from '../timeline';
+import { deliveryPlan, layoutFor, playableSequence, setBoundary, splitClip } from '../timeline';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
 
@@ -53,4 +54,27 @@ test('preview skips unresolved, missing and shortened media without renumbering 
     { clip: cut, source: file, index: 3 },
   ]);
   expect(layoutFor(file)).toEqual({ ratio: '9:16', resolution: '720p', fit: 'contain' });
+});
+
+test('a partial preview cannot become a partial export', () => {
+  const mixed = { ...board, sequence: [cut, { id: mockRandomUUID(), nodeId: mockRandomUUID() }] };
+  const sources = new Map([[file.fileId, file]]);
+  const partial = deliveryPlan(mixed, sources);
+  expect(partial.missing).toEqual([2]);
+  expect(partial.scenes).toHaveLength(1);
+  expect(partial.composition).toBeUndefined();
+  expect(deliveryPlan(board, new Map()).composition).toBeUndefined();
+  expect(deliveryPlan(emptyBoard('Empty'), sources).composition).toBeUndefined();
+  expect(deliveryPlan(board, sources).composition).toEqual({ ...layoutFor(file), clips: [cut] });
+});
+
+test('canvas layout choices participate in undo and do not modify the selected cuts', () => {
+  const layout = { ratio: '1:1', fit: 'cover', resolution: '1080p' } as const;
+  const next = changeDocument(openDocument(board), { type: 'edit', board: { ...board, layout } });
+  expect(hasEdits(next)).toBe(true);
+  expect(deliveryPlan(next.board, new Map([[file.fileId, file]])).composition).toEqual({
+    ...layout,
+    clips: [cut],
+  });
+  expect(hasEdits(changeDocument(next, { type: 'undo' }))).toBe(false);
 });

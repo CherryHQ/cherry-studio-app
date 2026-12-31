@@ -1,4 +1,4 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { ContentState } from '@cherrystudio/ui/components';
 
 import { useI18n } from '@/frontend/i18n';
 
@@ -10,18 +10,20 @@ import { splitClip } from '../../utils/timeline';
 import { AssetBrowser } from '../AssetBrowser';
 import { ClipChoice } from '../ClipChoice';
 import { ClipEditor } from '../ClipEditor';
+import { MovieExport } from '../MovieExport';
 import { Playlist } from '../Playlist';
 import { ScenePicker } from '../ScenePicker';
 import { Storyboard } from '../Storyboard';
+import { TimelineOutput } from '../TimelineOutput';
 
 export function StudioTimeline({
   session,
   page,
 }: {
-  session: Pick<StudioSession, 'nav' | 'document' | 'receipts' | 'actions' | 'jobs'>;
+  session: Pick<StudioSession, 'nav' | 'document' | 'receipts' | 'actions' | 'jobs' | 'movie'>;
   page: Extract<
     StudioPage,
-    { kind: 'timeline' | 'scenes' | 'pickClip' | 'clip' | 'trim' | 'playlist' }
+    { kind: 'timeline' | 'scenes' | 'pickClip' | 'clip' | 'trim' | 'playlist' | 'movie' }
   >;
 }) {
   const { t } = useI18n();
@@ -56,6 +58,15 @@ export function StudioTimeline({
     }
     case 'playlist':
       return <Playlist board={board} />;
+    case 'movie':
+      return (
+        <MovieExport
+          input={page.input}
+          title={board.title}
+          movie={session.movie}
+          onReady={nav.showMovie}
+        />
+      );
     case 'trim':
     case 'clip': {
       const previous = board.sequence.find((item) => item.id === page.replaceId);
@@ -109,11 +120,12 @@ export function StudioTimeline({
           undo={document.canUndo ? () => dispatch({ type: 'undo' }) : undefined}
           redo={document.canRedo ? () => dispatch({ type: 'redo' }) : undefined}
         >
-          {board.sequence.some((item) => 'fileId' in item) ? (
-            <Button onPress={() => nav.push({ kind: 'playlist' })} testID="video-preview-sequence">
-              <Button.Label>{t('videoStudio.playlist')}</Button.Label>
-            </Button>
-          ) : null}
+          <TimelineOutput
+            board={board}
+            onPreview={() => nav.push({ kind: 'playlist' })}
+            onChange={(layout) => actions.edit({ ...board, layout })}
+            onExport={(input) => nav.push({ kind: 'movie', input })}
+          />
         </Storyboard>
       );
   }
