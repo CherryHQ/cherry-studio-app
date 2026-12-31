@@ -6,7 +6,7 @@ import { useCanvasCamera, type UseCanvasCameraOptions } from '../use-canvas-came
 type GestureHandlers = {
   onStart?: (event: Record<string, number>) => void;
   onUpdate?: (event: Record<string, number>) => void;
-  onEnd?: (event: Record<string, number>) => void;
+  onEnd?: (event: Record<string, number>, success: boolean) => void;
   onFinalize?: () => void;
 };
 
@@ -55,6 +55,8 @@ jest.mock('react-native-gesture-handler', () => ({
     Pan: () => mockCreateGestureBuilder('pan'),
     Pinch: () => mockCreateGestureBuilder('pinch'),
     Tap: () => mockCreateGestureBuilder('tap'),
+    Race: (...gestures: unknown[]) => gestures,
+    Exclusive: (...gestures: unknown[]) => gestures,
     Simultaneous: (...gestures: unknown[]) => ({ kind: 'simultaneous', gestures }),
   },
 }));
@@ -135,6 +137,31 @@ describe('useCanvasCamera', () => {
   afterEach(() => {
     jest.restoreAllMocks();
     act(() => renderer.unmount());
+  });
+
+  it('arbitrates direct edits against camera pan, pinch and cancellation', () => {
+    const editing = {
+      start: jest.fn(() => true),
+      update: jest.fn(),
+      finish: jest.fn(),
+      tap: jest.fn(),
+      zoom: jest.fn(),
+    };
+    act(() => renderer.update(<Probe {...baseOptions} editing={editing} />));
+    const event = { x: 100, y: 200, translationX: 20, translationY: 30 };
+    mockPanHandlers.onStart?.(event);
+    mockPanHandlers.onUpdate?.(event);
+    expect(editing.start).toHaveBeenCalledWith(50, 120, 1);
+    expect(editing.update).toHaveBeenCalledWith(70, 150);
+    expect(sharedValues[1].get()).toBe(30);
+    mockPanHandlers.onEnd?.(event, true);
+    mockPanHandlers.onFinalize?.();
+    expect(editing.finish.mock.calls).toEqual([[true]]);
+    mockPanHandlers.onStart?.(event);
+    mockPinchHandlers.onStart?.({ focalX: 50, focalY: 20 });
+    mockPanHandlers.onFinalize?.();
+    expect(editing.finish.mock.calls).toEqual([[true], [false]]);
+    expect(editing.tap).not.toHaveBeenCalled();
   });
 
   it('keeps gesture identity stable when layout dimensions update', () => {

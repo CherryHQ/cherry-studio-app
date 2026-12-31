@@ -1506,6 +1506,14 @@ The board handles column layout, image measurement, selection outlines, camera b
 gesture arbitration. Pan and pinch suppress accidental card actions. Selection and the result
 of a second press are controlled by the feature.
 
+Use `MediaBoard.Freeform` for authored positions. Each node supplies a center in board coordinates,
+localized title, accessible label and passive preview. The board arbitrates single-tap activation,
+double-tap insertion on empty space, pan, pinch, move and directional link gestures. Pinching
+cancels the current move or link. Only a committed drag calls `onMove`. A port tap or blank port
+drop opens the caller's action menu. Use `onConnect` to validate the proposed edge before storing
+it. Supply a node list for accessible navigation and commands. The handle exposes `center`,
+`fit`, `focus` and `zoomBy` without publishing worklets or native recognizers to the app.
+
 `BrandAvatar` supplies a hairline frame with a deterministic initial. Use `BrandAvatar.Icon`
 for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, `BrandAvatar.Mark` for a
 small unframed round control, and `BrandAvatar.App` for a squircle app icon with cached URI

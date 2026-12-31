@@ -488,7 +488,16 @@ export type { GenerationFrameProps } from './loading/generation-frame';
 export { AttachmentImage } from './image-viewport/attachment-image';
 export type { AttachmentImageProps } from './image-viewport/attachment-image';
 export { MediaBoard } from './media-board';
-export type { MediaBoardCard, MediaBoardNode, MediaBoardProps } from './media-board';
+export type {
+  MediaBoardCard,
+  MediaBoardNode,
+  MediaBoardProps,
+  FreeformBoardNode,
+  FreeformBoardProps,
+  FreeformBoardHandle,
+  MediaPoint,
+  MediaPort,
+} from './media-board';
 export { BrandAvatar } from './avatar/brand-avatar';
 export type { BrandAppIconProps, BrandAvatarProps, BrandTileProps } from './avatar/brand-avatar';
 export { IdentityAvatar } from './avatar/identity-avatar';

@@ -1,4 +1,4 @@
-import { MediaBoard, type MediaBoardProps } from '@cherrystudio/ui/components';
+import { Typography, MediaBoard, type MediaBoardProps } from '@cherrystudio/ui/components';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -82,3 +82,38 @@ function Demo() {
   );
 }
 export const Branches: Story = { render: () => <Demo /> };
+
+function FreeformDemo() {
+  const [selected, select] = useState<string | null>('1');
+  const [items, setItems] = useState([
+    { id: '1', x: 0, y: 0 },
+    { id: '2', x: 276, y: 72 },
+  ]);
+  const [edges, setEdges] = useState([{ from: '1', to: '2' }]);
+  return (
+    <View className="h-[80vh]">
+      <MediaBoard.Freeform
+        selectedId={selected}
+        nodes={items.map((item) => ({
+          ...item,
+          title: `Scene ${item.id}`,
+          accessibilityLabel: `Scene ${item.id}`,
+          preview: <Typography.Heading>{item.id}</Typography.Heading>,
+          detail: 'Drag to move',
+        }))}
+        edges={edges}
+        labels={{ openHint: 'Open', input: 'Choose input', output: 'Add output' }}
+        onMove={(id, point) =>
+          setItems((rows) => rows.map((item) => (item.id === id ? { ...item, ...point } : item)))
+        }
+        onPort={fn()}
+        onActivate={select}
+        onAdd={(point) => setItems((rows) => [...rows, { ...point, id: String(rows.length + 1) }])}
+        onConnect={(from, to) => setEdges((rows) => [...rows, { from, to }])}
+        onClearSelection={() => select(null)}
+      />
+    </View>
+  );
+}
+
+export const Freeform: Story = { render: () => <FreeformDemo /> };

@@ -27,7 +27,17 @@ const SETTLE_SPRING = {
   reduceMotion: ReduceMotion.System,
 } as const;
 
+/** Optional direct manipulation hooks. All coordinates below are in unscaled board space. */
+export type CanvasEditing = {
+  start: (x: number, y: number, scale: number) => boolean;
+  update: (x: number, y: number) => void;
+  finish: (commit: boolean) => void;
+  tap: (x: number, y: number, scale: number, double: boolean) => void;
+  zoom: (scale: number) => void;
+};
+
 export type UseCanvasCameraOptions = {
+  editing?: CanvasEditing;
   canvasHeight: number;
   canvasWidth: number;
   centerX: number;
@@ -65,7 +75,10 @@ function rubberBandScale(value: number, min: number, max: number) {
   'worklet';
   if (value < min) {
     const limit = Math.max(0.01, min * (1 - PINCH_MIN_OVERSCALE));
-    return Math.max(0.05, min - limit * (1 - 1 / (1 + (min - value) / limit)));
+    return Math.max(
+      Math.min(0.05, min * PINCH_MIN_OVERSCALE),
+      min - limit * (1 - 1 / (1 + (min - value) / limit)),
+    );
   }
   if (value > max) {
     const limit = Math.max(0.05, max * (PINCH_MAX_OVERSCALE - 1));
@@ -85,6 +98,7 @@ export function useCanvasCamera({
   centerX,
   centerY,
   focusPoint,
+  editing,
   initialScale,
   initialX,
   initialY,
@@ -104,6 +118,7 @@ export function useCanvasCamera({
   const pinchStartFocalY = useSharedValue(0);
   const pinchLastFocalX = useSharedValue(0);
   const pinchLastFocalY = useSharedValue(0);
+  const manipulating = useSharedValue(false);
   const panActive = useSharedValue(false);
   const pinchActive = useSharedValue(false);
   const hadPinch = useSharedValue(false);
@@ -171,6 +186,7 @@ export function useCanvasCamera({
   const previousItemCount = useRef(itemCount);
   const previousViewport = useRef({ viewportHeight, viewportWidth });
   useEffect(() => {
+    if (editing) return;
     const itemAdded = itemCount > previousItemCount.current;
     previousItemCount.current = itemCount;
     const viewportChanged =
@@ -207,6 +223,7 @@ export function useCanvasCamera({
     canvasWidth,
     centerX,
     centerY,
+    editing,
     focusX,
     focusY,
     itemCount,
@@ -218,10 +235,10 @@ export function useCanvasCamera({
   ]);
 
   const gesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .minDistance(4)
-      .maxPointers(1)
-      .onStart(() => {
+    const pan = Gesture.Pan().maxPointers(1);
+    if (!editing) pan.minDistance(4);
+    pan
+      .onStart((event) => {
         if (pinchActive.get()) return;
         panActive.set(true);
         scheduleOnRN(markGestureStart);
@@ -233,9 +250,26 @@ export function useCanvasCamera({
         panBaseY.set(translateY.get());
         panOriginX.set(0);
         panOriginY.set(0);
+        if (editing) {
+          const s = scale.get();
+          manipulating.set(
+            editing.start(
+              (event.x - event.translationX - translateX.get()) / s,
+              (event.y - event.translationY - translateY.get()) / s,
+              s,
+            ),
+          );
+        }
       })
       .onUpdate((event) => {
         if (pinchActive.get()) return;
+        if (editing && manipulating.get()) {
+          editing.update(
+            (event.x - translateX.get()) / scale.get(),
+            (event.y - translateY.get()) / scale.get(),
+          );
+          return;
+        }
         if (panNeedsRebase.get()) {
           if (!panActive.get()) {
             panActive.set(true);
@@ -258,11 +292,23 @@ export function useCanvasCamera({
         const maxY = b.centerY;
         const rawX = panBaseX.get() + (event.translationX - panOriginX.get());
         const rawY = panBaseY.get() + (event.translationY - panOriginY.get());
+        if (editing) {
+          translateX.set(rawX);
+          translateY.set(rawY);
+          return;
+        }
         translateX.set(rubberBand(rawX, minX, maxX, OVERSCROLL_MARGIN));
         translateY.set(rubberBand(rawY, minY, maxY, OVERSCROLL_MARGIN));
       })
-      .onEnd((event) => {
+      .onEnd((event, success) => {
         if (pinchActive.get()) return;
+        if (editing) {
+          if (manipulating.get()) {
+            editing.finish(success);
+            manipulating.set(false);
+          }
+          return;
+        }
         const b = bounds.get();
         const s = scale.get();
         const minX = b.centerX - b.canvasWidth * s;
@@ -308,6 +354,10 @@ export function useCanvasCamera({
         }
       })
       .onFinalize(() => {
+        if (editing && manipulating.get()) {
+          editing.finish(false);
+          manipulating.set(false);
+        }
         if (!panActive.get()) return;
         panActive.set(false);
         scheduleOnRN(markGestureEnd);
@@ -319,6 +369,10 @@ export function useCanvasCamera({
         cancelAnimation(scale);
         cancelAnimation(translateX);
         cancelAnimation(translateY);
+        if (editing && manipulating.get()) {
+          editing.finish(false);
+          manipulating.set(false);
+        }
         pinchActive.set(true);
         hadPinch.set(true);
         pinchStartScale.set(scale.get());
@@ -360,9 +414,14 @@ export function useCanvasCamera({
           targetScale !== currentScale
             ? focalY - (focalY - translateY.get()) * (targetScale / currentScale)
             : translateY.get();
-        const targetX = clampPan(targetRawX, b.centerX - b.canvasWidth * targetScale, b.centerX);
-        const targetY = clampPan(targetRawY, b.centerY - b.canvasHeight * targetScale, b.centerY);
+        const targetX = editing
+          ? targetRawX
+          : clampPan(targetRawX, b.centerX - b.canvasWidth * targetScale, b.centerX);
+        const targetY = editing
+          ? targetRawY
+          : clampPan(targetRawY, b.centerY - b.canvasHeight * targetScale, b.centerY);
 
+        if (editing) editing.zoom(targetScale);
         if (targetScale !== currentScale) {
           scale.set(withSpring(targetScale, SETTLE_SPRING));
         }
@@ -373,6 +432,30 @@ export function useCanvasCamera({
           translateY.set(withSpring(targetY, SETTLE_SPRING));
         }
       });
+
+    if (editing) {
+      const single = Gesture.Tap().onEnd((event, success) => {
+        if (success)
+          editing.tap(
+            (event.x - translateX.get()) / scale.get(),
+            (event.y - translateY.get()) / scale.get(),
+            scale.get(),
+            false,
+          );
+      });
+      const double = Gesture.Tap()
+        .numberOfTaps(2)
+        .onEnd((event, success) => {
+          if (success)
+            editing.tap(
+              (event.x - translateX.get()) / scale.get(),
+              (event.y - translateY.get()) / scale.get(),
+              scale.get(),
+              true,
+            );
+        });
+      return Gesture.Race(Gesture.Simultaneous(pan, pinch), Gesture.Exclusive(double, single));
+    }
 
     const reset = Gesture.Tap()
       .numberOfTaps(2)
@@ -386,6 +469,8 @@ export function useCanvasCamera({
     return Gesture.Simultaneous(pan, pinch, reset);
   }, [
     bounds,
+    editing,
+    manipulating,
     hadPinch,
     markGestureEnd,
     markGestureStart,
@@ -422,5 +507,5 @@ export function useCanvasCamera({
     };
   });
 
-  return { contentStyle, gesture, shouldIgnorePress };
+  return { contentStyle, gesture, shouldIgnorePress, scale, translateX, translateY };
 }

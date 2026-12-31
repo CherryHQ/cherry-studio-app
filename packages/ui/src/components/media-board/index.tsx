@@ -14,8 +14,17 @@ import { useThemeColor } from '../../utils/use-theme-color';
 import { Image } from '../image';
 import { ImageGenerationLoader } from '../loading/image-generation-loader';
 import { Typography } from '../typography';
+import { FreeformBoard } from './freeform';
 import { layoutMediaBoard, type MediaGraph } from './layout-media-board';
 import { useCanvasCamera } from './use-canvas-camera';
+
+export type {
+  FreeformBoardNode,
+  FreeformBoardProps,
+  FreeformBoardHandle,
+  MediaPoint,
+  MediaPort,
+} from './freeform/types';
 
 export type MediaBoardCard = {
   aspectRatio: number;
@@ -83,7 +92,7 @@ function cardImageSize(aspectRatio: number): Dimensions {
 }
 
 /** Only recognize card actions when the viewport has yielded the gesture. */
-export function MediaBoard({
+function LineageBoard({
   active,
   graph,
   labels,
@@ -526,3 +535,5 @@ const styles = StyleSheet.create({
   selection: { left: 0, position: 'absolute' },
   sizeTag: { left: -40, right: -40 },
 });
+
+export const MediaBoard = Object.assign(LineageBoard, { Freeform: FreeformBoard });
