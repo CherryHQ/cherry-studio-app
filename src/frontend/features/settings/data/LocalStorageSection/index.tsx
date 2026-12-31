@@ -13,7 +13,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { triggerHaptic } from '@cherrystudio/ui/haptics';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
@@ -80,6 +80,7 @@ export function LocalStorageSection({
   onClearingChange: (clearing: boolean) => void;
 }) {
   const { t, format } = useI18n();
+  const router = useRouter();
   const { alert } = useAlert();
   const { toast } = useToast();
   const storage = useBackendModule('storage');
@@ -236,6 +237,12 @@ export function LocalStorageSection({
           key={category.id}
           label={<Typography.Body numberOfLines={1}>{category.label}</Typography.Body>}
           leading={<CategorySwatch id={category.id} />}
+          onPress={
+            category.id === 'voiceModels' && !disabled && !clearingCache
+              ? () => router.push('/settings/voice')
+              : undefined
+          }
+          showChevron={category.id === 'voiceModels'}
           testID={CATEGORY_TEST_IDS[category.id]}
           trailing={<CategorySize value={category.formattedValue} />}
         />

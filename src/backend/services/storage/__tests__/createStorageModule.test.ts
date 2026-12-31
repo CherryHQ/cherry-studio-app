@@ -156,9 +156,10 @@ describe('createStorageModule', () => {
     fs.addFile('file:///documents/Data/Skills/demo/SKILL.md', 5_000);
     fs.addFile('file:///documents/ssh/profiles.mmkv', 2_000);
 
-    // Voice models: SenseVoiceSmall
+    // Model storage includes interrupted transfers across version directories.
     fs.addFile('file:///models/sensevoice-int8-2024-07-17/model.int8.onnx', 50_000);
     fs.addFile('file:///models/sensevoice-int8-2024-07-17/tokens.txt', 500);
+    fs.addFile('file:///models/previous-version/model.onnx.part', 3_000);
 
     // Temp cache: Pi working storage (6_000) + allowlisted cache dirs/entries
     fs.addFile('file:///cache/PdfText/doc.json', 2_500);
@@ -186,7 +187,7 @@ describe('createStorageModule', () => {
     expect(byId.conversations?.clearable).toBe(false);
     expect(byId.files?.bytes).toBe(25_000);
     expect(byId.files?.clearable).toBe(false);
-    expect(byId.voiceModels?.bytes).toBe(50_500);
+    expect(byId.voiceModels?.bytes).toBe(53_500);
     expect(byId.voiceModels?.clearable).toBe(false);
     expect(byId.miniApps).toEqual({
       id: 'miniApps',
@@ -205,7 +206,7 @@ describe('createStorageModule', () => {
     // Temp cache = 6_000 (Pi) + 2_500 + 1_500 + 1_200 + 800 = 12_000 (no FilePreviewImages!)
     expect(byId.tempCache?.bytes).toBe(12_000);
     expect(byId.tempCache?.clearable).toBe(true);
-    expect(snapshot.totalBytes).toBe(7_450 + 25_000 + 50_500 + 12_000);
+    expect(snapshot.totalBytes).toBe(7_450 + 25_000 + 53_500 + 12_000);
     expect(snapshot.clearableBytes).toBe(12_000);
   });
 
@@ -257,6 +258,7 @@ describe('createStorageModule', () => {
       'file:///cache/RemoteAttachments/key/completed.bin',
       'file:///cache/SshPreviews/view/preview.txt',
       'file:///cache/deepseek-speech-not-a-uuid.wav',
+      'file:///models/previous-version/model.onnx.part',
     ];
     for (const uri of protectedFiles) fs.addFile(uri, 5_000);
 

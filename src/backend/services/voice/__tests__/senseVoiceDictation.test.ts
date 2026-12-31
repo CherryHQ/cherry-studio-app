@@ -49,7 +49,7 @@ const queue = {
   isPresentingSystemPrompt: () => false,
 };
 const model = {
-  isReady: jest.fn(async () => true),
+  status: jest.fn(async () => 'ready'),
   acquire: jest.fn(async () => ({ directory: 'file:///models/Voice%20Model/', release })),
 } as unknown as VoiceModel;
 

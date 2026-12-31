@@ -14,7 +14,7 @@ import { useOpenFileEntry } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
-import { VoiceError } from '@/shared/contracts/voice';
+import { isVoiceModelFailure, voiceProvider, VoiceError } from '@/shared/contracts/voice';
 
 import type { AudioTranscriptionState } from '../../hooks/useAudioTranscription';
 
@@ -33,19 +33,18 @@ export function AudioTranscriptionSheet({
   const { openFileEntry } = useOpenFileEntry();
   const { toast } = useToast();
   const [engine] = usePreference('feature.voice.transcription_engine');
-  const needsService =
-    state.status === 'failed' &&
-    state.error instanceof VoiceError &&
-    state.error.code === 'service-not-configured';
+  const error =
+    state.status === 'failed' && state.error instanceof VoiceError ? state.error : undefined;
+  const provider = error?.provider;
   const needsSettings =
-    state.status === 'failed' &&
-    state.error instanceof VoiceError &&
-    [
-      'model-not-downloaded',
-      'offline-recognition-unavailable',
-      'unsupported',
-      'service-not-configured',
-    ].includes(state.error.code);
+    error &&
+    (isVoiceModelFailure(error.code) ||
+      [
+        'model-not-downloaded',
+        'offline-recognition-unavailable',
+        'unsupported',
+        'service-not-configured',
+      ].includes(error.code));
   const progress = state.status === 'running' ? state.progress : undefined;
   const fraction = progress ? Math.min(1, progress.completedSeconds / progress.totalSeconds) : 0;
   const openResult = async () => {
@@ -79,10 +78,10 @@ export function AudioTranscriptionSheet({
                 ? () => {
                     onClose();
                     router.push(
-                      needsService
+                      provider
                         ? destinations.provider.detail({
-                            providerId: 'deepseek',
-                            providerName: 'DeepSeek',
+                            providerId: provider.id,
+                            providerName: provider.name,
                           })
                         : '/settings/voice',
                     );
@@ -91,7 +90,7 @@ export function AudioTranscriptionSheet({
             }
           >
             {needsSettings
-              ? t(needsService ? 'settings.items.modelService' : 'settings.voice.title')
+              ? t(provider ? 'settings.items.modelService' : 'settings.voice.title')
               : t('common.retry')}
           </Button>
         )
@@ -117,9 +116,7 @@ export function AudioTranscriptionSheet({
             ) : null}
             <Typography.Description>
               {t(
-                engine === 'deepseek'
-                  ? 'deepseek.transcriptionDescription'
-                  : 'library.transcription.offline',
+                voiceProvider(engine)?.transcriptionDescription ?? 'library.transcription.offline',
               )}
             </Typography.Description>
           </>

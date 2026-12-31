@@ -8,11 +8,14 @@ import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import { useI18n } from '@/frontend/i18n';
+import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import {
+  isVoiceModelFailure,
   VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
-  VOICE_ENGINES,
+  voiceEngineLabelKey,
   voiceEnginesForCapability,
+  voiceProvider,
   type VoiceEngineId,
   type VoiceEngineStatus,
 } from '@/shared/contracts/voice';
@@ -42,8 +45,8 @@ export function VoiceEngineSection({
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const engines = voiceEnginesForCapability(capability);
-  const isProviderEngine =
-    effectiveEngine !== null && VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'provider';
+  const provider = effectiveEngine ? voiceProvider(effectiveEngine) : undefined;
+  const isSystem = effectiveEngine && VOICE_ENGINE_DEFINITIONS[effectiveEngine].setup === 'system';
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
@@ -53,29 +56,35 @@ export function VoiceEngineSection({
     queryFn: async ({ signal }) =>
       Object.fromEntries(
         await Promise.all(
-          VOICE_ENGINES.map(
+          engines.map(
             async (engine) =>
               [engine, await voice.getEngineStatus(capability, engine, { signal })] as const,
           ),
         ),
-      ) as Record<VoiceEngineId, VoiceEngineStatus>,
+      ) as Partial<Record<VoiceEngineId, VoiceEngineStatus>>,
     placeholderData: keepPreviousData,
     staleTime: 0,
+    networkMode: 'always',
   });
-  const describe = (engine: VoiceEngineId) => {
+  const describe = (engine: VoiceEngineId, picker = false) => {
     const status = statuses.data?.[engine];
-    if (status === 'needs-service') return t('deepseek.setupRequired');
+    const definition = VOICE_ENGINE_DEFINITIONS[engine];
+    if (isVoiceModelFailure(status)) return t(voiceErrorCodeLabelKey(status));
+    if (status === 'needs-model')
+      return t(picker ? 'settings.voice.model.notDownloaded' : 'settings.voice.model.required');
+    if (status === 'needs-service' && definition.setup === 'provider')
+      return t(definition.provider.setupMessage);
     if (status === 'needs-setup')
       return t(
         capability === 'transcription'
           ? 'voice.error.offlineRecognitionUnavailable'
           : 'settings.voice.dictation.setupRequired',
       );
-    if (status === 'unsupported' && capability === 'transcription' && engine === 'system')
+    if (status === 'unsupported' && capability === 'transcription' && definition.setup === 'system')
       return t('voice.error.unsupported');
     if (status === 'unsupported')
       return t(
-        engine === 'system' && capability === 'dictation'
+        definition.setup === 'system' && capability === 'dictation'
           ? 'settings.voice.dictation.systemUnavailable'
           : 'settings.voice.engine.unavailable',
       );
@@ -107,24 +116,24 @@ export function VoiceEngineSection({
           testID={`settings-voice-${capability}-engine`}
           value={
             effectiveEngine
-              ? t(`settings.voice.engine.${effectiveEngine}`)
+              ? t(voiceEngineLabelKey(effectiveEngine))
               : t('settings.voice.engine.off')
           }
         />
         {children}
-        {isProviderEngine ? (
-          <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
+        {provider ? (
+          <ProviderCredentialsLink providerId={provider.id} providerName={provider.name} />
         ) : null}
-        {capability === 'transcription' && !isProviderEngine ? (
+        {capability === 'transcription' && isSystem ? (
           <Section.Item
             description={t('settings.voice.transcription.description')}
             label={t('settings.voice.transcription.offline')}
           />
         ) : null}
-        {capability === 'dictation' && effectiveEngine === 'system' && Platform.OS === 'android' ? (
+        {capability === 'dictation' && isSystem && effectiveEngine && Platform.OS === 'android' ? (
           <Section.Item
             label={t('settings.voice.dictation.systemSettings')}
-            onPress={() => showDictationSetup(statuses.data?.system)}
+            onPress={() => showDictationSetup(statuses.data?.[effectiveEngine])}
             testID="settings-voice-dictation-system-settings"
           />
         ) : null}
@@ -149,10 +158,10 @@ export function VoiceEngineSection({
           ) : null}
           {engines.map((engine) => (
             <Section.RadioItem
-              description={describe(engine)}
+              description={describe(engine, true)}
               disabled={!statuses.data || statuses.data[engine] === 'unsupported'}
               key={engine}
-              label={t(`settings.voice.engine.${engine}`)}
+              label={t(voiceEngineLabelKey(engine))}
               onPress={() => {
                 select(engine);
                 setIsPickerOpen(false);

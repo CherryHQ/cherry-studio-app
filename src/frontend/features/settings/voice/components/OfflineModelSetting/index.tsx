@@ -13,54 +13,64 @@ import { useSyncExternalStore } from 'react';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useI18n } from '@/frontend/i18n';
-import { VoiceError, type VoiceModelModule } from '@/shared/contracts/voice';
+import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
+import { VoiceError, type VoiceModelPackage } from '@/shared/contracts/voice';
 
 const STATUS_KEYS = {
   checking: 'settings.voice.model.checking',
   verifying: 'settings.voice.model.verifying',
   removing: 'settings.voice.model.removing',
 } as const;
-const FAILURE_KEYS = {
-  download: 'settings.voice.model.downloadFailed',
-  verification: 'settings.voice.model.verificationFailed',
-  storage: 'settings.voice.model.storageFailed',
-} as const;
-
-/** React adapter for a transfer owned by the backend, not the settings route. */
-function useVoiceModel(model: VoiceModelModule) {
-  return useSyncExternalStore(model.subscribe, model.getState, model.getState);
-}
 
 export function OfflineModelSetting() {
-  const voice = useBackendModule('voice');
-  const model = voice.localModel;
-  const state = useVoiceModel(model);
+  const { modelPackages } = useBackendModule('voice');
+  const { t } = useI18n();
+  return (
+    <Section title={t('settings.voice.model.title')} testID="settings-voice-models">
+      {modelPackages.map((item) => (
+        <OfflineModelRow key={item.id} item={item} />
+      ))}
+    </Section>
+  );
+}
+
+function OfflineModelRow({ item }: { item: VoiceModelPackage }) {
+  const { id: testID, name, model } = item;
+  const state = useSyncExternalStore(model.subscribe, model.getState, model.getState);
+  const status = useQuery({
+    queryKey: queryKeys.voice.modelPackage(item.id),
+    queryFn: ({ signal }) => item.status(signal),
+    networkMode: 'always',
+    staleTime: 0,
+  });
+  const unavailable = status.data === 'unsupported';
+  const pending = !status.data;
   const queryClient = useQueryClient();
   const { t, format } = useI18n();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const status = useQuery({
-    queryKey: queryKeys.voice.engineStatus('dictation', 'sensevoice'),
-    queryFn: ({ signal }) => voice.getEngineStatus('dictation', 'sensevoice', { signal }),
-    staleTime: 0,
-  });
-  const unavailable = status.data === 'unsupported';
   const transferring = state.status === 'downloading' || state.status === 'verifying';
   const busy = transferring || state.status === 'checking' || state.status === 'removing';
-  const size = Math.ceil(state.totalBytes / 1_000_000);
+  const size = (state.totalBytes - state.receivedBytes) / 1_000_000;
   const percent =
     state.totalBytes > 0
       ? Math.min(100, Math.floor((100 * state.receivedBytes) / state.totalBytes))
       : 0;
+  const downloadLabel =
+    state.status === 'failed' ? t('common.retry') : t('settings.voice.model.download');
   const description = unavailable
     ? t('settings.voice.engine.unavailable')
     : state.status === 'failed'
-      ? t(FAILURE_KEYS[state.failure ?? 'storage'])
+      ? t(voiceErrorCodeLabelKey(state.failure))
       : state.status === 'downloading'
         ? format.percent(percent / 100)
-        : state.status === 'not-downloaded' || state.status === 'ready'
-          ? t('settings.voice.model.size', { size: format.number(size) })
-          : t(STATUS_KEYS[state.status]);
+        : state.status === 'ready'
+          ? t('settings.voice.model.downloaded')
+          : state.status === 'not-downloaded'
+            ? t('settings.voice.model.size', {
+                size: format.number(size, { maximumFractionDigits: 1 }),
+              })
+            : t(STATUS_KEYS[state.status]);
   const run = (operation: Promise<void>) => {
     void operation
       .catch((error: unknown) => {
@@ -84,45 +94,51 @@ export function OfflineModelSetting() {
       <ContentStack gap="item">
         <Inline gap="item">
           <ContentStack gap="tight" size="remaining">
-            <Typography.Body emphasis="medium">SenseVoiceSmall</Typography.Body>
-            <Typography.Caption>{description}</Typography.Caption>
+            <Typography.Body emphasis="medium">{name}</Typography.Body>
+            <Typography.Caption>
+              {t(item.purpose)} · {description}
+            </Typography.Caption>
           </ContentStack>
-          <ContentStack size="accessory">
+          <ContentStack size="accessory" gap="tight">
             {transferring ? (
               <Button
                 onPress={() => run(model.cancel())}
                 size="sm"
-                testID="voice-model-cancel"
+                accessibilityLabel={`${t('common.cancel')} ${name}`}
+                testID={`${testID}-cancel`}
                 variant="secondary"
               >
                 {t('common.cancel')}
               </Button>
-            ) : state.status === 'ready' ? (
+            ) : state.status !== 'ready' ? (
+              <Button
+                disabled={busy || unavailable || pending}
+                onPress={() => run(model.download())}
+                size="sm"
+                accessibilityLabel={`${downloadLabel} ${name}`}
+                testID={`${testID}-download`}
+              >
+                {downloadLabel}
+              </Button>
+            ) : null}
+            {!busy && state.hasLocalFiles ? (
               <Button
                 onPress={() =>
                   alert.confirm({
-                    title: t('settings.voice.model.delete', { name: 'SenseVoiceSmall' }),
+                    title: t('settings.voice.model.delete', { name }),
                     confirmLabel: t('common.delete'),
                     role: 'destructive',
                     onConfirm: () => run(model.remove()),
                   })
                 }
                 size="sm"
-                testID="voice-model-delete"
+                accessibilityLabel={`${t('common.delete')} ${name}`}
+                testID={`${testID}-delete`}
                 variant="secondary"
               >
                 {t('common.delete')}
               </Button>
-            ) : (
-              <Button
-                disabled={busy || unavailable || !status.data}
-                onPress={() => run(model.download())}
-                size="sm"
-                testID="voice-model-download"
-              >
-                {state.status === 'failed' ? t('common.retry') : t('settings.voice.model.download')}
-              </Button>
-            )}
+            ) : null}
           </ContentStack>
         </Inline>
         {state.status === 'downloading' ? (

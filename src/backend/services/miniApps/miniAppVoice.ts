@@ -1,5 +1,5 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type { VoiceEngineId, VoiceModule } from '@/shared/contracts/voice';
+import { voiceProvider, type VoiceEngineId, type VoiceModule } from '@/shared/contracts/voice';
 import {
   MiniAppError,
   type MiniAppCapabilityMethod,
@@ -41,7 +41,10 @@ export class MiniAppVoice {
     method: Extract<MiniAppCapabilityMethod, `voice.${string}`>,
     params: Record<string, unknown>,
     signal: AbortSignal,
-    confirm: (permission: MiniAppPermissionLeaf, detail: string) => Promise<void>,
+    confirm: (
+      permission: MiniAppPermissionLeaf,
+      detail: { voiceEngine: VoiceEngineId },
+    ) => Promise<void>,
   ) {
     if (!this.getVoice) throw new MiniAppError('Unavailable', 'Voice is unavailable.');
     const { module: voice, transcribePrivate } = this.getVoice();
@@ -85,7 +88,7 @@ export class MiniAppVoice {
         linked.signal.throwIfAborted();
         if (!engine)
           throw new MiniAppError('Unavailable', 'The selected voice engine is not ready.');
-        await confirm(method, engine === 'deepseek' ? 'DeepSeek' : engine);
+        await confirm(method, { voiceEngine: engine });
         linked.signal.throwIfAborted();
         if (voice.getActivity().kind !== 'idle')
           throw new MiniAppError('Unavailable', 'Another voice operation is running.');
@@ -121,7 +124,7 @@ export class MiniAppVoice {
         !isAudioMediaType(resolveAudioImportMediaType(params.name)))
     )
       throw new MiniAppError('InvalidArgument', 'Expected a private audio filename.');
-    if (engine === 'deepseek') await confirm(method, 'DeepSeek');
+    if (voiceProvider(engine)) await confirm(method, { voiceEngine: engine });
     signal.throwIfAborted();
     if (voice.getActivity().kind !== 'idle')
       throw new MiniAppError('Unavailable', 'Another voice operation is running.');

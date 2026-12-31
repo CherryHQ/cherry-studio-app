@@ -12,15 +12,9 @@ export function useDictationAvailability(): boolean {
     queryKey: queryKeys.voice.engineStatus('dictation', selected),
     enabled: !!selected,
     queryFn: ({ signal }) => voice.getEngineStatus('dictation', selected!, { signal }),
+    networkMode: 'always',
     staleTime: 0,
     retry: false,
   });
-  return (
-    !!selected &&
-    (status.data === 'ready' ||
-      status.data === 'needs-setup' ||
-      status.data === 'needs-model' ||
-      status.data === 'needs-service') &&
-    !status.isError
-  );
+  return !!selected && !!status.data && status.data !== 'unsupported' && !status.isError;
 }

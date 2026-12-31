@@ -7,7 +7,7 @@ import {
   type HttpMethod,
 } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApps';
+import type { MiniAppConfirmationDetail, MiniAppHostCallbacks } from '@/shared/contracts/miniApps';
 import {
   decodeBase64ToBytes,
   encodeBytesToBase64,
@@ -203,7 +203,10 @@ export class MiniAppCapabilityDispatcher {
       (!method.startsWith('file.') || method === 'file.export')
     )
       foreground();
-    const confirm = async (permission: MiniAppPermissionLeaf, detail: string) => {
+    const confirm = async (
+      permission: MiniAppPermissionLeaf,
+      detail: MiniAppConfirmationDetail,
+    ) => {
       foreground();
       if (this.prompting.has(record.id))
         throw new MiniAppError('RateLimited', 'Confirmation in progress.');
