@@ -420,8 +420,10 @@ const MediaBoardEdges = memo(function MediaBoardEdges({
 
   const combinedLeft = minX - EDGE_STROKE_PAD;
   const combinedTop = minY - EDGE_STROKE_PAD;
-  const combinedWidth = maxX - minX + EDGE_STROKE_PAD * 2;
-  const combinedHeight = maxY - minY + EDGE_STROKE_PAD * 2;
+  // `react-native-svg`'s `<Svg>` runs `parseInt(width/height, 10)` when setting Yoga styles, so
+  // keep every `<Svg>` dimension an integer to avoid truncating padding or drifting `viewBox`.
+  const combinedWidth = Math.ceil(maxX - minX + EDGE_STROKE_PAD * 2);
+  const combinedHeight = Math.ceil(maxY - minY + EDGE_STROKE_PAD * 2);
   const combinedPixelWidth = Math.ceil(combinedWidth * density);
   const combinedPixelHeight = Math.ceil(combinedHeight * density);
 
@@ -457,8 +459,8 @@ const MediaBoardEdges = memo(function MediaBoardEdges({
       {segments.map((edge) => {
         const left = Math.min(edge.x1, edge.x2) - EDGE_STROKE_PAD;
         const top = Math.min(edge.y1, edge.y2) - EDGE_STROKE_PAD;
-        const boxWidth = Math.abs(edge.x2 - edge.x1) + EDGE_STROKE_PAD * 2;
-        const boxHeight = Math.abs(edge.y2 - edge.y1) + EDGE_STROKE_PAD * 2;
+        const boxWidth = Math.ceil(Math.abs(edge.x2 - edge.x1) + EDGE_STROKE_PAD * 2);
+        const boxHeight = Math.ceil(Math.abs(edge.y2 - edge.y1) + EDGE_STROKE_PAD * 2);
         const { height, scaledX, scaledY, width } = fitEdgeBitmapBox(boxWidth, boxHeight, density);
         const scaled = scaledX || scaledY;
         const style = scaled

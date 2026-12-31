@@ -5,6 +5,7 @@ import { MediaBoard, type MediaBoardNode, type MediaBoardProps } from '..';
 
 let mockShouldIgnorePress = false;
 let mockDisplayScale = 1;
+let mockFontScale = 1;
 let svgRenderCount = 0;
 
 jest.mock('react-native', () => {
@@ -17,7 +18,7 @@ jest.mock('react-native', () => {
     },
     Text: (props: object) => createElement('Text', props),
     useWindowDimensions: () => ({
-      fontScale: 1,
+      fontScale: mockFontScale,
       height: 844,
       scale: mockDisplayScale,
       width: 390,
@@ -115,6 +116,7 @@ describe('MediaBoard', () => {
     jest.clearAllMocks();
     mockShouldIgnorePress = false;
     mockDisplayScale = 1;
+    mockFontScale = 1;
     svgRenderCount = 0;
     act(() => {
       renderer = create(
@@ -233,6 +235,8 @@ describe('MediaBoard', () => {
     const [svg] = svgs;
     const paths = svg.findAllByType('Path' as never);
     expect(paths).toHaveLength(edges.length);
+    expect(Number.isInteger(svg.props.width)).toBe(true);
+    expect(Number.isInteger(svg.props.height)).toBe(true);
     expect(svg.props.viewBox).toBeUndefined();
     expect(svg.props.preserveAspectRatio).toBeUndefined();
     expect(svg.props.style.transform).toBeUndefined();
@@ -323,6 +327,8 @@ describe('MediaBoard', () => {
     let sawUnscaled = false;
     let sawScaled = false;
     for (const svg of svgs) {
+      expect(Number.isInteger(svg.props.width)).toBe(true);
+      expect(Number.isInteger(svg.props.height)).toBe(true);
       const widthPx = Math.ceil((svg.props.width as number) * mockDisplayScale);
       const heightPx = Math.ceil((svg.props.height as number) * mockDisplayScale);
       expect(widthPx).toBeLessThanOrEqual(2048);
@@ -448,6 +454,94 @@ describe('MediaBoard', () => {
       (topRowEdge.props.style.top as number) +
         (vBoxHeight - (longVertical.props.height as number)) / 2,
       4,
+    );
+  });
+
+  it('keeps SVG dimensions as integers on fractional-coordinate boards so react-native-svg parseInt does not drift viewBox', () => {
+    mockDisplayScale = 3.5;
+    mockFontScale = 1.12;
+    // With fontScale 1.12, captionPreviewHeight = Math.ceil(40 * 1.12) = 45 -> footerHeight = 53,
+    // so an edge from a captionless card to a captioned card has a fractional 26.5 dp vertical
+    // delta (raw boxHeight = 30.5 dp).
+    const parsePathEndpoints = (d: string) => {
+      const match = /^M([^,]+),([^ ]+) C[^ ]+ [^ ]+ ([^,]+),([^ ]+)$/.exec(d);
+      expect(match).not.toBeNull();
+      return match!.slice(1).map(Number) as [number, number, number, number];
+    };
+    const mixedNormalNodes: MediaBoardNode[] = [
+      { id: 'a', card: { accessibilityLabel: 'A', aspectRatio: 1 } },
+      { id: 'b', card: { accessibilityLabel: 'B', aspectRatio: 0.75, caption: 'Tall card' } },
+    ];
+    act(() => {
+      renderer.update(
+        <MediaBoard
+          active
+          graph={{ nodes: mixedNormalNodes, edges: [{ from: 'a', to: 'b' }] }}
+          selectedId={null}
+          labels={{ inspectCaption: 'Read more', copyCaptionHint: 'Copy', openHint: 'Open' }}
+          onActivate={onActivate}
+          onClearSelection={onClearSelection}
+        />,
+      );
+    });
+    const combinedSvgs = renderer.root.findAllByType('Svg' as never);
+    expect(combinedSvgs).toHaveLength(1);
+    const [, cy1, , cy2] = parsePathEndpoints(
+      combinedSvgs[0].findByType('Path' as never).props.d as string,
+    );
+    expect(Math.abs(cy2 - cy1) % 1).not.toBe(0);
+    expect(Number.isInteger(combinedSvgs[0].props.width)).toBe(true);
+    expect(Number.isInteger(combinedSvgs[0].props.height)).toBe(true);
+    expect(combinedSvgs[0].props.height).toBe(Math.ceil(Math.abs(cy2 - cy1) + 4));
+
+    // Long horizontal chain where endpoints have mixed footer heights -> fractional y delta on the
+    // unscaled vertical axis while horizontal width exceeds 2048 px.
+    const mixedLongNodes: MediaBoardNode[] = Array.from({ length: 15 }, (_, col) => ({
+      id: `m${col}`,
+      card: {
+        accessibilityLabel: `Mixed ${col}`,
+        aspectRatio: col === 14 ? 0.75 : 1,
+        caption: col === 14 ? 'Tall end' : undefined,
+      },
+    }));
+    const mixedLongEdges = [
+      ...Array.from({ length: 14 }, (_, col) => ({ from: `m${col}`, to: `m${col + 1}` })),
+      { from: 'm0', to: 'm14' },
+    ];
+    act(() => {
+      renderer.update(
+        <MediaBoard
+          active
+          graph={{ nodes: mixedLongNodes, edges: mixedLongEdges }}
+          selectedId={null}
+          labels={{ inspectCaption: 'Read more', copyCaptionHint: 'Copy', openHint: 'Open' }}
+          onActivate={onActivate}
+          onClearSelection={onClearSelection}
+        />,
+      );
+    });
+
+    const mixedSvgs = renderer.root.findAllByType('Svg' as never);
+    expect(mixedSvgs).toHaveLength(mixedLongEdges.length);
+    for (const svg of mixedSvgs) {
+      expect(Number.isInteger(svg.props.width)).toBe(true);
+      expect(Number.isInteger(svg.props.height)).toBe(true);
+    }
+    const longMixed = mixedSvgs[mixedLongEdges.length - 1];
+    const [, ly1, , ly2] = parsePathEndpoints(
+      longMixed.findByType('Path' as never).props.d as string,
+    );
+    expect(Math.abs(ly2 - ly1) % 1).not.toBe(0);
+    expect(longMixed.props.viewBox).toBeDefined();
+    const [, , mBoxWidth, mBoxHeight] = (longMixed.props.viewBox as string).split(' ').map(Number);
+    const mTransform = longMixed.props.style.transform as [{ scaleX: number }, { scaleY: number }];
+    expect(Number.isInteger(mBoxWidth)).toBe(true);
+    expect(Number.isInteger(mBoxHeight)).toBe(true);
+    expect(longMixed.props.height).toBe(mBoxHeight);
+    expect(mTransform[1].scaleY).toBe(1);
+    expect((longMixed.props.width as number) * mTransform[0].scaleX).toBeCloseTo(mBoxWidth, 4);
+    expect(Math.ceil((longMixed.props.width as number) * mockDisplayScale)).toBeLessThanOrEqual(
+      2048,
     );
   });
 
