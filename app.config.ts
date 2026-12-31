@@ -107,6 +107,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './plugins/withDiagnostics',
       './plugins/withWorkspaceRunner',
       './plugins/withCloudSigning',
+      './plugins/withAndroidSaveState',
       ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',
       './plugins/withReportingAutolinking',
