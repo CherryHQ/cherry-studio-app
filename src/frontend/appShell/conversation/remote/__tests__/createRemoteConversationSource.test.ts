@@ -1875,3 +1875,109 @@ test('preserves awaiting-input status across listSessions and forwards remoteEff
   draft.dispose();
   test.source.dispose();
 });
+
+it('ignores draft and session discard, release, and upload cancel callbacks after retirement without crossing the remote boundary', async () => {
+  const test = fixture();
+  test.remote.cancelUpload = jest.fn();
+  test.remote.stageAttachments = jest.fn();
+  const rejectedStart = {
+    id: 'start-failed',
+    draftId: 'draft-failed',
+    agentId: 'a',
+    workspaceId: 'w',
+    text: 'failed start',
+    status: 'rejected' as const,
+    error: 'CONNECTION_LOST',
+  };
+  const createdStart = {
+    id: 'start-created',
+    draftId: 'draft-created',
+    agentId: 'a',
+    workspaceId: 'w',
+    text: 'created start',
+    status: 'applied' as const,
+    sessionId: 'created-session',
+  };
+  const rejectedSend = {
+    id: 'send-failed',
+    kind: 'send' as const,
+    sessionId: 's',
+    text: 'failed send',
+    status: 'rejected' as const,
+    error: 'CONNECTION_LOST',
+  };
+  test.remote.getStarts = () => [rejectedStart, createdStart];
+  test.remote.getCommands = () => [rejectedSend];
+  test.setState({
+    status: 'ready',
+    preupload: true,
+    upload: { id: 'upload-draft', draftId: 'draft-failed', sent: 1, total: 2 },
+  });
+
+  const agent = (await test.source.catalog.listAgents(undefined, signal())).items[0].ref;
+  const workspace = (await test.source.catalog.listWorkspaces!(agent, undefined, signal())).items[0]
+    .ref;
+  const failedDraft = await test.source.catalog.prepareDraft(
+    { agent, workspace, draftId: 'draft-failed' as DraftId },
+    signal(),
+  );
+  const createdDraft = await test.source.catalog.prepareDraft(
+    { agent, workspace, draftId: 'draft-created' as DraftId },
+    signal(),
+  );
+  const handle = await test.source.openSession(address, signal());
+  const stop = handle.activate();
+  test.publish();
+
+  const draftUpload = failedDraft.state.getSnapshot().upload!;
+  const draftUndelivered = failedDraft.state.getSnapshot().undelivered!;
+  const created = createdDraft.state.getSnapshot().created!;
+  test.setState({
+    status: 'ready',
+    preupload: true,
+    upload: { id: 'upload-session', sessionId: 's', sent: 1, total: 2 },
+  });
+  const sessionUpload = handle.state.getSnapshot().upload!;
+  const sessionUndelivered = handle.state.getSnapshot().undelivered!;
+  const sessionPreparation = handle.state.getSnapshot().attachmentPreparation!;
+
+  // Offline sources remain active locally and can still discard undelivered entries.
+  test.setState({ status: 'offline' });
+  draftUndelivered.discard();
+  expect(test.remote.discard).toHaveBeenCalledWith('start-failed');
+  jest.mocked(test.remote.discard).mockClear();
+
+  // Retiring the source turns cleanup/dismiss callbacks into safe no-ops without crossing remote.
+  test.setState({ status: 'retired', reason: 'needs-repair' });
+  expect(() => draftUndelivered.discard()).not.toThrow();
+  expect(() => sessionUndelivered.discard()).not.toThrow();
+  expect(() => created.release()).not.toThrow();
+  expect(() => draftUpload.cancel()).not.toThrow();
+  expect(() => sessionUpload.cancel()).not.toThrow();
+  expect(test.remote.discard).not.toHaveBeenCalled();
+  expect(test.remote.release).not.toHaveBeenCalled();
+  expect(test.remote.cancelUpload).not.toHaveBeenCalled();
+
+  const file = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  expect(() => sessionPreparation.stage([file])).toThrow('retired');
+  expect(test.remote.stageAttachments).not.toHaveBeenCalled();
+
+  // Disposal also keeps every retained callback safe after teardown.
+  stop();
+  handle.dispose();
+  failedDraft.dispose();
+  createdDraft.dispose();
+  test.source.dispose();
+  expect(() => draftUndelivered.discard()).not.toThrow();
+  expect(() => sessionUndelivered.discard()).not.toThrow();
+  expect(() => created.release()).not.toThrow();
+  expect(() => draftUpload.cancel()).not.toThrow();
+  expect(() => sessionUpload.cancel()).not.toThrow();
+  expect(test.remote.discard).not.toHaveBeenCalled();
+  expect(test.remote.release).not.toHaveBeenCalled();
+  expect(test.remote.cancelUpload).not.toHaveBeenCalled();
+});

@@ -631,3 +631,33 @@ it('keeps a stable messages array reference across unrelated re-renders to avoid
   await render(test.session, '1');
   expect(result.messages).toBe(firstMessages);
 });
+
+it('does not call peekLatest from a preview notification after the session retires', async () => {
+  const test = setup();
+  let onPreview: (() => void) | undefined;
+  const peekLatest = jest.fn(() => {
+    if (test.session.state.getSnapshot().freshness.state === 'retired') {
+      throw new ConversationReadError({ code: 'retired', retry: 'none' });
+    }
+    return undefined;
+  });
+  test.session.history.peekLatest = peekLatest;
+  test.session.history.subscribePreview = jest.fn((listener: () => void) => {
+    onPreview = listener;
+    return () => {
+      if (onPreview === listener) onPreview = undefined;
+    };
+  });
+
+  await render(test.session, '1');
+  expect(onPreview).toBeDefined();
+
+  // Retire the session and fire a queued preview update in the same tick before React re-renders.
+  expect(() => {
+    act(() => {
+      test.retire();
+      onPreview?.();
+    });
+  }).not.toThrow();
+  expect(result.error).toMatchObject({ failure: { code: 'retired' } });
+});

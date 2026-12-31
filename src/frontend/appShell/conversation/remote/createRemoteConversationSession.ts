@@ -156,6 +156,16 @@ export function createRemoteConversationSession(
         message: RemoteConversationSnapshot['undelivered'];
       }
     | undefined;
+  const isRetired = () => {
+    if (disposed || source.getState().status === 'retired') return true;
+    try {
+      assertSource();
+      return false;
+    } catch (error) {
+      if (error instanceof ConversationReadError && error.failure.code === 'retired') return true;
+      throw error;
+    }
+  };
   const assertCurrent = (signal?: AbortSignal) => {
     signal?.throwIfAborted();
     assertSource();
@@ -595,12 +605,14 @@ export function createRemoteConversationSession(
       if (!projectedPreparation || !deepEqual(projectedPreparation.draft, draft)) {
         projectedPreparation = {
           draft,
-          stage: (files) =>
+          stage: (files) => {
+            assertCurrent();
             source.stageAttachments!(
               `session:${ref.sessionId}`,
               { sessionId: ref.sessionId },
               files,
-            ),
+            );
+          },
         };
       }
     } else {
@@ -609,7 +621,13 @@ export function createRemoteConversationSession(
     const upload = sourceState.upload?.sessionId === ref.sessionId ? sourceState.upload : undefined;
     if (!deepEqual(previousUpload, upload)) {
       previousUpload = upload;
-      projectedUpload = upload && { ...upload, cancel: () => source.cancelUpload?.(upload.id) };
+      projectedUpload = upload && {
+        ...upload,
+        cancel: () => {
+          if (isRetired()) return;
+          source.cancelUpload?.(upload.id);
+        },
+      };
     }
     if (latestSend && (latestSend.status === 'rejected' || latestSend.status === 'interrupted')) {
       if (
@@ -620,7 +638,7 @@ export function createRemoteConversationSession(
           command: latestSend,
           send,
           message: undeliveredMessage(latestSend, operationId(latestSend.id), send, () => {
-            assertCurrent();
+            if (isRetired()) return;
             source.discard(latestSend.id);
           }),
         };
