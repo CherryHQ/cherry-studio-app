@@ -767,10 +767,11 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
       turnId: turn.identity.turnId,
       requestId: turn.identity.requestId,
       toolCallId: 'save',
-      toolRef: { source: 'builtin', capabilityId: 'write_file' },
-      providerName: 'write_file',
-      displayName: 'Write file',
-      input: {},
+      toolRef: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      displayName: 'Run in workspace',
+      input: { action: 'run', args: ['node', '-v'] },
+      canRemember: true,
       requestedAt: 123,
     };
     const originalObserve = state.conversations.observe;
@@ -793,12 +794,22 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     const observation = await state.host.observeSession(state.sessionId, () => undefined);
     try {
       await settle();
-      const first = state.host.respondApproval({
+      const input = {
         sessionId: state.sessionId,
         turnId: approval.turnId,
         approvalId: approval.id,
         decision: 'approve',
+      } as const;
+      const first = state.host.respondApproval({ ...input, rememberForSession: true });
+      await expect(state.host.respondApproval(input)).rejects.toMatchObject({
+        view: { code: 'APPROVAL_NOT_FOUND' },
       });
+      expect(respond).toHaveBeenCalledWith(
+        runtimeLane(state.sessionId),
+        approval.id,
+        'approve',
+        true,
+      );
       await expect(
         state.host.respondApproval({
           sessionId: state.sessionId,

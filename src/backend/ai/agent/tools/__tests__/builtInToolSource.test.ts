@@ -1586,7 +1586,7 @@ describe('createSystemCapabilitySource', () => {
     expect(unknown.value).toMatchObject({ status: 'error' });
   });
 
-  test('only an installed workspace exposes the approval-only Linux tool', async () => {
+  test('only a supported workspace offers the deferred Linux tool', async () => {
     jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
       id: 'folder-1',
       parentId: null,
@@ -1607,7 +1607,7 @@ describe('createSystemCapabilitySource', () => {
     expect(tool).toMatchObject({
       deferred: true,
       approval: 'ask',
-      autoApprovalEligible: false,
+      autoApprovalEligible: true,
       effect: 'write',
     });
     expect(tool?.requiresApproval?.({})).toBe(true);

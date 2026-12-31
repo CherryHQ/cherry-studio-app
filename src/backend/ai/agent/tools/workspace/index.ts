@@ -2,7 +2,10 @@ import { z } from 'zod';
 
 import { decodeManagedUtf8 } from '@/backend/services/file/text';
 import type { ProjectRunner } from '@/backend/services/runtimePlugins';
-import { RuntimePluginError } from '@/shared/contracts/runtimePlugins';
+import {
+  RuntimePluginError,
+  canRememberWorkspaceApproval,
+} from '@/shared/contracts/runtimePlugins';
 import { FileEntryIdSchema, SafeNameSchema } from '@/shared/data/types/file';
 import { MAX_TEXT_ATTACHMENT_BYTES } from '@/shared/utils/fileAttachmentPolicy';
 
@@ -40,6 +43,20 @@ const schema = z.strictObject({
     ),
 });
 
+// Only exact argv probes are recognized. Run the bundled applet directly, never through a shell or PATH.
+function isSystemProbe(input: unknown) {
+  if (!canRememberWorkspaceApproval(input) || input.action !== 'run') return false;
+  const { args } = input;
+  const [name, flag] = args;
+  if (args.length === 1)
+    return name === 'pwd' || name === 'id' || name === 'uname' || name === 'ls';
+  if (args.length !== 2) return false;
+  return (
+    (name === 'uname' && (flag === '-a' || flag === '-m' || flag === '-r')) ||
+    (name === 'ls' && (flag === '-l' || flag === '-a' || flag === '-la'))
+  );
+}
+
 function error(code: string): RuntimeToolResult {
   return { value: { status: 'error', code }, artifacts: [] };
 }
@@ -51,6 +68,7 @@ export function createWorkspaceTool(
   },
   files: Pick<ManagedFileResolver, 'resolveAvailable' | 'readAsBytes'>,
   writer: Pick<RuntimeTool, 'execute'>,
+  agentId?: string,
 ): RuntimeTool {
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
@@ -63,8 +81,13 @@ export function createWorkspaceTool(
     inputSchema: toRuntimeInputSchema(schema),
     effect: 'write',
     approval: 'ask',
-    autoApprovalEligible: false,
-    requiresApproval: () => true,
+    checkTurnAccess: (input) => (isSystemProbe(input) ? 'granted' : undefined),
+    sessionApproval(input) {
+      if (!canRememberWorkspaceApproval(input) || !access.folderId) return undefined;
+      const { action } = input;
+      return { key: JSON.stringify([agentId, action]), explicit: action !== 'run' };
+    },
+    requiresApproval: (input) => !canRememberWorkspaceApproval(input),
     async execute(call): Promise<RuntimeToolResult> {
       const { signal } = call;
       const parsed = schema.safeParse(call.input);
@@ -99,7 +122,11 @@ export function createWorkspaceTool(
         result = await projects.execute(
           access.folderId,
           action === 'run'
-            ? { kind: 'run', argv: args, files: mounted }
+            ? {
+                kind: 'run',
+                argv: isSystemProbe(call.input) ? ['/bin/busybox', ...args] : args,
+                files: mounted,
+              }
             : { kind: 'install', manager: action, packages: args },
           signal,
         );

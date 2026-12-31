@@ -67,7 +67,14 @@ then avoids repeating setup. Missing archives leave the original environment usa
 removing a pin never rebases project blocks. For the first device catalog, a replacement host can
 reopen its existing disk key only when the full disk recipe still matches the reviewed digest.
 
-`run_workspace` always asks for approval. Ordinary commands have no network. Only their selected
+`run_workspace` loads on demand after a user selects a folder on a supported device. Exact local
+metadata probes use fixed BusyBox applets. Other offline runs follow the Agent's approval setting.
+Network installs require explicit consent even in automatic mode. In an interactive chat the user
+can separately remember offline runs, npm installs or pip installs for this Agent and folder.
+The grant lives in the current conversation lane in memory. Restarting, changing models or
+discarding the lane clears it. Imports and exports always require a new decision.
+
+Ordinary commands have no network. Only their selected
 UTF-8 file revisions appear in the read-only `/workspace` mount. An optional stdout destination
 uses the existing `write_file` owner for authorization, version checks, conflicts and artifacts.
 This is explicit import and publication. It does not synchronize every file in a folder. A failed

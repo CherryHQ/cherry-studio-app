@@ -1498,6 +1498,83 @@ describe('durable human interactions', () => {
     },
   );
 
+  test('remembers explicit consent only for the live lane, settings and action until close', async () => {
+    const execute = jest.fn(async () => ({ value: 'ok', artifacts: [] }));
+    const args = { action: 'npm', args: ['example'] };
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      displayName: 'Run in workspace',
+      description: 'Use the project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string' },
+          args: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      approval: 'auto',
+      executionSettingsKey: 'folder',
+      sessionApproval: () => ({ key: args.action, explicit: true }),
+      execute,
+    };
+    const state = await start(tool, args);
+    let runtime = state.runtime;
+    let observed = await observe(runtime);
+    async function submit(id: string) {
+      await observed.unsubscribe();
+      observed = await observe(runtime);
+      state.requests.length = 0;
+      await runtime.submit(lane, input(id));
+      return Promise.race([
+        observed.approval.promise.then((item) => item.id),
+        observed.terminal.promise.then(() => ''),
+      ]);
+    }
+    try {
+      const first = await submit('once');
+      expect(first).toBeTruthy();
+      expect((await observed.approval.promise).canRemember).toBe(true);
+      expect(await runtime.respondApproval(lane, first, 'approve')).toBe(true);
+      await observed.terminal.promise;
+      const next = await submit('remember');
+      expect(next).toBeTruthy();
+      expect(await runtime.respondApproval(lane, next, 'approve', true)).toBe(true);
+      await observed.terminal.promise;
+      expect(await submit('same-action')).toBe('');
+      expect(execute).toHaveBeenCalledTimes(3);
+      tool.executionSettingsKey = 'other-folder';
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      const otherFolder = await submit('other-folder');
+      expect(otherFolder).toBeTruthy();
+      expect(await runtime.respondApproval(lane, otherFolder, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      tool.executionSettingsKey = 'folder';
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      args.action = 'pip';
+      const other = await submit('other-action');
+      expect(other).toBeTruthy();
+      expect(await runtime.respondApproval(lane, other, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      await observed.unsubscribe();
+      await runtime.close();
+      runtime = state.create();
+      await state.initialize(runtime);
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      runtime.resume();
+      args.action = 'npm';
+      observed = await observe(runtime);
+      const reopened = await submit('after-restart');
+      expect(reopened).toBeTruthy();
+      expect(await runtime.respondApproval(lane, reopened, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      expect(execute).toHaveBeenCalledTimes(3);
+    } finally {
+      await observed.unsubscribe();
+      await runtime.close();
+    }
+  });
+
   test('clears pending approval atomically with signal delivery across crash before wake runs', async () => {
     const execute = jest.fn(async () => ({ value: { saved: true }, artifacts: [] }));
     const state = await start(

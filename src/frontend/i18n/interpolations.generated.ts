@@ -92,6 +92,7 @@ export type Interpolations = {
   'chat.subagent.progress': 'completed' | 'count';
   'chat.subscription.switchNotice': 'plan';
   'chat.tool.approval.pendingCount': 'count';
+  'chat.tool.approval.sessionInstall': 'manager';
   'chat.toolActivity.editFile': 'target';
   'chat.toolActivity.readFile': 'target';
   'chat.toolActivity.searchWeb': 'target';

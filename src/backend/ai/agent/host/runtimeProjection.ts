@@ -111,6 +111,7 @@ export function toAgentApprovalView(
 ): AgentApprovalView {
   return AgentApprovalViewSchema.parse({
     id: approval.id,
+    ...(approval.canRemember ? { canRemember: true } : {}),
     sessionId,
     turnId: approval.turnId,
     toolCallId: approval.toolCallId,

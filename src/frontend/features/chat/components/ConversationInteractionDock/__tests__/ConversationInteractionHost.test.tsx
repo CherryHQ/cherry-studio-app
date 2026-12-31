@@ -333,6 +333,54 @@ afterEach(async () => {
   queryClient.clear();
 });
 
+it.each(['run', 'npm', 'pip'])(
+  'offers explicit session approval for a local %s operation',
+  async (action) => {
+    const test = fixture();
+    test.update({
+      ...test.snapshot,
+      interactions: [
+        { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
+      ],
+    });
+    test.read.mockResolvedValue({
+      kind: 'json',
+      complete: true,
+      value: { action, args: ['example'] },
+    });
+    await renderHost(test);
+    expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
+    await act(async () => findByTestID('tool-approval-session').props.onPress());
+    expect(test.respond).toHaveBeenCalledWith({ kind: 'approve', rememberForSession: true });
+  },
+);
+
+it('keeps workspace file publication and other tools one-shot', async () => {
+  const test = fixture();
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0]!,
+        id: 'write',
+        toolName: 'run_workspace',
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'json',
+            complete: true,
+            value: { action: 'run', args: ['pwd'], output: { filename: 'out.txt' } },
+          },
+        },
+      },
+    ],
+  });
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
+});
+
 it('shows the local tool title and expandable preview above the composer and submits approval', async () => {
   const test = fixture();
   await renderHost(test);

@@ -1,3 +1,24 @@
+/** Session consent never covers transfers across the Cherry file boundary. */
+export function canRememberWorkspaceApproval(input: unknown): input is {
+  action: 'run' | 'npm' | 'pip';
+  args: string[];
+} {
+  if (
+    !input ||
+    typeof input !== 'object' ||
+    !('action' in input) ||
+    !('args' in input) ||
+    !Array.isArray(input.args) ||
+    !input.args.length ||
+    !input.args.every((arg) => typeof arg === 'string') ||
+    'output' in input ||
+    ('inputs' in input && (!Array.isArray(input.inputs) || input.inputs.length))
+  )
+    return false;
+  const { action } = input;
+  return action === 'run' || action === 'npm' || action === 'pip';
+}
+
 export type RuntimePluginPin = { id: string; version: string };
 export type RuntimeSelection = { catalog: string; plugins: readonly RuntimePluginPin[] };
 

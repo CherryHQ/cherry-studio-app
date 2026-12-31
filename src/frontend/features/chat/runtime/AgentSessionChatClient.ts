@@ -640,6 +640,7 @@ export class AgentSessionChatClient {
     sessionId: string,
     approvalId: string,
     decision: 'approve' | 'deny',
+    rememberForSession?: true,
   ): Promise<void> {
     const approval = this.sessions
       .get(sessionId)
@@ -651,6 +652,7 @@ export class AgentSessionChatClient {
     await this.protocol.respondApproval({
       approvalId,
       decision,
+      ...(rememberForSession ? { rememberForSession } : {}),
       sessionId,
       turnId: approval.turnId,
     });
