@@ -1,7 +1,16 @@
-import { type RefObject, useMemo, useState, useSyncExternalStore } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { type RefObject, use, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { I18nManager, type LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from 'react-native-reanimated';
 
+import {
+  ConversationReadingContext,
+  readingInset,
+  readingSurfaceScaleY,
+} from '../../../../layout/reading-dock';
 import { BackgroundPressArea } from '../../../background-press';
 import { SurfaceFrame } from '../../../surface/surface-frame';
 import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../../composer.types';
@@ -182,6 +191,31 @@ function ComposerRoot({
   const expansion = useComposerExpansion();
   const isExpansionPresented = expansion?.state.isPresented ?? false;
   const isExpansionPresentedSignal = expansion?.meta.isPresentedSignal;
+  const readingProgress = use(ConversationReadingContext)?.progress;
+  const surfaceSize = useSharedValue({ width: 0, height: 0 });
+  const direction = I18nManager.isRTL ? -1 : 1;
+  const measureSurface = useCallback(
+    (event: LayoutChangeEvent) => {
+      const { width, height } = event.nativeEvent.layout;
+      surfaceSize.set({ width, height });
+    },
+    [surfaceSize],
+  );
+  // Transform only the backing glass and its shadow. Text, icons and native hit areas
+  // retain their natural size, and the trailing edge stays fixed throughout the morph.
+  const readingTransform = useDerivedValue(() => {
+    const p = readingProgress?.get() ?? 0;
+    if (!p) return [];
+    const { width, height } = surfaceSize.get();
+    if (!width || !height) return [];
+    const inset = readingInset(p);
+    return [
+      { translateX: (direction * inset) / 2 },
+      { scaleX: 1 - inset / width },
+      { scaleY: readingSurfaceScaleY(p, height) },
+    ];
+  });
+  const readingSurfaceStyle = useAnimatedStyle(() => ({ transform: readingTransform.get() }));
   const resolvedCanSend = canSend ?? value.trim().length > 0;
   const stop = streaming ? onStop : undefined;
   const hasSeparateStop = !!stop && stopPlacement === 'beside-send';
@@ -221,11 +255,9 @@ function ComposerRoot({
     if (!isAndroid || (isExpansionPresentedSignal?.get() ?? false)) {
       return { opacity: 0 };
     }
-    if (!isMorphHeldSignal.get()) {
-      return { opacity: 1 };
-    }
-    const shift = morphShift.get();
+    const shift = isMorphHeldSignal.get() ? morphShift.get() : 0;
     return {
+      transform: readingTransform.get(),
       opacity: shift <= 0 ? 1 : Math.max(0, 1 - shift / 12),
     };
   });
@@ -265,7 +297,12 @@ function ComposerRoot({
   );
 
   return (
-    <View pointerEvents="box-none" style={style} testID={testID}>
+    <View
+      onLayout={readingProgress ? measureSurface : undefined}
+      pointerEvents="box-none"
+      style={style}
+      testID={testID}
+    >
       {isAndroid ? (
         <>
           {!isExpansionPresented ? (
@@ -276,11 +313,12 @@ function ComposerRoot({
               style={[styles.surfaceBackground, styles.surfaceShape, androidShadowStyle]}
             />
           ) : null}
-          <View
+          <Animated.View
             collapsable={false}
             pointerEvents="auto"
             style={[
               styles.surfaceBackground,
+              readingSurfaceStyle,
               !isExpansionPresented && styles.surfaceShape,
               isAndroidMorphActive && styles.surfaceMorphClip,
             ]}
@@ -288,16 +326,20 @@ function ComposerRoot({
             <Animated.View style={[styles.surfaceFill, androidMorphShiftStyle]}>
               {surfaceLayer}
             </Animated.View>
-          </View>
+          </Animated.View>
         </>
       ) : (
-        <View
+        <Animated.View
           className={isExpansionPresented ? undefined : COMPOSER_SHADOW_CLASS_NAME}
           pointerEvents="auto"
-          style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShape]}
+          style={[
+            styles.surfaceBackground,
+            !isExpansionPresented && styles.surfaceShape,
+            readingSurfaceStyle,
+          ]}
         >
           {surfaceLayer}
-        </View>
+        </Animated.View>
       )}
       <ComposerFieldFocusOverlay store={focusStore} testID={testID} />
       {isAndroid ? (

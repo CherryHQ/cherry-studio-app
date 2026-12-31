@@ -33,6 +33,7 @@ import {
   useAppBootstrapState,
 } from '@/bootstrap';
 import { AccountSessionGate, OrganizationLockAppearance } from '@/frontend/appShell/account';
+import { AppearancePreferenceObserver } from '@/frontend/appShell/appearance';
 import { AppUpdateProvider } from '@/frontend/appShell/appUpdate';
 import { RequiredUpdateContext } from '@/frontend/appShell/appUpdate/requiredUpdate';
 import { BackgroundActivityBridge } from '@/frontend/appShell/backgroundActivity';
@@ -100,6 +101,7 @@ function RootLayout() {
                                     <RouteHeaderProvider rootAction="back">
                                       <AppUpdateProvider>
                                         <BackgroundActivityBridge />
+                                        <AppearancePreferenceObserver />
                                         <HapticsPreferenceObserver />
                                         <LanguagePreferenceObserver />
                                         <MarkdownClipboardFeedback />

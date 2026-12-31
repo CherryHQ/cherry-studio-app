@@ -115,8 +115,7 @@ export function createFileLibraryTools(
   access: WorkspaceFileAccess,
   files: ManagedFileResolver,
   parser: DocumentParserMode,
-  /** The folder's display name, so the model knows which library folder is its workspace. */
-  workspaceName?: string,
+  workspaceFolder: FileFolder | null = null,
   acceptsImages = true,
   readContent = createReadFileContentReader(files, parser),
 ): RuntimeTool[] {
@@ -317,7 +316,8 @@ export function createFileLibraryTools(
     },
   ];
   const workspaceId = access.folderId;
-  if (!workspaceId) return tools;
+  if (!workspaceId || workspaceFolder?.id !== workspaceId) return tools;
+  const workspaceName = workspaceFolder.name;
   tools.push(
     {
       ref: { source: 'builtin', capabilityId: LIST_WORKSPACE_TOOL_NAME },

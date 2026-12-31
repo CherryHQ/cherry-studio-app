@@ -102,7 +102,7 @@ describe('TeamAgentDetailSheet', () => {
     const sheet = renderer!.root.findByType('BottomSheet' as never);
     expect(sheet.props.presentation).toBe('overlay');
     expect(sheet.props.size).toBe('content');
-    expect(sheet.props.title).toBe('teamAgent.details');
+    expect(sheet.props.title).toBe('agent.details');
 
     const avatar = renderer!.root.findByType('AgentAvatar' as never);
     expect(avatar.props.size).toBe(96);

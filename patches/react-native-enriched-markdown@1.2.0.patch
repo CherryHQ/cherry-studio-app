@@ -2097,10 +2097,27 @@ index 3960329..3526b63 100644
    }
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt
-index 604eac2..56d6e11 100644
+index 604eac2..c87fcf7 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/CodeBlockContainerView.kt
-@@ -334,6 +334,7 @@ class CodeBlockContainerView(
+@@ -21,7 +21,6 @@ import android.view.GestureDetector
+ import android.view.MotionEvent
+ import android.view.View
+ import android.widget.FrameLayout
+-import android.widget.HorizontalScrollView
+ import android.widget.ImageView
+ import androidx.appcompat.widget.AppCompatImageButton
+ import androidx.appcompat.widget.AppCompatTextView
+@@ -137,7 +136,7 @@ class CodeBlockContainerView(
+     }
+ 
+   private val scrollView =
+-    HorizontalScrollView(context).apply {
++    MarkdownHorizontalScrollView(context).apply {
+       isHorizontalScrollBarEnabled = true
+       overScrollMode = View.OVER_SCROLL_NEVER
+       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+@@ -334,6 +333,7 @@ class CodeBlockContainerView(
    // the event when there is one (a pending block has no menu yet).
    private fun showContextMenu(anchor: View): Boolean {
      if (!dynamicProps.enableBlockContextMenu || pending) return false
@@ -2108,6 +2125,88 @@ index 604eac2..56d6e11 100644
      ContextMenuPopup.show(anchor, this) {
        item(ContextMenuPopup.Icon.COPY, dynamicProps.copyLabel) { copyCode() }
        item(ContextMenuPopup.Icon.DOCUMENT, dynamicProps.copyAsMarkdownLabel) { copyFencedMarkdown() }
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
+new file mode 100644
+index 0000000..c88824a
+--- /dev/null
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
+@@ -0,0 +1,76 @@
++package com.swmansion.enriched.markdown.segments
++
++import android.content.Context
++import android.view.MotionEvent
++import android.view.ViewConfiguration
++import android.view.ViewParent
++import android.widget.HorizontalScrollView
++import androidx.core.view.ancestors
++import kotlin.math.abs
++
++internal class MarkdownHorizontalScrollView(
++  context: Context,
++) : HorizontalScrollView(context) {
++  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
++  private var downX = 0f
++  private var downY = 0f
++  private var pendingPager: ViewParent? = null
++  private var handedOff = false
++
++  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
++    val action = event.actionMasked
++    if (action == MotionEvent.ACTION_DOWN) {
++      // Let the grid cancel the drawer first. Outside a pager, keep native scrolling.
++      val handled = super.dispatchTouchEvent(event)
++      handedOff = false
++      pendingPager =
++        if (handled && (canScrollHorizontally(-1) || canScrollHorizontally(1))) {
++          ancestors.firstOrNull { it is HorizontalScrollView }
++        } else {
++          null
++        }
++      if (pendingPager != null) {
++        downX = event.rawX
++        downY = event.rawY
++        parent?.requestDisallowInterceptTouchEvent(true)
++      }
++      return handled
++    }
++
++    if (handedOff) return true
++    val pager = pendingPager ?: return super.dispatchTouchEvent(event)
++    when (action) {
++      MotionEvent.ACTION_MOVE -> {
++        val dx = event.rawX - downX
++        val dy = event.rawY - downY
++        if (maxOf(abs(dx), abs(dy)) > touchSlop) {
++          pendingPager = null
++          val horizontal = abs(dx) > abs(dy)
++          if (horizontal && canScrollHorizontally(if (dx > 0) -1 else 1)) {
++            val handled = super.dispatchTouchEvent(event)
++            parent?.requestDisallowInterceptTouchEvent(true)
++            return handled
++          }
++
++          // Cancel the block before it can start scrolling or activate a link on release.
++          handedOff = true
++          val cancel = MotionEvent.obtain(event)
++          cancel.action = MotionEvent.ACTION_CANCEL
++          super.dispatchTouchEvent(cancel)
++          cancel.recycle()
++          parent?.requestDisallowInterceptTouchEvent(false)
++          // A diagonal vertical drag belongs to the page. Only an outward drag can turn it.
++          if (!horizontal) pager.requestDisallowInterceptTouchEvent(true)
++          return true
++        }
++      }
++      MotionEvent.ACTION_POINTER_DOWN -> {
++        // Defer multi-touch to Android before a change of pointer can look like a drag.
++        pendingPager = null
++        parent?.requestDisallowInterceptTouchEvent(false)
++      }
++      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> pendingPager = null
++    }
++    return super.dispatchTouchEvent(event)
++  }
++}
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
 index eac8918..8c396a0 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownSegment.kt
@@ -2460,18 +2559,29 @@ index 39a9fd9..c193225 100644
    var onCodeBlockPress: ((code: String, language: String) -> Unit)? = null
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
-index 3139c3d..cef101a 100644
+index 3139c3d..ba7c1ea 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
-@@ -72,6 +72,7 @@ class TableContainerView(
+@@ -19,7 +19,6 @@ import android.view.Gravity
+ import android.view.MotionEvent
+ import android.view.View
+ import android.widget.FrameLayout
+-import android.widget.HorizontalScrollView
+ import androidx.core.view.ViewCompat
+ import com.swmansion.enriched.markdown.accessibility.AccessibilityLabels
+ import com.swmansion.enriched.markdown.parser.MarkdownASTNode
+@@ -70,8 +69,9 @@ class TableContainerView(
+   var dynamicProps: DynamicBlockProps = DynamicBlockProps()
+ 
    private val scrollView =
-     HorizontalScrollView(context).apply {
+-    HorizontalScrollView(context).apply {
++    MarkdownHorizontalScrollView(context).apply {
        isHorizontalScrollBarEnabled = true
 +      isScrollbarFadingEnabled = false
        overScrollMode = View.OVER_SCROLL_NEVER
        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
        addView(
-@@ -198,8 +199,8 @@ class TableContainerView(
+@@ -198,8 +198,8 @@ class TableContainerView(
          }
  
        var xOffset = if (isRtl) totalTableWidth - tableStyle.borderWidth else 0f
@@ -2482,7 +2592,7 @@ index 3139c3d..cef101a 100644
  
          val cellX =
            if (isRtl) {
-@@ -212,7 +213,7 @@ class TableContainerView(
+@@ -212,7 +212,7 @@ class TableContainerView(
          val cellBg =
            CellBackgroundView(context).apply {
              configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth)
@@ -2491,7 +2601,7 @@ index 3139c3d..cef101a 100644
              importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
            }
  
-@@ -224,7 +225,7 @@ class TableContainerView(
+@@ -224,7 +224,7 @@ class TableContainerView(
            },
          )
  
@@ -2500,7 +2610,7 @@ index 3139c3d..cef101a 100644
          if (!isRtl) xOffset += columnWidth
        }
  
-@@ -277,6 +278,8 @@ class TableContainerView(
+@@ -277,6 +277,8 @@ class TableContainerView(
      data: TableCellData,
      width: Float,
      height: Float,
@@ -2509,7 +2619,7 @@ index 3139c3d..cef101a 100644
    ) {
      val cellTextView =
        CellTextView(context).apply {
-@@ -290,7 +293,7 @@ class TableContainerView(
+@@ -290,7 +292,7 @@ class TableContainerView(
              Layout.Alignment.ALIGN_OPPOSITE -> Gravity.END
              else -> Gravity.START
            }
@@ -2518,7 +2628,7 @@ index 3139c3d..cef101a 100644
        }
      val horizontalPadding = tableStyle.cellPaddingHorizontal
      val verticalPadding = tableStyle.cellPaddingVertical
-@@ -392,10 +395,28 @@ class TableContainerView(
+@@ -392,10 +394,28 @@ class TableContainerView(
      }
    }
  
@@ -2548,7 +2658,7 @@ index 3139c3d..cef101a 100644
        item(ContextMenuPopup.Icon.COPY, dynamicProps.copyLabel) {
          val plainText = rows.joinToString("\n") { row -> row.joinToString("\t") { it.plainText } }
          if (plainText.isNotEmpty()) {
-@@ -562,6 +583,16 @@ class TableContainerView(
+@@ -562,6 +582,16 @@ class TableContainerView(
        paint.strokeWidth = style.borderWidth
      }
  

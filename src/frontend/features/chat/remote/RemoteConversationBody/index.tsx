@@ -75,6 +75,7 @@ import {
 import { prepareRemoteChatSelection, remoteChatShareTarget } from '../remoteChatShareTarget';
 import { RemoteComposer } from '../RemoteComposer';
 import { useRemoteChatTurns } from '../useRemoteChatTurns';
+import { useRemoteDraftEffort } from '../useRemoteDraftEffort';
 
 const renderRemoteUsage = (message: MessageListItem) => (
   <RemoteAssistantMessageUsage message={message} />
@@ -315,6 +316,7 @@ export function RemoteConversationBody({
     setComposerAgentKey({ agentRef: agent.ref, generation: composerGeneration });
   }
   const modelSelection = useRemoteDraftModel(draftKey, activeDraftId ? agent?.id : undefined);
+  const draftEffort = useRemoteDraftEffort(agent, modelSelection.model);
   const draft = useConversationDraft(
     agent?.ref,
     selectedWorkspace?.ref,
@@ -378,6 +380,12 @@ export function RemoteConversationBody({
   const workspaceCatalog = useMemo(
     () => ({ items, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage }),
     [items, isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage],
+  );
+  const activeExecution = snapshot.executions.find(
+    (execution) =>
+      execution.state === 'running' ||
+      execution.state === 'awaiting-approval' ||
+      execution.state === 'finalizing',
   );
   const cancel = snapshot.executions.find(
     (execution) => execution.cancel?.availability.state === 'enabled',
@@ -493,8 +501,28 @@ export function RemoteConversationBody({
                   draftKey={draftKey}
                   agent={agent}
                   agentAvatarUri={assistantAvatarUri}
+                  controls={existing ? snapshot.controls : undefined}
+                  draftEffortSelection={draftEffort.selection}
+                  draftEffortValue={draftEffort.value}
+                  onSelectDraftEffort={draftEffort.select}
                   selectedModel={modelSelection.model}
                   setModel={modelSelection.setModel}
+                  setSessionConfigOption={existing ? snapshot.actions.setConfigOption : undefined}
+                  setSessionEffort={existing ? snapshot.actions.setEffort : undefined}
+                  setSessionModel={existing ? snapshot.actions.setModel : undefined}
+                  setSessionWorkspace={existing ? snapshot.actions.setWorkspace : undefined}
+                  followupsSummary={existing ? snapshot.followups : undefined}
+                  followupActions={existing ? snapshot.actions.followups : undefined}
+                  activeExecutionId={activeExecution?.id}
+                  isSessionEmpty={Boolean(
+                    existing &&
+                    messages.length === 0 &&
+                    !pendingSend &&
+                    history &&
+                    !history.error &&
+                    !history.hasOlderMessages &&
+                    !history.isLoadingInitial,
+                  )}
                   draftState={draft.state}
                   draftError={Boolean(draft.error)}
                   workspaces={workspaceCatalog}
@@ -588,7 +616,7 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
         {isSheet ? <Composer.SheetBackdrop /> : null}
         <Composer.ExpansionMeasure>{conversationStatus}</Composer.ExpansionMeasure>
         {/* Agent-scoped workspace controls reset on agent switch; initial hydration stays mounted. */}
-        <RemoteComposer key={composerKey} {...composerProps} />
+        <RemoteComposer key={composerKey} sessionId={sessionId} {...composerProps} />
       </ContentStack>
     </ConversationInteractionHost>
   );

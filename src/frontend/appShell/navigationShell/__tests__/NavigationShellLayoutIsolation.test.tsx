@@ -36,6 +36,9 @@ jest.mock('@cherrystudio/ui/shell', () => ({
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   return {
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    useAnimatedReaction: jest.fn(),
+    useReducedMotion: () => false,
     useSharedValue: <T,>(initialValue: T) => {
       const ref = useRef(null as unknown);
       if (ref.current === null) {
@@ -91,7 +94,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => MOCK_INSETS,
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
-  useFoldRegionLayout: () => null,
+  useWindowFoldRegion: () => null,
   useWindowClass: () => 'compact' as const,
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({

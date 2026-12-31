@@ -14,15 +14,25 @@ export type McpManagementAccess = {
   mutations: Pick<McpServerMutations, 'createServer' | 'updateServer'>;
 };
 
-const endpointSchema = z.url().refine((url) => /^https?:\/\//i.test(url), {
-  message: 'Mobile MCP requires an HTTP or HTTPS Streamable HTTP endpoint.',
-});
+const endpointSchema = z.url().refine(
+  (value) => {
+    try {
+      const url = new URL(value);
+      return (
+        /^https?:\/\//i.test(value) && !url.username && !url.password && !url.search && !url.hash
+      );
+    } catch {
+      return false;
+    }
+  },
+  { message: 'Use a public HTTP(S) endpoint. Use service_connect for authentication.' },
+);
 const nameSchema = z.string().trim().min(1).max(255);
-const createSchema = CreateMcpServerSchema.extend({
+const createSchema = CreateMcpServerSchema.omit({ headers: true }).extend({
   name: nameSchema,
   endpointUrl: endpointSchema,
 });
-const changesSchema = UpdateMcpServerSchema.extend({
+const changesSchema = UpdateMcpServerSchema.omit({ headers: true }).extend({
   name: nameSchema.optional(),
   endpointUrl: endpointSchema.optional(),
 });
@@ -74,7 +84,11 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
       inputSchema: toRuntimeInputSchema(schema),
       async execute({ input, signal }) {
         const parsed = schema.safeParse(input);
-        if (!parsed.success) return failure('mcp_invalid_input', z.prettifyError(parsed.error));
+        if (!parsed.success)
+          return failure(
+            'mcp_invalid_input',
+            'Use public MCP settings only. Use service_connect for private headers or OAuth.',
+          );
         signal.throwIfAborted();
         try {
           return await execute(parsed.data, signal);
@@ -83,7 +97,7 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
           // Provider failures and configuration values may contain credentials; do not echo them.
           return failure(
             error instanceof DataApiError ? error.code : 'mcp_operation_unconfirmed',
-            'The operation could not be confirmed. Read mcp_list_servers/mcp_get_server before retrying a write. On conflict, read the latest record and reconcile. Bundled plugin authorization must be managed in Plugins.',
+            'The operation could not be confirmed. Read mcp_list_servers/mcp_get_server before retrying a write. On conflict, read the latest record and reconcile. Use service_connect for bundled plugin authorization.',
           );
         }
       },
@@ -111,7 +125,7 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
     tool(
       'mcp_get_server',
       'auto',
-      'Read one saved MCP connection and its updatedAt before editing. Returns endpoint origin and header names, never full credential-bearing URLs, header values or OAuth references. Omitted fields in an update are preserved, except changing endpointUrl clears stored headers unless headers is explicitly supplied; do not reconstruct secrets from this metadata.',
+      'Read one saved MCP connection and its updatedAt before editing. Returns endpoint origin and header names, never full credential-bearing URLs, header values or OAuth references. Omitted fields in an update are preserved, except changing endpointUrl clears stored headers. Use service_connect for private input.',
       getSchema,
       async ({ server_id }) => ({
         value: { server: serverRecord(await access.servers.getById(server_id)) },
@@ -121,7 +135,7 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
     tool(
       'mcp_create_server',
       'ask',
-      'Save a user-requested remote Streamable HTTP MCP connection using a name, complete HTTP/HTTPS endpointUrl and optional headers. Mobile does not run stdio commands, packages or local executables. Use only configuration supplied by the user or established by their requested setup. Omitted isEnabled saves disabled. This saves configuration without testing connectivity, completing OAuth, or binding any Agent. Do not invent credentials or repeat a successful create; inspect mcp_list_servers after an uncertain outcome. Bundled plugin setup and OAuth remain in the Plugins interface.',
+      'Save a user-requested remote Streamable HTTP MCP connection using a name and public HTTP/HTTPS endpointUrl without user info, query or fragment. Mobile does not run stdio commands, packages or local executables. Use only configuration supplied by the user or established by their requested setup. Omitted isEnabled saves disabled. This saves configuration without testing connectivity, completing OAuth, or binding any Agent. Do not invent credentials or repeat a successful create; inspect mcp_list_servers after an uncertain outcome. For private headers, OAuth or bundled plugin setup, use service_connect.',
       createSchema,
       async (input) => {
         const server = await access.mutations.createServer(input);
@@ -134,12 +148,15 @@ export function createMcpManagementTools(access: McpManagementAccess): RuntimeTo
     tool(
       'mcp_update_server',
       'ask',
-      'Update a user-requested remote MCP configuration after mcp_get_server. Copy its updatedAt to expected_updated_at. Send only changed fields; headers replaces the complete header map, so omit it to preserve existing secrets when endpointUrl is unchanged. Changing endpointUrl clears stored OAuth grants and clears stored headers unless headers is explicitly supplied. Cannot alter bundled plugin connections or mint OAuth grants. Changes invalidate the existing connection when needed and apply to later tool catalogs; success confirms saving, not connectivity or Agent binding. After an uncertain outcome inspect current state before another write.',
+      'Update a user-requested remote MCP configuration after mcp_get_server. Copy its updatedAt to expected_updated_at. Send only changed public fields. Changing endpointUrl clears stored OAuth grants and headers. Keep the endpoint unchanged to preserve the existing authorization. Never include credentials in tool arguments or URLs. Use service_connect for private input. Cannot alter bundled plugin connections or mint OAuth grants. Changes invalidate the existing connection when needed and apply to later tool catalogs; success confirms saving, not connectivity or Agent binding. After an uncertain outcome inspect current state before another write.',
       updateSchema,
       async ({ server_id, expected_updated_at, changes }, signal) => {
         const current = await access.servers.getById(server_id);
         if (current.origin === 'builtin')
-          return failure('mcp_builtin_connection', 'Manage bundled plugin connections in Plugins.');
+          return failure(
+            'mcp_builtin_connection',
+            'Use service_connect to connect a bundled plugin.',
+          );
         signal.throwIfAborted();
         const { server } = await access.mutations.updateServer(server_id, changes, {
           expectedUpdatedAt: expected_updated_at,

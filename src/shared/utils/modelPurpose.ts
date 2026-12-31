@@ -49,6 +49,20 @@ export function isAgentModelCompatible(mode: AgentMode, model: Model): boolean {
   return matchesModelTypeFilter(model, MODEL_SELECTIONS[getChatModelPurpose(mode)].modelType);
 }
 
+/** Shared by the picker and Agent queries after system/Cloud eligibility. */
+export function selectableForPurpose(
+  model: Model,
+  enabledProviders: ReadonlySet<string>,
+  purpose: ModelSelectionPurpose,
+) {
+  return (
+    model.isEnabled &&
+    !model.isHidden &&
+    enabledProviders.has(model.providerId) &&
+    matchesModelTypeFilter(model, MODEL_SELECTIONS[purpose].modelType)
+  );
+}
+
 export function matchesModelTypeFilter(model: Model, filter: ModelTypeFilter): boolean {
   switch (filter) {
     case 'text':

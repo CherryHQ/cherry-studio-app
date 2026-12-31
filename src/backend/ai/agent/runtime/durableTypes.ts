@@ -236,6 +236,12 @@ export type RuntimeExecutionPorts = {
     ref: RuntimeToolRef,
     signal: AbortSignal,
   ): Promise<RuntimeTool>;
+  /** A verified local connection may refresh only its authorized tools between model calls. */
+  refreshConnectedTools?(
+    identity: RuntimeExecutionIdentity,
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<Pick<RuntimeConversationConfiguration, 'tools' | 'mcpNamespaces'> | undefined>;
   requestApproval(
     identity: RuntimeExecutionIdentity,
     approval: RuntimeApproval,
@@ -421,6 +427,7 @@ export type RuntimeInputParent = {
 export type RuntimeQueueSelection = { from: string; to: string };
 
 export type RuntimePendingApproval = {
+  canRemember?: boolean;
   id: string;
   turnId: string;
   requestId: string;
@@ -616,6 +623,7 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     approvalId: string,
     decision: 'approve' | 'deny',
+    rememberForSession?: boolean,
   ): Promise<boolean>;
   respondQuestion?(
     lane: RuntimeLane,

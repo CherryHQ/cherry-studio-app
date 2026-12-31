@@ -159,6 +159,56 @@ describe('DesktopSession', () => {
     }
   });
 
+  it('degrades opt-in agent/session control RPCs on older desktops via -32601 without closing the connection', async () => {
+    const channel = fakeChannel({
+      'connection.hello': () => ({ ...hello['connection.hello'](), agentFailureVersion: 1 }),
+      'agent.agents.get': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.sessions.setModel': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.sessions.update': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.catalog.sync': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.followups.list': () => {
+        throw Object.assign(new Error('Method not found'), { code: -32601 });
+      },
+      'agent.agents.list': () => ({ items: [], nextCursor: null }),
+    });
+    const session = await DesktopSession.connect(options({ desktop: channel }));
+    try {
+      await expect(session.request('agent.agents.get', { agentId: 'a1' })).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.sessions.setModel', { sessionId: 's1', model: null }),
+      ).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.sessions.update', { sessionId: 's1', pinned: true }),
+      ).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(session.request('agent.catalog.sync', {})).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(
+        session.request('agent.followups.list', { sessionId: 's1' }),
+      ).rejects.toMatchObject({
+        reason: 'UPGRADE_REQUIRED',
+      });
+      await expect(session.request('agent.agents.list', {})).resolves.toMatchObject({ items: [] });
+      expect(session.isOpen).toBe(true);
+    } finally {
+      session.close();
+    }
+  });
+
   it('keeps optional Agent capabilities local to each connection', async () => {
     for (const version of [1, undefined]) {
       const channel = fakeChannel({
@@ -730,5 +780,39 @@ describe('DesktopSession', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('maps JSON-RPC -32602 on v0.15 additive parameters to UPGRADE_REQUIRED without misclassifying base calls', async () => {
+    const channel = fakeChannel({
+      'connection.hello': () => ({ ...hello['connection.hello'](), agentFailureVersion: 1 }),
+      'agent.sessions.list': () => {
+        throw Object.assign(new Error('Invalid params'), { code: -32602 });
+      },
+      'agent.sessions.create': () => {
+        throw Object.assign(new Error('Invalid params'), { code: -32602 });
+      },
+    });
+    const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
+
+    await expect(session.request('agent.sessions.list', { search: 'hello' })).rejects.toMatchObject(
+      { name: 'RemoteFailureError', reason: 'UPGRADE_REQUIRED' },
+    );
+    await expect(session.request('agent.sessions.list', { inTrash: true })).rejects.toMatchObject({
+      name: 'RemoteFailureError',
+      reason: 'UPGRADE_REQUIRED',
+    });
+    await expect(
+      session.request('agent.sessions.create', {
+        commandId: 'cmd-1',
+        agentId: 'a1',
+        workspaceId: 'w1',
+        effort: { value: 'high' },
+      }),
+    ).rejects.toMatchObject({ name: 'RemoteFailureError', reason: 'UPGRADE_REQUIRED' });
+    await expect(session.request('agent.sessions.list', {})).rejects.toMatchObject({
+      name: 'RemoteFailureError',
+      reason: 'INTERNAL',
+    });
+    session.close();
   });
 });

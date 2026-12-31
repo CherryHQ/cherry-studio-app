@@ -66,15 +66,24 @@ translates messages, and responds to agent tool/user-question sheets.
   submitting other forms still require user control.
 - Watch `testID:browser-activity` inside the current assistant reply. Scrolling, navigating and
   switching tabs should update the same live preview. Check that the input stays clear while typing
-  and that browser calls contribute neither tool rows nor counts to the transcript.
+  and the active command does not duplicate the preview with a running tool row.
+- Ask to sign in before a login field appears. After you return control, the assistant should
+  inspect the new page and continue any requested search. A request to read the selected section
+  should produce an answer without replaying the original scroll.
+- Try a dynamic search field with a placeholder, a suggestion menu and a search button. Check
+  that search results appear without taking control and entering text alone is never reported as
+  finding posts. Open a card after an image loads above it. Check for one navigation, including
+  when the site handles the click itself. A disabled or temporarily covered target should not
+  require manual control. Scroll a nested list and distinguish movement from reaching its boundary.
 - Tap the preview to open `testID:browser-panel`. The same tab should expand without reloading.
   The floating bar shows the original task and who has control. Tap the task to move the bar
   between the bottom and top edges without changing control or resizing the page.
   The assistant keeps control until you tap `testID:browser-take` or accept a request to sign in.
   Close the panel during manual control. The preview should hide the page. Reopen the panel and
   check that the page is still private and editable. Tap `testID:browser-resume` to hand it back.
-- After the turn ends, only the answer and any unrelated work should remain. Reopening the chat
-  must not restore a live page from a saved tool call.
+- After the turn ends, expand the process group. Settled browser actions count toward the total.
+  Each `testID:browser-receipt` shows a short action and outcome, without query text, page content,
+  links or screenshots. Reopening the chat must not restore a live page from a saved tool call.
 - Check backgrounding, switching conversations and returning. No automatic handback, duplicate
   click or cross-session activity should occur. Capture requires a separate in-app decision.
 

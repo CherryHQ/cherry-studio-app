@@ -6,7 +6,6 @@ const composerMinHeight = composerTextRowHeight + composerToolbarRowHeight;
 const composerBottomLift = 4;
 
 const composerMinBottomPadding = 8;
-export const composerHorizontalScreenInset = 16;
 export const composerContentGap = 24;
 export const previewBottomInset = 12;
 

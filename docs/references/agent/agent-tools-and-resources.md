@@ -218,15 +218,40 @@ turn closes the tabs, and restoring a transcript cannot grant access.
 
 The opening call can include an initial scroll and transfer of control. A successful open offers
 `browser_use` for further actions. A failed open, a denial or page content cannot offer it.
-For simple same-origin GET searches, `search` navigates with just the supplied query. Other search
-boxes support `fill` only. The browser hands off unsupported controls and sign-in to the user.
-Handback reads the current viewport and further actions still check ownership and control.
-`browser_capture` requires a separate in-app approval for each screenshot, even in automatic mode.
+Use `next="login"` for an explicit sign-in request even before the page displays a password field.
+After the user returns, the agent reads the newly shared view and can continue the requested work.
+Handback alone never establishes that sign-in succeeded. Ordinary `next="handover"` still prioritizes
+answering from the user's chosen view. Neither path replays an interrupted action.
+
+The model supplies structured commands. The app owns the WebView scripts. A visible snapshot
+groups card text with numbered targets, lists permitted actions and reports truncation. `read` can
+focus on a referenced region, `find` filters visible content, and `wait` observes text appearing or
+disappearing. The runtime validates each targeted action against the last offered revision. The
+page checks the original node, destination, visibility and control state again before execution.
+Switching tabs, taking control, or replacing a document invalidates old targets.
+
+For simple same-origin GET searches, `search` builds a URL from the supplied query alone. It can
+also activate a dynamic search field with Enter or notify a client-side search form. `fill`
+only enters public search text so the agent can inspect suggestions or click a search button.
+Same-origin links, result cards and browsing controls receive the site's click event. These
+programmatic events cannot satisfy a site that requires a trusted user gesture. Neither entering
+text nor dispatching an event proves that a search succeeded.
+
+If a target moves, becomes disabled or is briefly covered, the runtime waits a bounded time
+before dispatch. A replaced node or changed destination requires a fresh read. An unavailable
+action returns its reason and any offered alternatives while the agent keeps control. Only an
+explicit handover or a sensitive screen pauses for user control. A scroll can target the window
+or a listed scroll region. Text waits check the requested condition independently of unrelated
+progress indicators. The runtime observes each result with bounded reads. A new revision
+alone does not prove a change. Explicit reads include the entire requested view even if a previous
+observation suppressed duplicate text. `browser_capture` requires a separate in-app approval for
+each screenshot, even in automatic mode. Read again before targeting elements after capture.
 
 The pending reply for the active Session and turn shows the live native tab. Opening the preview
 moves that tab to the panel. During manual control the transcript hides the page, and closing the
-panel does not hand it back. Browser receipts stay in the conversation data but are excluded from
-message rendering and tool counts. Rendering the preview never requests a screenshot.
+panel does not hand it back. A settled browser call counts in the process group. Its row displays
+only translated action and outcome labels, without raw inputs, page contents or screenshots.
+Rendering the preview or a saved receipt never requests a screenshot or restores a tab.
 
 Upstream `tool_search`
 ranks names, descriptions and parameter metadata with BM25, then loads matching real tools for the next model

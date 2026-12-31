@@ -21,10 +21,38 @@ export function createConversationSources(input: {
 }) {
   const local = createLocalConversationSource(input);
   const remoteSources = new Map<string, { source: ConversationSource; users: number }>();
+  const sourceListeners = new Set<() => void>();
+  const notifySources = () => {
+    for (const listener of sourceListeners) listener();
+  };
   const lifetime = new AbortController();
   return {
+    subscribe(listener: () => void) {
+      sourceListeners.add(listener);
+      return () => {
+        sourceListeners.delete(listener);
+      };
+    },
     peek(ref: ConversationSourceRef): ConversationSource | undefined {
-      return ref.kind === 'local' && !lifetime.signal.aborted ? local : undefined;
+      if (lifetime.signal.aborted) return undefined;
+      return ref.kind === 'local' ? local : undefined;
+    },
+    /**
+     * Read-only lookup for an already-retained, non-retired desktop source (e.g. sidebar search
+     * capability checks). Callers must not pass this into `ConversationSourceBoundary` as an
+     * unretained substitute for `open()`.
+     */
+    peekOpenDesktop(connectionId: string): ConversationSource | undefined {
+      if (lifetime.signal.aborted) return undefined;
+      const entries = [...remoteSources.values()];
+      for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const { source } = entries[index]!;
+        if (source.ref.kind !== 'desktop' || source.ref.connectionId !== connectionId) continue;
+        const { availability } = source.state.getSnapshot();
+        if (availability.state === 'disabled' && availability.reason === 'retired') continue;
+        return source;
+      }
+      return undefined;
     },
     async open(ref: ConversationSourceRef, signal: AbortSignal) {
       signal.throwIfAborted();
@@ -44,13 +72,16 @@ export function createConversationSources(input: {
         throw new ConversationReadError({ code: 'cancelled', retry: 'none' });
       }
       let entry = remoteSources.get(remote.scope);
+      let created = false;
       if (entry) remote.dispose();
       else {
         entry = { source: createRemoteConversationSource(ref.connectionId, remote), users: 0 };
         remoteSources.set(remote.scope, entry);
+        created = true;
       }
       const retained = entry;
       retained.users++;
+      if (created) notifySources();
       let released = false;
       return {
         source: retained.source,
@@ -60,6 +91,7 @@ export function createConversationSources(input: {
           if (--retained.users === 0) {
             remoteSources.delete(remote.scope);
             retained.source.dispose();
+            notifySources();
           }
         },
       };
@@ -69,6 +101,7 @@ export function createConversationSources(input: {
       local.dispose();
       for (const { source } of remoteSources.values()) source.dispose();
       remoteSources.clear();
+      sourceListeners.clear();
     },
   };
 }

@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "podspecPath": "ios/WorkspaceRunner.podspec", "modules": ["WorkspaceRunnerModule"] },
+  "android": { "modules": ["expo.modules.workspacerunner.WorkspaceRunnerModule"] }
+}

@@ -215,6 +215,18 @@ it('prevents an in-flight login from restoring an account after logout', async (
   expect(store.replaceKeys).not.toHaveBeenCalled();
 });
 
+it('rejects cancellation of the originating chat while exchanging a valid callback', async () => {
+  const owner = new AbortController();
+  await runtime.begin(providerId, owner.signal);
+  jest.mocked(oauth.exchange).mockImplementationOnce(async () => {
+    owner.abort();
+    return { accessToken: 'late-access' };
+  });
+  await expect(runtime.receiveRedirect(callback)).rejects.toBeDefined();
+  expect(account).toBeNull();
+  expect(store.replaceKeys).not.toHaveBeenCalled();
+});
+
 it('discards expired or cancelled attempts without exchanging a code', async () => {
   const attempt = await runtime.begin(providerId);
   const now = Date.now();

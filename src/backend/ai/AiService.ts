@@ -207,8 +207,11 @@ export class AiService extends BaseService {
 
   // ── Model listing ──
 
-  async listModels(request: ListModelsRequest): Promise<ModelListResult> {
-    const provider = await this.getProviderForListModels(request);
+  async listModels(
+    request: ListModelsRequest,
+    candidate?: { provider: Provider; apiKey: string },
+  ): Promise<ModelListResult> {
+    const provider = candidate?.provider ?? (await this.getProviderForListModels(request));
     const registryModels = this.services.providerRegistry.listProviderRegistryModels({
       presetProviderId: provider.presetProviderId ?? null,
       providerId: provider.id,
@@ -225,13 +228,15 @@ export class AiService extends BaseService {
       {
         getAuthConfig: async (providerId) =>
           (await this.services.provider.getAuthConfig(providerId)) ?? undefined,
-        getRotatedApiKey: (providerId) => this.resolveModelListApiKey(providerId),
+        getRotatedApiKey: (providerId) =>
+          candidate ? Promise.resolve(candidate.apiKey) : this.resolveModelListApiKey(providerId),
         getModelEndpointTypes: (modelId) =>
           registryModels.find((model) => (model.apiModelId ?? model.modelId) === modelId)
             ?.endpointTypes,
         getVertexAccessToken: (input, signal) =>
           this.services.vertexAuth.getAccessToken({ ...input, providerId: provider.id }, signal),
         diagnostics: (diagnostic) => {
+          if (candidate) return;
           logger.warn('Provider model list diagnostic', diagnostic.error as Error, {
             operation: 'provider.list_models',
             code: diagnostic.code,

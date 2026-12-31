@@ -2754,6 +2754,43 @@ describe('durable capability boundary', () => {
     },
   );
 
+  test('blocks a recovered workspace call if its connected plugin account changed', async () => {
+    const execute = jest.fn(async () => ({ value: 'must not run', artifacts: [] }));
+    const workspace = capability({ approval: 'auto', executionSettingsKey: 'folder' });
+    const plugin = capability({
+      ref: { source: 'mcp', serverId: 'server', rawToolName: 'issue_write' },
+      providerName: 'mcp_issue_write',
+      approval: 'auto',
+      executionSettingsKey: 'original',
+    });
+    const extension = createPiDurableToolExtension({
+      name: 'cherry',
+      tools: [workspace, plugin],
+      resolve: async () => ({
+        tool: {
+          ...workspace,
+          connectionTarget: () => ({ ...plugin, executionSettingsKey: 'other' }),
+          execute,
+        },
+        turnId: 'turn',
+      }),
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      await harness.waitForTask(await toolTask(conversation), BACKGROUND_CONTEXT);
+      expect(execute).not.toHaveBeenCalled();
+      expect(
+        JSON.stringify((await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)),
+      ).toContain('Tool settings changed');
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   test('blocks a recovered tool call when the stored and resolved processing engines differ', async () => {
     const execute = jest.fn(async () => ({ value: 'must not run', artifacts: [] }));
     const local = capability({ approval: 'auto', executionSettingsKey: 'sensevoice' });
@@ -3081,6 +3118,53 @@ describe('durable capability boundary', () => {
       await harness.waitForTask(await toolTask(conversation, 'adapt_skill'), BACKGROUND_CONTEXT);
       expect(approve).toHaveBeenCalledTimes(1);
       expect(execute).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'turn' }));
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
+  test('exact discovery never adds application neighbors to existing tools or exposes them to scripts', async () => {
+    const names = [
+      'history_read',
+      'read_file',
+      'workspace_get',
+      'agent_update',
+      'session_set_model',
+      'usage_summary',
+    ];
+    const extension = capabilityExtension({
+      name: 'cherry',
+      approve: async () => true,
+      tools: names.map((name) =>
+        capability({
+          ref: { source: 'builtin', capabilityId: name },
+          providerName: name,
+          deferred: true,
+        }),
+      ),
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      const agent = await conversation.agent(BACKGROUND_CONTEXT);
+      expect(agent.tools.map((tool) => tool.name)).toEqual(['tool_search']);
+      expect(agent.deferred.map((tool) => tool.name)).toEqual(names);
+      expect(agent.callable.map((tool) => tool.name)).toEqual(['read_file', 'agent_update']);
+      for (const query of ['agent_update read_file', 'session_set_model history_read']) {
+        await harness.waitForTask(
+          await toolTask(conversation, 'tool_search', { query }),
+          BACKGROUND_CONTEXT,
+        );
+        const result = JSON.stringify(
+          (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)?.content,
+        );
+        for (const name of names) {
+          expect(result.includes(name)).toBe(query.split(' ').includes(name));
+        }
+      }
     } finally {
       await harness.close(BACKGROUND_CONTEXT);
     }
@@ -4405,58 +4489,71 @@ describe('durable capability boundary', () => {
       await reopened.close(BACKGROUND_CONTEXT);
     }
   });
-  test('a tool requiring a guide is refused before approval until a trusted loader retains it', async () => {
-    const approve = jest.fn(async () => true);
-    const execute = jest.fn(async () => ({ value: 'Created', artifacts: [] }));
-    const refusal = 'Load the plugin guide first.';
-    const extension = capabilityExtension({
-      name: 'cherry',
-      approve,
-      tools: [
-        capability({ requiredInstructions: { key: 'workflow:plugin:server', refusal }, execute }),
-        capability({
-          ref: { source: 'builtin', capabilityId: 'load_workflow' },
-          providerName: 'load_workflow',
-          approval: 'auto',
-          execute: async () => ({
-            value: { status: 'ok' },
-            instructions: { key: 'workflow:plugin:server', text: 'Read before writing.' },
-            artifacts: [],
+  test.each(['direct', 'connected'])(
+    'a %s tool requiring a guide is refused before approval until a trusted loader retains it',
+    async (route) => {
+      const approve = jest.fn(async () => true);
+      const execute = jest.fn(async () => ({ value: 'Created', artifacts: [] }));
+      const refusal = 'Load the plugin guide first.';
+      const extension = capabilityExtension({
+        name: 'cherry',
+        approve,
+        tools: [
+          capability({
+            ...(route === 'direct'
+              ? { requiredInstructions: { key: 'workflow:plugin:server', refusal } }
+              : {
+                  connectionTarget: () =>
+                    capability({
+                      requiredInstructions: { key: 'workflow:plugin:server', refusal },
+                    }),
+                }),
+            execute,
           }),
-        }),
-      ],
-    });
-    const harness = await open(new MemoryStorage(), extension);
-    try {
-      const conversation = await harness.createConversation(
-        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
-        BACKGROUND_CONTEXT,
-      );
-      await harness.waitForTask(
-        await toolTask(conversation, 'create_file', { name: 'note.txt' }, 'early'),
-        BACKGROUND_CONTEXT,
-      );
-      expect(approve).not.toHaveBeenCalled();
-      expect(execute).not.toHaveBeenCalled();
-      expect((await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
-        role: 'toolResult',
-        isError: true,
-        content: [expect.objectContaining({ text: expect.stringContaining(refusal) })],
+          capability({
+            ref: { source: 'builtin', capabilityId: 'load_workflow' },
+            providerName: 'load_workflow',
+            approval: 'auto',
+            execute: async () => ({
+              value: { status: 'ok' },
+              instructions: { key: 'workflow:plugin:server', text: 'Read before writing.' },
+              artifacts: [],
+            }),
+          }),
+        ],
       });
-      await harness.waitForTask(
-        await toolTask(conversation, 'load_workflow', { name: 'plugin:server' }, 'load'),
-        BACKGROUND_CONTEXT,
-      );
-      await harness.waitForTask(
-        await toolTask(conversation, 'create_file', { name: 'note.txt' }, 'after'),
-        BACKGROUND_CONTEXT,
-      );
-      expect(approve).toHaveBeenCalledTimes(1);
-      expect(execute).toHaveBeenCalledTimes(1);
-    } finally {
-      await harness.close(BACKGROUND_CONTEXT);
-    }
-  });
+      const harness = await open(new MemoryStorage(), extension);
+      try {
+        const conversation = await harness.createConversation(
+          { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+          BACKGROUND_CONTEXT,
+        );
+        await harness.waitForTask(
+          await toolTask(conversation, 'create_file', { name: 'note.txt' }, 'early'),
+          BACKGROUND_CONTEXT,
+        );
+        expect(approve).not.toHaveBeenCalled();
+        expect(execute).not.toHaveBeenCalled();
+        expect((await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)).toMatchObject({
+          role: 'toolResult',
+          isError: true,
+          content: [expect.objectContaining({ text: expect.stringContaining(refusal) })],
+        });
+        await harness.waitForTask(
+          await toolTask(conversation, 'load_workflow', { name: 'plugin:server' }, 'load'),
+          BACKGROUND_CONTEXT,
+        );
+        await harness.waitForTask(
+          await toolTask(conversation, 'create_file', { name: 'note.txt' }, 'after'),
+          BACKGROUND_CONTEXT,
+        );
+        expect(approve).toHaveBeenCalledTimes(1);
+        expect(execute).toHaveBeenCalledTimes(1);
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 
   test('native MCP discovery preserves approval, artifact admission and untrusted result boundaries', async () => {
     const result = {
@@ -4816,6 +4913,56 @@ describe('durable capability boundary', () => {
       await harness.close(BACKGROUND_CONTEXT);
     }
   });
+
+  test.each([true, false])(
+    'verifies approval preview without replacing tool arguments (verified=%s)',
+    async (verified) => {
+      const execute = jest.fn(async () => ({ value: 'changed', artifacts: [] }));
+      const approve = jest.fn(async () => true);
+      const preview = { session: 'Work', from: 'old', to: 'new' };
+      const prepareApproval = jest.fn(async () => (verified ? preview : null));
+      const extension = capabilityExtension({
+        name: 'cherry',
+        tools: [
+          capability({
+            ref: { source: 'builtin', capabilityId: 'session_rename' },
+            providerName: 'session_rename',
+            execute,
+            prepareApproval,
+          }),
+        ],
+        approve,
+      });
+      const harness = await open(new MemoryStorage(), extension);
+      try {
+        const conversation = await harness.createConversation(
+          { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+          BACKGROUND_CONTEXT,
+        );
+        const args = { name: 'new' };
+        await harness.waitForTask(
+          await toolTask(conversation, 'session_rename', args),
+          BACKGROUND_CONTEXT,
+        );
+        expect(prepareApproval).toHaveBeenCalledWith(args);
+        if (verified) {
+          expect(approve).toHaveBeenCalledWith(
+            expect.anything(),
+            preview,
+            expect.anything(),
+            expect.anything(),
+            expect.anything(),
+          );
+          expect(execute).toHaveBeenCalledWith(expect.objectContaining({ input: args }));
+        } else {
+          expect(approve).not.toHaveBeenCalled();
+          expect(execute).not.toHaveBeenCalled();
+        }
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 
   test('waits for approval before persisting intent or performing an effect', async () => {
     const execute = jest.fn(async () => ({ value: 'Created', artifacts: [] }));

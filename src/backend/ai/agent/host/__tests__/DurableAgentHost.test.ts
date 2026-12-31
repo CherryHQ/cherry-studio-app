@@ -682,6 +682,169 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     }
   });
 
+  test('an offline sibling does not block a newly connected tool or cache incomplete discovery', async () => {
+    const connect: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      description: 'Connect',
+      approval: 'auto',
+      inputSchema: {},
+      execute: async () => ({ value: {}, artifacts: [] }),
+    };
+    const lookup: RuntimeTool = {
+      ...connect,
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'lookup' },
+      providerName: 'calendar_lookup',
+      approval: 'ask',
+    };
+    const other: RuntimeTool = {
+      ...lookup,
+      ref: { source: 'mcp', serverId: 'offline', rawToolName: 'lookup' },
+      providerName: 'other_lookup',
+    };
+    let recovered = false;
+    const state = fixture({
+      tools: { getTools: async () => [connect] },
+      runtimeTools: {
+        resolve: async () => ({
+          tools: recovered ? [lookup, other] : [lookup],
+          pluginGuides: [],
+          unavailableServerIds: recovered ? [] : ['offline'],
+        }),
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const signal = new AbortController().signal;
+    try {
+      const execution = state.execution()!;
+      const catalog = await execution.refreshConnectedTools!(turn.identity, 'calendar', signal);
+      expect(catalog?.tools.map((t) => t.providerName)).toEqual(['calendar_lookup']);
+      expect(await execution.resolveTool(turn.identity, lookup.ref, signal)).toMatchObject({
+        approval: 'ask',
+      });
+      expect(
+        await execution.refreshConnectedTools!(turn.identity, 'offline', signal),
+      ).toBeUndefined();
+      recovered = true;
+      expect(await execution.resolveTool(turn.identity, other.ref, signal)).toMatchObject({
+        providerName: 'other_lookup',
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('only the connected server is added to a prepared request and its plugin guide remains mandatory', async () => {
+    const connect: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      description: 'Connect',
+      approval: 'auto',
+      inputSchema: {},
+      execute: async () => ({ value: {}, artifacts: [] }),
+    };
+    const calendar: RuntimeTool = {
+      ...connect,
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'lookup' },
+      providerName: 'calendar_lookup',
+      approval: 'ask',
+    };
+    const denied: RuntimeTool = {
+      ...calendar,
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'denied' },
+      providerName: 'denied',
+      approval: 'deny',
+    };
+    const other: RuntimeTool = {
+      ...calendar,
+      ref: { source: 'mcp', serverId: 'other', rawToolName: 'lookup' },
+      providerName: 'other_lookup',
+    };
+    let ready = false;
+    const state = fixture({
+      tools: { getTools: async () => [connect] },
+      runtimeTools: {
+        resolve: async () =>
+          ready
+            ? {
+                tools: [calendar, denied, other],
+                pluginGuides: [
+                  {
+                    pluginId: 'calendar',
+                    serverId: 'calendar',
+                    revision: 1,
+                    content: 'calendar policy',
+                  },
+                ],
+                mcpNamespaces: [
+                  {
+                    name: 'calendar',
+                    serverId: 'calendar',
+                    description: 'Calendar',
+                    instructions: 'Read the guide first.',
+                  },
+                ],
+              }
+            : { tools: [], pluginGuides: [] },
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const signal = new AbortController().signal;
+    try {
+      const execution = state.execution()!;
+      await execution.resolveTool(turn.identity, connect.ref, signal);
+      ready = true;
+      const catalog = await execution.refreshConnectedTools!(turn.identity, 'calendar', signal);
+      expect(catalog?.tools.map((t) => t.providerName)).toEqual(['calendar_lookup']);
+      expect(await execution.resolveTool(turn.identity, calendar.ref, signal)).toMatchObject({
+        approval: 'ask',
+        requiredInstructions: { key: 'workflow:plugin:calendar' },
+      });
+      await expect(execution.resolveTool(turn.identity, other.ref, signal)).rejects.toBeInstanceOf(
+        RuntimeToolUnavailableError,
+      );
+      await expect(execution.resolveTool(turn.identity, denied.ref, signal)).rejects.toBeInstanceOf(
+        RuntimeToolUnavailableError,
+      );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('restricts native connection setup to the active local approval and drops it on cancellation', async () => {
+    const state = screenFixture();
+    const turn = await state.reserve('running');
+    const pending: RuntimePendingApproval = {
+      id: 'pi:10:connect',
+      turnId: turn.identity.turnId,
+      requestId: turn.identity.requestId,
+      toolCallId: 'connect',
+      toolRef: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      input: { kind: 'plugin', target: 'calendar' },
+      requestedAt: 123,
+    };
+    await state.host.initialize();
+    try {
+      const publish = (approvals: RuntimePendingApproval[]) =>
+        state.listeners.get(state.sessionId)?.({ type: 'approvals.updated', approvals });
+      publish([pending]);
+      expect(state.host.pendingServiceApproval(state.sessionId, pending.id)).toEqual(pending.input);
+      expect(state.host.pendingServiceApproval('different', pending.id)).toBeUndefined();
+      publish([{ ...pending, toolRef: { source: 'builtin', capabilityId: 'write_file' } }]);
+      expect(state.host.pendingServiceApproval(state.sessionId, pending.id)).toBeUndefined();
+      publish([]);
+      expect(state.host.pendingServiceApproval(state.sessionId, pending.id)).toBeUndefined();
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test.each([
     ['approve', true, 'approved'],
     ['deny', true, 'denied'],
@@ -767,10 +930,11 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
       turnId: turn.identity.turnId,
       requestId: turn.identity.requestId,
       toolCallId: 'save',
-      toolRef: { source: 'builtin', capabilityId: 'write_file' },
-      providerName: 'write_file',
-      displayName: 'Write file',
-      input: {},
+      toolRef: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      displayName: 'Run in workspace',
+      input: { action: 'run', args: ['node', '-v'] },
+      canRemember: true,
       requestedAt: 123,
     };
     const originalObserve = state.conversations.observe;
@@ -793,12 +957,22 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     const observation = await state.host.observeSession(state.sessionId, () => undefined);
     try {
       await settle();
-      const first = state.host.respondApproval({
+      const input = {
         sessionId: state.sessionId,
         turnId: approval.turnId,
         approvalId: approval.id,
         decision: 'approve',
+      } as const;
+      const first = state.host.respondApproval({ ...input, rememberForSession: true });
+      await expect(state.host.respondApproval(input)).rejects.toMatchObject({
+        view: { code: 'APPROVAL_NOT_FOUND' },
       });
+      expect(respond).toHaveBeenCalledWith(
+        runtimeLane(state.sessionId),
+        approval.id,
+        'approve',
+        true,
+      );
       await expect(
         state.host.respondApproval({
           sessionId: state.sessionId,
@@ -3971,6 +4145,63 @@ describe('durable tool diagnostics', () => {
       release.resolve();
       await Promise.all([first, samePath, sameEntry, barrier, later]);
       expect(starts).toEqual(['first', 'independent', 'path', 'entry', 'move', 'later']);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('a connected workspace write queues with direct writes to the same plugin and project', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const plugin: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'github', rawToolName: 'issue_write' },
+      providerName: 'mcp_github_issue_write',
+      displayName: 'Edit issue',
+      description: '',
+      inputSchema: {},
+      effect: 'write',
+      approval: 'auto',
+      async execute({ toolCallId }) {
+        starts.push(toolCallId);
+        if (toolCallId === 'direct') await release.promise;
+        return { value: true, artifacts: [] };
+      },
+    };
+    const workspace: RuntimeTool = {
+      ...plugin,
+      ref: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      connectionTarget: (input) => (input === 'connected' ? plugin : undefined),
+    };
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [plugin, workspace],
+          pluginGuides: [],
+          unavailableServerIds: [],
+        }),
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const direct = await state.execution()!.resolveTool(turn.identity, plugin.ref, signal);
+      const local = await state.execution()!.resolveTool(turn.identity, workspace.ref, signal);
+      const run = (tool: RuntimeTool, id: string) =>
+        tool.execute({ toolCallId: id, input: id, signal, turnId: turn.identity.turnId });
+      const writes = [
+        run(direct, 'direct'),
+        run(local, 'connected'),
+        run(local, 'plain'),
+        run(direct, 'later'),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(starts).toEqual(['direct']);
+      release.resolve();
+      await Promise.all(writes);
+      expect(starts[1]).toBe('connected');
     } finally {
       release.resolve();
       await state.host.close();
@@ -10751,6 +10982,50 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       });
       expect((await state.store.getSession(fork.id))?.name).toBe('My branch');
       expect(naming.maybeRenameFromFirstUserMessage).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('application trash refuses an active session without aborting its work', async () => {
+    const state = fixture();
+    await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const session = await state.store.getSession(state.sessionId);
+      await expect(
+        state.host.trashSessionForTool(
+          state.sessionId,
+          { updatedAt: Date.parse(session!.updatedAt), hasForks: false },
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+      expect(state.conversations.abort).not.toHaveBeenCalled();
+      expect(await state.store.getSession(state.sessionId)).not.toBeNull();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('application trash retires an idle session after checking its saved version', async () => {
+    const onSessionDeleted = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const state = fixture({ onSessionDeleted });
+    await state.reserve();
+    await state.host.initialize();
+    try {
+      const session = await state.store.getSession(state.sessionId);
+      const updatedAt = Date.parse(session!.updatedAt);
+      const signal = new AbortController().signal;
+      await expect(
+        state.host.trashSessionForTool(
+          state.sessionId,
+          { updatedAt: updatedAt - 1, hasForks: false },
+          signal,
+        ),
+      ).rejects.toMatchObject({ view: { code: 'MESSAGE_CONFLICT' } });
+      await state.host.trashSessionForTool(state.sessionId, { updatedAt, hasForks: false }, signal);
+      expect(await state.store.getSession(state.sessionId)).toBeNull();
+      expect(onSessionDeleted).toHaveBeenCalledWith(state.sessionId);
     } finally {
       await state.host.close();
     }

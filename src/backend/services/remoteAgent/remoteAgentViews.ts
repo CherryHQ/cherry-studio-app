@@ -9,10 +9,29 @@ import type {
 import * as z from 'zod';
 
 import {
+  wireFollowupSummarySchema,
+  type WireAgentDetail,
+  type WireAttentionItem,
+  type WireFollowupItem,
+} from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
+import {
   REMOTE_AGENT_AVATAR_DIGEST_PATTERN,
   REMOTE_AGENT_AVATAR_MEDIA_TYPES,
+  REMOTE_AGENT_PERMISSION_MODES,
+  REMOTE_AGENT_TYPES,
+  REMOTE_MODEL_CAPABILITIES,
+  REMOTE_MODEL_DEFAULT_KINDS,
+  REMOTE_MODEL_SOURCES,
+  REMOTE_REASONING_EFFORT_OPTIONS,
+  REMOTE_SERVICE_TIERS,
+  type RemoteAgentDetail,
+  type RemoteAttentionItem,
+  type RemoteFollowupItem,
+  type RemoteModelOption,
+  type RemoteModelSummary,
   type RemoteMessagePart,
   type RemoteMessageView,
+  type RemoteSessionControls,
   type RemoteSessionSnapshot,
   type RemoteSessionView,
 } from '@/shared/contracts/remoteAgent';
@@ -33,15 +52,361 @@ const avatarSchema = z
     ...(darkDigest ? { darkDigest } : {}),
   }));
 
+const modelSourceSchema = z.enum(REMOTE_MODEL_SOURCES);
+const providerIconHintSchema = z.string().min(1).max(256);
+
+const effortOptionSchema = z
+  .looseObject({
+    value: z.string().min(1).max(128),
+    name: z.string().min(1).max(256).optional(),
+    description: z.string().max(1024).optional(),
+  })
+  .transform(({ value, name, description }) => ({
+    value,
+    name: name ?? value,
+    ...(description ? { description } : {}),
+  }));
+
+const effortCatalogSchema = z
+  .looseObject({
+    controlId: z.string().min(1).max(256).optional(),
+    options: z.array(effortOptionSchema).min(1).max(32),
+    defaultValue: z.string().min(1).max(128).optional(),
+  })
+  .transform(({ controlId, options, defaultValue }) => ({
+    ...(controlId ? { controlId } : {}),
+    options,
+    ...(defaultValue ? { defaultValue } : {}),
+  }));
+
+const serviceTierSchema = z.enum(REMOTE_SERVICE_TIERS);
+const serviceTierCatalogSchema = z
+  .looseObject({
+    default: serviceTierSchema,
+    options: z.array(serviceTierSchema).min(1).max(8),
+  })
+  .transform(({ default: defaultTier, options }) => ({ default: defaultTier, options }));
+
+const modelCapabilitySchema = z.enum(REMOTE_MODEL_CAPABILITIES);
+const agentTypeSchema = z.enum(REMOTE_AGENT_TYPES);
+const permissionModeSchema = z.enum(REMOTE_AGENT_PERMISSION_MODES);
+const reasoningEffortSchema = z.enum(REMOTE_REASONING_EFFORT_OPTIONS);
+const modelDefaultKindSchema = z.enum(REMOTE_MODEL_DEFAULT_KINDS);
+const controlApplicationSchema = z.enum(['session', 'next-turn', 'reconnect']);
+
+const modelSummaryExtrasSchema = z.looseObject({
+  source: modelSourceSchema.optional(),
+  iconModelId: z.string().min(1).max(2048).optional(),
+  providerIconHint: providerIconHintSchema.optional(),
+});
+
+const modelSummaryWireSchema = z
+  .looseObject({
+    modelId: z.string().min(1).max(2048),
+    providerId: z.string().min(1).max(256),
+    name: z.string().min(1).max(2048),
+  })
+  .transform((value) => projectModelSummary(value));
+
+const sessionConfigChoiceSchema = z
+  .looseObject({
+    value: z.string().min(1).max(128),
+    name: z.string().min(1).max(256),
+    description: z.string().max(512).optional(),
+    group: z.string().min(1).max(128).optional(),
+    groupName: z.string().min(1).max(256).optional(),
+    permissionMode: permissionModeSchema.optional(),
+    requiresConfirmation: z.boolean().optional(),
+  })
+  .transform(
+    ({ value, name, description, group, groupName, permissionMode, requiresConfirmation }) => ({
+      value,
+      name,
+      ...(description ? { description } : {}),
+      ...(group ? { group } : {}),
+      ...(groupName ? { groupName } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
+      ...(requiresConfirmation ? { requiresConfirmation } : {}),
+    }),
+  );
+
+const sessionConfigOptionSchema = z.discriminatedUnion('type', [
+  z
+    .looseObject({
+      type: z.literal('boolean'),
+      configId: z.string().min(1).max(256),
+      name: z.string().min(1).max(256),
+      description: z.string().max(512).optional(),
+      category: z.string().max(128).optional(),
+      role: z.enum(['mode', 'reasoning', 'security']).optional(),
+      application: controlApplicationSchema.optional(),
+      liveOnly: z.boolean().optional(),
+      currentValue: z.boolean(),
+      confirmationValue: z.boolean().optional(),
+    })
+    .transform(
+      ({
+        type,
+        configId,
+        name,
+        description,
+        category,
+        role,
+        application,
+        liveOnly,
+        currentValue,
+        confirmationValue,
+      }) => ({
+        type,
+        configId,
+        name,
+        currentValue,
+        ...(description ? { description } : {}),
+        ...(category ? { category } : {}),
+        ...(role ? { role } : {}),
+        ...(application ? { application } : {}),
+        ...(liveOnly ? { liveOnly } : {}),
+        ...(confirmationValue !== undefined ? { confirmationValue } : {}),
+      }),
+    ),
+  z
+    .looseObject({
+      type: z.literal('select'),
+      configId: z.string().min(1).max(256),
+      name: z.string().min(1).max(256),
+      description: z.string().max(512).optional(),
+      category: z.string().max(128).optional(),
+      role: z.enum(['mode', 'reasoning', 'security']).optional(),
+      application: controlApplicationSchema.optional(),
+      liveOnly: z.boolean().optional(),
+      currentValue: z.string().min(1).max(128),
+      options: z.array(sessionConfigChoiceSchema).max(32),
+    })
+    .transform(
+      ({
+        type,
+        configId,
+        name,
+        description,
+        category,
+        role,
+        application,
+        liveOnly,
+        currentValue,
+        options,
+      }) => ({
+        type,
+        configId,
+        name,
+        currentValue,
+        options,
+        ...(description ? { description } : {}),
+        ...(category ? { category } : {}),
+        ...(role ? { role } : {}),
+        ...(application ? { application } : {}),
+        ...(liveOnly ? { liveOnly } : {}),
+      }),
+    ),
+]);
+
+const sessionModelSelectionSchema = z.enum([
+  'selectable',
+  'current-only',
+  'empty',
+  'unsupported',
+  'sign-in-required',
+]);
+const sessionLocalStateSchema = z.enum(['connected', 'connecting', 'idle', 'unavailable']);
+const sessionEffortSchema = z
+  .looseObject({
+    controlId: z.string().min(1).max(256),
+    currentValue: z.string().min(1).max(128),
+    application: z.enum(['session', 'next-turn']),
+    modelId: z.string().min(1).max(2048).optional(),
+    options: z.array(z.unknown()).max(32),
+  })
+  .transform(({ controlId, currentValue, application, modelId, options }) => {
+    const parsedOptions = options.flatMap((item) => {
+      const parsed = effortOptionSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    });
+    return {
+      controlId,
+      currentValue,
+      application,
+      options: parsedOptions,
+      ...(modelId ? { modelId } : {}),
+    };
+  });
+
+function projectSessionControls(raw: unknown): RemoteSessionControls | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const record = raw as Record<string, unknown>;
+  const model =
+    record.model === null
+      ? null
+      : record.model !== undefined
+        ? modelSummaryWireSchema.safeParse(record.model).data
+        : undefined;
+  const modelOverride =
+    typeof record.modelOverride === 'boolean' ? record.modelOverride : undefined;
+  const modelSelection = sessionModelSelectionSchema.safeParse(record.modelSelection).data;
+  const permissionMode = permissionModeSchema.safeParse(record.permissionMode).data;
+  const reasoningEffort = reasoningEffortSchema.safeParse(record.reasoningEffort).data;
+  const serviceTier = serviceTierSchema.safeParse(record.serviceTier).data;
+  const localState = sessionLocalStateSchema.safeParse(record.localState).data;
+  const effort = sessionEffortSchema.safeParse(record.effort).data;
+  const configOptions = Array.isArray(record.configOptions)
+    ? record.configOptions.slice(0, 16).flatMap((item) => {
+        const parsed = sessionConfigOptionSchema.safeParse(item);
+        return parsed.success ? [parsed.data] : [];
+      })
+    : undefined;
+  const configOptionsTruncated =
+    typeof record.configOptionsTruncated === 'boolean' ? record.configOptionsTruncated : undefined;
+
+  return {
+    ...(model !== undefined ? { model } : {}),
+    ...(modelOverride !== undefined ? { modelOverride } : {}),
+    ...(modelSelection ? { modelSelection } : {}),
+    ...(permissionMode ? { permissionMode } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(serviceTier ? { serviceTier } : {}),
+    ...(localState ? { localState } : {}),
+    ...(effort && effort.options.length > 0 ? { effort } : {}),
+    ...(configOptions?.length ? { configOptions } : {}),
+    ...(configOptionsTruncated ? { configOptionsTruncated } : {}),
+  };
+}
+
+export function projectModelSummary(raw: {
+  modelId: string;
+  providerId: string;
+  name: string;
+}): RemoteModelSummary {
+  const extras = modelSummaryExtrasSchema.safeParse(raw);
+  return {
+    modelId: raw.modelId,
+    providerId: raw.providerId,
+    name: raw.name,
+    ...(extras.success && extras.data.source ? { source: extras.data.source } : {}),
+    ...(extras.success && extras.data.iconModelId ? { iconModelId: extras.data.iconModelId } : {}),
+    ...(extras.success && extras.data.providerIconHint
+      ? { providerIconHint: extras.data.providerIconHint }
+      : {}),
+  };
+}
+
+export function projectAgentDetail(raw: WireAgentDetail, includeAvatars = true): RemoteAgentDetail {
+  const avatar = includeAvatars ? avatarSchema.safeParse(raw.avatar) : undefined;
+  return {
+    id: raw.agentId,
+    agentType: raw.agentType,
+    name: raw.name,
+    ...(raw.description ? { description: raw.description } : {}),
+    ...(raw.emoji ? { emoji: raw.emoji } : {}),
+    ...(avatar?.success ? { avatar: avatar.data } : {}),
+    ...(raw.localRuntime?.presetId ? { presetId: raw.localRuntime.presetId } : {}),
+    ...(raw.instructions !== undefined ? { instructions: raw.instructions } : {}),
+    ...(raw.instructionsTruncated ? { instructionsTruncated: true } : {}),
+    model: raw.model ? projectModelSummary(raw.model) : null,
+    modelDefaultKind: raw.modelDefaultKind,
+    permission: {
+      status: raw.permission.status,
+      ...(raw.permission.currentMode ? { currentMode: raw.permission.currentMode } : {}),
+      ...(raw.permission.currentValue ? { currentValue: raw.permission.currentValue } : {}),
+      ...(raw.permission.application ? { application: raw.permission.application } : {}),
+      options: raw.permission.options.map((option) => ({
+        value: option.value,
+        name: option.name,
+        ...(option.mode ? { mode: option.mode } : {}),
+        ...(option.description ? { description: option.description } : {}),
+        ...(option.requiresConfirmation ? { requiresConfirmation: true } : {}),
+        ...(option.requiresReconnect ? { requiresReconnect: true } : {}),
+      })),
+    },
+    ...(raw.reasoningEffort ? { reasoningEffort: raw.reasoningEffort } : {}),
+    ...(raw.serviceTier ? { serviceTier: raw.serviceTier } : {}),
+    ...(raw.mcps ? { mcps: raw.mcps.map(({ id, name, enabled }) => ({ id, name, enabled })) } : {}),
+    ...(raw.skills
+      ? { skills: raw.skills.map(({ id, name, enabled }) => ({ id, name, enabled })) }
+      : {}),
+    ...(raw.knowledgeBases
+      ? {
+          knowledgeBases: raw.knowledgeBases.map(({ id, name, enabled }) => ({
+            id,
+            name,
+            enabled,
+          })),
+        }
+      : {}),
+    ...(raw.localRuntime
+      ? {
+          localRuntime: {
+            enabled: raw.localRuntime.enabled,
+            protocol: raw.localRuntime.protocol,
+            supportsGatewayModels: raw.localRuntime.supportsGatewayModels,
+            ...(raw.localRuntime.presetId ? { presetId: raw.localRuntime.presetId } : {}),
+            ...(raw.localRuntime.presetName ? { presetName: raw.localRuntime.presetName } : {}),
+            ...(raw.localRuntime.supportsSessionRestoreCheck !== undefined
+              ? { supportsSessionRestoreCheck: raw.localRuntime.supportsSessionRestoreCheck }
+              : {}),
+          },
+        }
+      : {}),
+    updatedAt: raw.updatedAt,
+  };
+}
+
+export function projectModelOption(
+  raw: AgentResult<'agent.models.list'>['items'][number],
+): RemoteModelOption {
+  const record = raw as Record<string, unknown>;
+  const effort = effortCatalogSchema.safeParse(record.effort);
+  const serviceTier = serviceTierCatalogSchema.safeParse(record.serviceTier);
+  const capabilities = Array.isArray(record.capabilities)
+    ? record.capabilities.flatMap((entry) => {
+        const parsed = modelCapabilitySchema.safeParse(entry);
+        return parsed.success ? [parsed.data] : [];
+      })
+    : [];
+
+  return {
+    ...projectModelSummary(raw),
+    providerName: raw.providerName,
+    ...(effort.success ? { effort: effort.data } : {}),
+    ...(serviceTier.success ? { serviceTier: serviceTier.data } : {}),
+    ...(capabilities.length ? { capabilities } : {}),
+  };
+}
+
 export function projectAgentPage(page: AgentResult<'agent.agents.list'>, includeAvatars = true) {
   return {
     items: page.items.map((item) => {
       const avatar = includeAvatars ? avatarSchema.safeParse(item.avatar) : undefined;
+      const record = item as Record<string, unknown>;
+      const agentType = agentTypeSchema.safeParse(record.agentType);
+      const presetId =
+        typeof record.presetId === 'string' && record.presetId.trim()
+          ? record.presetId.trim()
+          : undefined;
+      const modelDefaultKind = modelDefaultKindSchema.safeParse(record.modelDefaultKind);
+      const permissionMode = permissionModeSchema.safeParse(record.permissionMode);
+      const model =
+        item.model === undefined
+          ? undefined
+          : item.model === null
+            ? null
+            : projectModelSummary(item.model);
       return {
         id: item.agentId,
         name: item.name,
         emoji: item.emoji,
-        ...(item.model !== undefined ? { model: item.model } : {}),
+        ...(agentType.success ? { agentType: agentType.data } : {}),
+        ...(presetId ? { presetId } : {}),
+        ...(modelDefaultKind.success ? { modelDefaultKind: modelDefaultKind.data } : {}),
+        ...(permissionMode.success ? { permissionMode: permissionMode.data } : {}),
+        ...(model !== undefined ? { model } : {}),
         ...(avatar?.success ? { avatar: avatar.data } : {}),
       };
     }),
@@ -49,15 +414,106 @@ export function projectAgentPage(page: AgentResult<'agent.agents.list'>, include
   };
 }
 
-export const projectSession = (session: AgentSession): RemoteSessionView => ({
-  id: session.sessionId,
-  agentId: session.agentId,
-  workspaceId: session.workspaceId,
-  workspaceKind: session.workspaceKind,
-  title: session.title,
-  updatedAt: session.updatedAt,
-  historyVersion: session.historyRevision,
-});
+const sessionLinkedSourceSchema = z.enum(['scheduled', 'channel']);
+const sessionPendingInteractionCountSchema = z.number().int().nonnegative();
+
+export function projectFollowupItem(raw: WireFollowupItem): RemoteFollowupItem {
+  return {
+    followupId: raw.followupId,
+    revision: raw.revision,
+    text: raw.text,
+    state: raw.state,
+    attachments: raw.attachments.map((attachment) => ({
+      attachmentId: attachment.attachmentId,
+      filename: attachment.filename,
+      mediaType: attachment.mediaType,
+      ...(attachment.byteLength ? { byteLength: attachment.byteLength } : {}),
+      ...(attachment.sha256 ? { sha256: attachment.sha256 } : {}),
+    })),
+  };
+}
+
+export function projectAttentionItem(raw: WireAttentionItem): RemoteAttentionItem {
+  if (raw.kind === 'interaction') {
+    return {
+      kind: 'interaction',
+      sessionId: raw.sessionId,
+      agentId: raw.agentId,
+      sessionTitle: raw.sessionTitle,
+      updatedAt: raw.updatedAt,
+      requestedAt: raw.requestedAt,
+      interaction: {
+        id: raw.interaction.interactionId,
+        revision: raw.interaction.revision,
+        executionId: raw.interaction.executionId,
+        toolCallId: raw.interaction.toolCallId,
+        status: raw.interaction.status,
+        summary: raw.interaction.summary,
+        ...(raw.interaction.kind ? { kind: raw.interaction.kind } : {}),
+        ...(raw.interaction.toolName ? { toolName: raw.interaction.toolName } : {}),
+        ...(raw.interaction.hasForm !== undefined ? { hasForm: raw.interaction.hasForm } : {}),
+        inputDigest: raw.interaction.inputDigest,
+        ...(raw.interaction.expiresAt ? { expiresAt: raw.interaction.expiresAt } : {}),
+      },
+    };
+  }
+  return {
+    kind: 'execution',
+    sessionId: raw.sessionId,
+    agentId: raw.agentId,
+    sessionTitle: raw.sessionTitle,
+    updatedAt: raw.updatedAt,
+    executionId: raw.executionId,
+    status: raw.status,
+    ...(raw.pendingInteractionCount !== undefined
+      ? { pendingInteractionCount: raw.pendingInteractionCount }
+      : {}),
+  };
+}
+
+export const projectSession = (session: AgentSession): RemoteSessionView => {
+  const raw = session as Record<string, unknown>;
+  const controls = projectSessionControls(raw.controls);
+  const pinned = typeof raw.pinned === 'boolean' ? raw.pinned : undefined;
+  const completedAt =
+    typeof raw.completedAt === 'string' || raw.completedAt === null ? raw.completedAt : undefined;
+  const linkedSource = sessionLinkedSourceSchema.safeParse(raw.linkedSource).data;
+  const lastActivityAt =
+    typeof raw.lastActivityAt === 'string' && raw.lastActivityAt ? raw.lastActivityAt : undefined;
+  const deletedAt = typeof raw.deletedAt === 'string' && raw.deletedAt ? raw.deletedAt : undefined;
+  const pendingInteractionCount = sessionPendingInteractionCountSchema.safeParse(
+    raw.pendingInteractionCount,
+  ).data;
+  const followups = wireFollowupSummarySchema.safeParse(raw.followups).data;
+  return {
+    id: session.sessionId,
+    agentId: session.agentId,
+    workspaceId: session.workspaceId,
+    workspaceKind: session.workspaceKind,
+    title: session.title,
+    updatedAt: session.updatedAt,
+    historyVersion: session.historyRevision,
+    ...(pinned !== undefined ? { pinned } : {}),
+    ...(completedAt !== undefined ? { completedAt } : {}),
+    ...(linkedSource ? { linkedSource } : {}),
+    ...(lastActivityAt ? { lastActivityAt } : {}),
+    ...(deletedAt ? { deletedAt } : {}),
+    ...(pendingInteractionCount !== undefined ? { pendingInteractionCount } : {}),
+    ...(followups
+      ? {
+          followups: {
+            revision: followups.revision,
+            count: followups.count,
+            paused: followups.paused,
+            persistence: followups.persistence,
+            canPause: followups.canPause,
+            canSteer: followups.canSteer,
+          },
+        }
+      : {}),
+    ...(controls ? { controls } : {}),
+  };
+};
 export type RemoteResourceDescriptor =
   | { kind: 'part'; part: AgentPart }
   | { kind: 'interaction'; id: string; revision: string; inputDigest: string };
@@ -193,7 +649,7 @@ export function projectMessage(
         : message.status === 'paused'
           ? 'cancelled'
           : message.status,
-    ...(message.model ? { model: { ...message.model } } : {}),
+    ...(message.model ? { model: projectModelSummary(message.model) } : {}),
     ...(message.usage
       ? {
           usage: {

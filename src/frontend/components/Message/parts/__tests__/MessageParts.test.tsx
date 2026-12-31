@@ -76,12 +76,22 @@ const answeredQuestion = {
 } as const;
 
 describe('MessageParts', () => {
-  test('shows only the live viewport for browser work and only the answer once finished', () => {
-    const receipt = { ...answeredQuestion, toolName: 'browser_open' };
+  test('shows the live viewport while running and a process receipt with the settled answer', () => {
+    const opening = {
+      type: 'dynamic-tool',
+      toolCallId: 'open',
+      input: {},
+      toolName: 'browser_open',
+      state: 'input-available',
+    } as const;
+    const receipt = { ...opening, state: 'output-available', output: { status: 'page' } } as const;
     const renderer = render(
       <MessageParts
         activity={<Text testID="viewport">Website</Text>}
-        message={{ ...makeMessage('pending'), data: { parts: [receipt] } }}
+        message={{
+          ...makeMessage('pending'),
+          data: { parts: [opening] },
+        }}
       />,
     );
     expect(renderer.root.findByProps({ testID: 'viewport' })).toBeDefined();
@@ -98,7 +108,7 @@ describe('MessageParts', () => {
       ),
     );
     expect(renderer.root.findAllByProps({ testID: 'viewport' })).toHaveLength(0);
-    expect(renderer.root.findAllByType('ProcessGroupPart')).toHaveLength(0);
+    expect(renderer.root.findByType('ProcessGroupPart').props.items[0].part).toEqual(receipt);
     expect(renderer.root.findByType('MessagePartRenderer').props.part).toEqual(answer);
   });
 

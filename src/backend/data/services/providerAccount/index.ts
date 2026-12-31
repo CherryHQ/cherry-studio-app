@@ -34,6 +34,7 @@ export class ProviderAccountService {
     createdAt: number,
     previousKeys: ApiKeyEntry[],
     nextKeys: ApiKeyEntry[],
+    signal?: AbortSignal,
   ) {
     const saved = await this.db.withWriteTx(async (tx) => {
       const identity = and(
@@ -50,7 +51,9 @@ export class ProviderAccountService {
         if (!keys.some((existing) => existing.key === key.key || existing.id === key.id))
           keys.push(key);
       }
+      signal?.throwIfAborted();
       await tx.update(userProviderTable).set({ apiKeys: keys }).where(identity);
+      signal?.throwIfAborted();
       return true;
     });
 

@@ -878,3 +878,138 @@ it('rejects an unsupported desktop before retaining, hashing or transmitting sou
   expect(jest.mocked(task.files.hashFile).mock.calls).toEqual([]);
   expect(task.writes).toEqual([]);
 });
+
+it('forwards draft effort during preupload session creation, retries without effort on UPGRADE_REQUIRED, and allows effort updates without CONFLICT', async () => {
+  const store = new Map<string, string>();
+  const journal = {
+    read: (key: string) => store.get(key) ?? null,
+    write: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  } as unknown as RemoteAgentCommandJournal;
+  const uri = path.join(root, 'effort-attachment.txt');
+  writeFileSync(uri, 'hello effort');
+  const createParams: Record<string, unknown>[] = [];
+  let rejectEffort = false;
+  let upload: AgentUploadState | undefined;
+  const request = (async (method: string, params: any) => {
+    switch (method) {
+      case 'agent.sessions.create':
+        createParams.push(params);
+        if (rejectEffort && 'effort' in params) throw new RemoteAgentError('UPGRADE_REQUIRED');
+        return {
+          commandId: params.commandId,
+          method,
+          status: 'applied',
+          admittedAt: new Date().toISOString(),
+          sessionId: 'sess-effort',
+        };
+      case 'agent.attachments.present':
+        return { accepted: true };
+      case 'agent.uploads.get':
+        if (!upload) throw new RemoteAgentError('NOT_FOUND');
+        return upload;
+      case 'agent.uploads.prepare':
+        upload = {
+          uploadId: params.uploadId,
+          state: 'receiving',
+          checksumAlgorithm: 'sha256',
+          committedOffset: '0',
+          writerEpoch: '0',
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        };
+        return upload;
+      case 'agent.uploads.resume':
+        upload = { ...upload!, writerEpoch: '1' };
+        return upload;
+      case 'agent.uploads.complete':
+        upload = {
+          ...upload!,
+          state: 'ready',
+          committedOffset: '12',
+          sha256: integrity.sha256(readFileSync(uri)),
+        };
+        return upload;
+      default:
+        throw new Error(`Unexpected method ${method}`);
+    }
+  }) as AgentRequest;
+  const transport = async () => ({
+    checksumAlgorithm: 'sha256' as const,
+    write: async (input: any) => {
+      upload = { ...upload!, committedOffset: String(input.bytes.length) };
+      return { ok: true as const, requestId: 'ack', ...upload };
+    },
+  });
+  const files = {
+    hashFile: async () => integrity.sha256(readFileSync(uri)),
+    resolve: async () => ({ uri, entry: { id: attachment.fileEntryId, provenance: 'imported' } }),
+    prepareUploadSource: async () => ({
+      uri,
+      entry: { id: attachment.fileEntryId, provenance: 'imported' },
+    }),
+  } as unknown as RemoteUploadFiles;
+
+  // 1) v0.15.0: forwards effort on agent.sessions.create and allows later effort change without CONFLICT.
+  const drafts = new RemoteAttachmentDrafts(
+    'effort-v15',
+    journal,
+    files,
+    request,
+    new AbortController().signal,
+    () => {},
+    transport,
+  );
+  const prepared = await drafts.prepare(
+    'draft:d1',
+    {
+      agentId: 'a1',
+      workspace: { kind: 'registered', id: 'w1' },
+      effort: { controlId: 'thought', value: 'high' },
+    },
+    [attachment],
+  );
+  expect(createParams[0]).toMatchObject({ effort: { controlId: 'thought', value: 'high' } });
+  expect(prepared.createdWithEffort).toEqual({ controlId: 'thought', value: 'high' });
+
+  const rePrepared = await drafts.prepare(
+    'draft:d1',
+    {
+      agentId: 'a1',
+      workspace: { kind: 'registered', id: 'w1' },
+      effort: { controlId: 'thought', value: 'low' },
+    },
+    [attachment],
+  );
+  expect(rePrepared.sessionId).toBe('sess-effort');
+  expect(rePrepared.createdWithEffort).toEqual({ controlId: 'thought', value: 'high' });
+  drafts.stop();
+
+  // 2) v0.14.1: retries without effort when desktop rejects effort with UPGRADE_REQUIRED.
+  rejectEffort = true;
+  upload = undefined;
+  createParams.length = 0;
+  const legacyDrafts = new RemoteAttachmentDrafts(
+    'effort-v14',
+    journal,
+    files,
+    request,
+    new AbortController().signal,
+    () => {},
+    transport,
+  );
+  const legacyPrepared = await legacyDrafts.prepare(
+    'draft:d2',
+    {
+      agentId: 'a1',
+      workspace: { kind: 'registered', id: 'w1' },
+      effort: { controlId: 'thought', value: 'high' },
+    },
+    [attachment],
+  );
+  expect(createParams).toHaveLength(2);
+  expect(createParams[0]).toHaveProperty('effort');
+  expect(createParams[1]).not.toHaveProperty('effort');
+  expect(legacyPrepared.createdWithEffort).toBeUndefined();
+  legacyDrafts.stop();
+});

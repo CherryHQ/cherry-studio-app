@@ -10,9 +10,13 @@ import type {
   RemoteAttachment,
   RemoteAgentSource,
   RemoteCommand,
+  RemoteFollowupSummary,
   RemoteMessageView,
+  RemoteModelSelection,
+  RemoteSessionControls,
   RemoteSessionSnapshot,
   RemoteSessionView,
+  RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { deepEqual } from '@/shared/utils/deepEqual';
@@ -43,6 +47,7 @@ import type {
   OperationId,
   RemoteConversationSession,
   RemoteConversationSnapshot,
+  RemoteFollowupActions,
   Submission,
 } from './remoteContracts';
 import {
@@ -334,6 +339,124 @@ export function createRemoteConversationSession(
   const sendAction = createActionProjector<ConversationInput, Submission>();
   const respondAction = createActionProjector<ConversationInteractionResponse, void>();
   const cancelAction = createActionProjector<void, void>();
+  function createSessionActionProjector<Input, Result = void>(options?: {
+    onSuccess?: (result: Result) => void;
+    keepEnabledWhilePending?: boolean;
+  }) {
+    let cached: {
+      availability: Availability;
+      action: ConversationAction<Input, void>;
+    } | null = null;
+    return (
+      key: string,
+      supported: boolean,
+      requiresIdle: boolean,
+      run: (input: Input) => Promise<Result>,
+      isBusy: boolean | (() => boolean) = false,
+    ): ConversationAction<Input, void> | undefined => {
+      if (!supported) {
+        cached = null;
+        return undefined;
+      }
+      const checkBusy = () => (typeof isBusy === 'function' ? isBusy() : isBusy);
+      const sourceAvailability = remoteAvailability(source.getState(), disposed);
+      const availability: Availability =
+        sourceAvailability.state === 'disabled'
+          ? sourceAvailability
+          : (!options?.keepEnabledWhilePending && pending.has(key)) || (requiresIdle && checkBusy())
+            ? { state: 'disabled', reason: 'busy' }
+            : !latest?.current && requiresIdle
+              ? { state: 'disabled', reason: 'synchronizing' }
+              : sourceAvailability;
+      if (cached && deepEqual(cached.availability, availability)) {
+        return cached.action;
+      }
+      const action: ConversationAction<Input, void> = {
+        availability,
+        execute: async (input) => {
+          let acquired = false;
+          try {
+            assertCurrent();
+            if (pending.has(key) || (requiresIdle && (checkBusy() || !latest?.current))) {
+              return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
+            }
+            pending.add(key);
+            acquired = true;
+            if (!options?.keepEnabledWhilePending) publish();
+            const result = await run(input);
+            if (!disposed && options?.onSuccess) {
+              options.onSuccess(result);
+            }
+            return { state: 'applied', value: undefined };
+          } catch (error) {
+            return {
+              state: 'rejected',
+              failure:
+                error instanceof ConversationReadError
+                  ? error.failure
+                  : remoteConversationFailure(error),
+            };
+          } finally {
+            if (acquired) {
+              pending.delete(key);
+              if (!disposed) publish();
+            }
+          }
+        },
+      };
+      cached = { availability, action };
+      return action;
+    };
+  }
+  const applyUpdatedSession = (updated: RemoteSessionView) => {
+    session = updated;
+  };
+  const setModelAction = createSessionActionProjector<
+    RemoteModelSelection | null,
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
+  const setEffortAction = createSessionActionProjector<
+    {
+      controlId: string;
+      value: string;
+      modelId?: string;
+    },
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession, keepEnabledWhilePending: true });
+  const setConfigOptionAction = createSessionActionProjector<
+    {
+      configId: string;
+      value: string | boolean;
+      confirmedRisk?: boolean;
+    },
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
+  const prepareControlsAction = createSessionActionProjector<void, RemoteSessionView>({
+    onSuccess: applyUpdatedSession,
+  });
+  const setWorkspaceAction = createSessionActionProjector<
+    RemoteWorkspaceSelection,
+    RemoteSessionView
+  >({ onSuccess: applyUpdatedSession });
+  const enqueueFollowupAction = createSessionActionProjector<
+    ConversationInput & { mode?: 'queue' | 'steer'; expectedExecutionId?: string }
+  >();
+  const steerFollowupAction = createSessionActionProjector<{
+    followupId: string;
+    expectedRevision: string;
+    expectedExecutionId: string;
+  }>();
+  const reorderFollowupsAction = createSessionActionProjector<{
+    expectedOrder: readonly string[];
+    order: readonly string[];
+  }>();
+  const withdrawFollowupAction = createSessionActionProjector<{
+    followupId: string;
+    expectedRevision?: string;
+  }>();
+  let cachedFollowupActions: RemoteFollowupActions | undefined;
+  let cachedControls: RemoteSessionControls | undefined;
+  let cachedFollowups: RemoteFollowupSummary | undefined;
   const canCancelExecution = (execution: RemoteSessionSnapshot['executions'][number]) =>
     execution.state === 'running' ||
     execution.state === 'awaiting-approval' ||
@@ -505,11 +628,112 @@ export function createRemoteConversationSession(
     } else {
       previousUndelivered = undefined;
     }
+    const isSessionBusy = () =>
+      Boolean(latest?.executions.some(canCancelExecution)) || isSendQueued();
+    const supportsControls =
+      sourceState.agentControls !== false &&
+      (sourceState.agentControls === true || Boolean(session.controls));
+    const setModel = setModelAction(
+      'control:setModel',
+      supportsControls && Boolean(source.setSessionModel),
+      true,
+      (model) => source.setSessionModel!(ref.sessionId, model),
+      isSessionBusy,
+    );
+    const setEffort = setEffortAction(
+      'control:setEffort',
+      supportsControls && Boolean(source.setSessionEffort),
+      true,
+      (input) => source.setSessionEffort!({ sessionId: ref.sessionId, ...input }),
+      isSessionBusy,
+    );
+    const setConfigOption = setConfigOptionAction(
+      'control:setConfigOption',
+      supportsControls && Boolean(source.setSessionConfigOption),
+      true,
+      (input) => source.setSessionConfigOption!({ sessionId: ref.sessionId, ...input }),
+      isSessionBusy,
+    );
+    const prepareControls = prepareControlsAction(
+      'control:prepareControls',
+      supportsControls && Boolean(source.prepareSessionControls),
+      false,
+      () => source.prepareSessionControls!(ref.sessionId, lifetime.signal),
+      false,
+    );
+    const setWorkspace = setWorkspaceAction(
+      'control:setWorkspace',
+      sourceState.sessionManagement === true && Boolean(source.setSessionWorkspace),
+      true,
+      (workspace) => source.setSessionWorkspace!(ref.sessionId, workspace),
+      isSessionBusy,
+    );
+    const supportsFollowups =
+      sourceState.followups !== false &&
+      (sourceState.followups === true || Boolean(session.followups)) &&
+      Boolean(
+        source.enqueueFollowup &&
+        source.steerFollowup &&
+        source.reorderFollowups &&
+        source.withdrawFollowup,
+      );
+    const enqueueFollowup = enqueueFollowupAction(
+      'followup:enqueue',
+      supportsFollowups,
+      false,
+      ({ mode, expectedExecutionId, ...input }) => {
+        const prepared = remoteInput(input);
+        return source.enqueueFollowup!({
+          sessionId: ref.sessionId,
+          text: prepared.text,
+          ...(prepared.attachments ? { attachments: prepared.attachments } : {}),
+          ...(mode ? { mode } : {}),
+          ...(expectedExecutionId ? { expectedExecutionId } : {}),
+        });
+      },
+    );
+    // Serialize mutually exclusive queue item mutations (steer, reorder, withdraw) at the session
+    // layer so remounting the queue UI cannot admit overlapping mutations.
+    const steerFollowup = steerFollowupAction(
+      'followup:mutate',
+      supportsFollowups,
+      false,
+      (input) => source.steerFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const reorderFollowups = reorderFollowupsAction(
+      'followup:mutate',
+      supportsFollowups,
+      false,
+      (input) => source.reorderFollowups!({ sessionId: ref.sessionId, ...input }),
+    );
+    const withdrawFollowup = withdrawFollowupAction(
+      'followup:mutate',
+      supportsFollowups,
+      false,
+      (input) => source.withdrawFollowup!({ sessionId: ref.sessionId, ...input }),
+    );
+    const nextFollowups: RemoteFollowupActions | undefined =
+      enqueueFollowup && steerFollowup && reorderFollowups && withdrawFollowup
+        ? {
+            enqueue: enqueueFollowup,
+            steer: steerFollowup,
+            reorder: reorderFollowups,
+            withdraw: withdrawFollowup,
+          }
+        : undefined;
+    if (!deepEqual(cachedFollowupActions, nextFollowups)) cachedFollowupActions = nextFollowups;
+    // projectSession() parses controls/followups into fresh objects on every streaming projection.
+    // Keep their references stable until values actually change so memoized composer trees stay idle.
+    if (!deepEqual(cachedControls, session.controls)) cachedControls = session.controls;
+    if (!deepEqual(cachedFollowups, session.followups)) cachedFollowups = session.followups;
     return {
       title: session.title,
       agentId: session.agentId,
       workspaceId: session.workspaceId,
       workspaceKind: session.workspaceKind,
+      agentControls: supportsControls,
+      ...(cachedControls ? { controls: cachedControls } : {}),
+      ...(cachedFollowups ? { followups: cachedFollowups } : {}),
       freshness: projectedFreshness,
       historyVersion: refs.issue<HistoryVersion>(
         'history',
@@ -551,6 +775,12 @@ export function createRemoteConversationSession(
           attachments: sourceState.attachments === true,
         },
         send,
+        ...(setModel ? { setModel } : {}),
+        ...(setEffort ? { setEffort } : {}),
+        ...(setConfigOption ? { setConfigOption } : {}),
+        ...(prepareControls ? { prepareControls } : {}),
+        ...(setWorkspace ? { setWorkspace } : {}),
+        ...(cachedFollowupActions ? { followups: cachedFollowupActions } : {}),
       },
       attachmentPreparation: projectedPreparation,
       upload: projectedUpload,

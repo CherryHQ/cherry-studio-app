@@ -1,9 +1,12 @@
+import { formatForLocale } from '@/frontend/i18n/format';
+import { approvalRows, isApplicationTool } from '@/frontend/utils/applicationToolPresentation';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import type { PendingToolApproval } from '../../ToolApprovalContent';
 import {
   extractDockPreview,
   formatCollapsedToolApprovalTitle,
+  formatToolApprovalTitle,
   isApprovalReasonField,
   isCompactSegmentedSelect,
   isQuestionInteractionForm,
@@ -16,6 +19,51 @@ const identityT = ((key: string, params?: Record<string, unknown>) =>
   params ? `${key}:${JSON.stringify(params)}` : key) as unknown as Parameters<
   typeof summarizeToolApproval
 >[1];
+
+test('shows the saved server and action for a no-argument MCP call, including when collapsed', () => {
+  const request = {
+    approvalId: 'call',
+    displayName: 'lookup',
+    input: {},
+    mcp: { serverId: 's', serverName: 'Work calendar' },
+  };
+  expect(formatToolApprovalTitle(request, identityT)).toContain('Work calendar');
+  expect(formatCollapsedToolApprovalTitle(request, identityT)).toContain('lookup');
+});
+
+test('summarizes local diagnostics without showing identifiers or hiding MCP inputs', () => {
+  const request = {
+    approvalId: 'diagnose',
+    displayName: 'Diagnose',
+    toolName: 'diagnose_issue',
+    input: { message_id: 'failed-turn' },
+  };
+  expect(summarizeToolApproval(request, identityT)).toMatchObject({
+    text: 'chat.tool.approval.diagnose',
+    hasDetails: true,
+  });
+  const external = { ...request, mcp: { serverId: 's', serverName: 'External' } };
+  expect(summarizeToolApproval(external, identityT)?.text).toContain('failed-turn');
+});
+
+test.each(['enabled', 'disabled', 'removed'] as const)(
+  'shows the binding action %s without replacing the detail payload',
+  (state) => {
+    const request = {
+      approvalId: 'bind',
+      displayName: 'update',
+      toolName: 'agent_set_mcp_binding',
+      input: { server_id: 's', state, agent_id: 'current' },
+      mcp: { serverId: 's', serverName: 'Calendar', binding: { agentId: 'current', state } },
+    };
+    const preview = summarizeToolApproval(request, identityT);
+    expect(preview).toMatchObject({ text: 'chat.tool.approval.currentAgent', hasDetails: true });
+    expect(preview?.title).toContain('Calendar');
+    expect(preview?.title).toContain(
+      { enabled: 'mcpEnable', disabled: 'mcpDisable', removed: 'mcpRemove' }[state],
+    );
+  },
+);
 
 describe('dockPresentation', () => {
   it('extracts compact preview from code blocks first and falls back to summary text', () => {
@@ -171,6 +219,41 @@ describe('dockPresentation', () => {
     },
   );
 
+  it('shows the captured project and quotes literal Linux arguments in manual approval', () => {
+    const request = {
+      approvalId: 'run',
+      displayName: 'Linux',
+      toolName: 'run_workspace',
+      input: { projectName: 'Game', action: 'run', args: ['node', 'build game.mjs'] },
+    };
+    expect(
+      summarizeToolApproval(
+        {
+          ...request,
+          input: {
+            ...request.input,
+            destination: 'Search repositories',
+            connection: { name: 'github:search_repositories', input: '{"query":"game"}' },
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      text: 'Search repositories · github:search_repositories · {"query":"game"}\nnode "build game.mjs"',
+    });
+    expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(/^Game · /);
+    expect(summarizeToolApproval(request, identityT)).toMatchObject({
+      kind: 'code',
+      text: 'node "build game.mjs"',
+    });
+    expect(
+      summarizeToolApproval(
+        { ...request, input: { action: 'npm', args: ['is-number@7'] } },
+        identityT,
+      ),
+    ).toMatchObject({ text: 'npm install is-number@7' });
+  });
+
   it('summarizes local and dispatch tool approvals cleanly', () => {
     const commandApproval: PendingToolApproval = {
       approvalId: 'a1',
@@ -296,5 +379,161 @@ describe('dockPresentation', () => {
     ).toBe('chat.builtinTool.library.authorize');
 
     expect(formatCollapsedToolApprovalTitle(commandApproval, identityT)).toBe('Shell');
+  });
+});
+
+describe('application approvals', () => {
+  const format = formatForLocale('en-US');
+  const preview = (name: string, data: Record<string, unknown>) =>
+    approvalRows(name, data, identityT, format);
+  test('renders only confirmed deltas and keeps unset values distinct from missing data', () => {
+    const data = {
+      changed: ['theme', 'language', 'haptics', 'font_size_step', 'default_model'],
+      unchanged: ['keep_screen_on'],
+      from: {
+        theme: 'system',
+        language: null,
+        haptics: false,
+        font_size_step: 0,
+        default_model: null,
+      },
+      to: {
+        theme: 'light',
+        language: 'zh-CN',
+        haptics: true,
+        font_size_step: 2,
+        default_model: 'openai::chat-v1',
+        keep_screen_on: false,
+      },
+    };
+    const p = preview('settings_update', data);
+    expect(p?.rows.map(({ value }) => value)).toEqual([
+      'settings.options.theme.system → settings.options.theme.light',
+      'settings.language.system → 简体中文',
+      'chat.interactive.off → chat.interactive.on',
+      'settings.fontSize.level.standard → settings.fontSize.level.extraLarge',
+      'settings.provider.config.notSet → openai / chat-v1',
+    ]);
+    expect(p?.note).toBe('chat.application.defaultModel');
+    expect(preview('settings_update', { ...data, changed: ['unrecognized'] })).toBeUndefined();
+    expect(preview('settings_update', { ...data, to: {} })).toBeUndefined();
+  });
+  test('separates workspace scope and keeps identity details available for same-name folders', () => {
+    const data = {
+      target_name: 'Writer',
+      from: { name: 'Reports', id: 'a' },
+      to: { name: 'Reports', id: 'b' },
+    };
+    expect(preview('workspace_set', { ...data, scope: 'agent_default' })).toMatchObject({
+      note: 'chat.application.newSessions',
+      details: true,
+    });
+    expect(preview('workspace_set', { ...data, scope: 'session', to: null })).toMatchObject({
+      note: 'chat.application.nextTurn',
+      rows: [{ value: 'Writer' }, { value: 'Reports → workspace.none' }],
+    });
+  });
+  test('covers every rename, inheritance, linked tasks, fork detachment and agent restore', () => {
+    expect(
+      preview('session_rename', {
+        items: [
+          { from: 'Old', to: 'New' },
+          { from: 'A', to: 'B' },
+        ],
+      })?.rows.map((row) => row.value),
+    ).toEqual(['Old → New', 'A → B']);
+    expect(
+      preview('session_set_model', { session: 'Reports', from: 'example::vision', to: null })
+        ?.rows[1]?.value,
+    ).toBe('example / vision → remoteAgent.followAgentModel');
+    expect(
+      preview('session_trash', { title: 'Test', include_owned_tasks: true, detach_forks: true })
+        ?.note,
+    ).toBe('chat.application.trashForks');
+    expect(preview('session_restore', { title: 'Test', restore_agent: 'agent-id' })?.note).toBe(
+      'chat.application.restoreAgent',
+    );
+    expect(preview('session_list', { state: 'trash' })?.rows[0]?.value).toBe('trash.settingsTitle');
+  });
+  test('gives the search scope, dates and model sharing consequence without surfacing private text', () => {
+    const data = {
+      scope: 'all_visible_chats',
+      query: 'Reports',
+      from: '2026-03-12T12:00:00Z',
+      through: '2026-03-15T12:00:00Z',
+      text: 'secret',
+    };
+    const p = preview('history_search', data);
+    expect(p?.rows.map((row) => row.label)).toEqual([
+      'navigation.sessions',
+      'navigation.search',
+      'aiUsage.timeRange',
+    ]);
+    expect(p?.rows.at(-1)?.value).toContain('2026');
+    expect(p?.note).toBe('chat.application.shareExcerpts');
+    expect(JSON.stringify(p)).not.toContain('secret');
+    expect(preview('history_read', data)?.note).toBe('chat.application.shareMessages');
+  });
+  test('keeps the displayed day in the approval time zone after restoring the device', () => {
+    const range = { from: '2026-04-04T16:00:00.000Z', through: '2026-04-05T15:59:59.999Z' };
+    const dates = (time_zone: string) =>
+      preview('history_read', { ...range, time_zone })?.rows.find(
+        (row) => row.label === 'aiUsage.timeRange',
+      )?.value;
+    expect(dates('Asia/Shanghai')).toBe('Apr 5, 2026');
+    expect(dates('UTC')).toBe('Apr 4, 2026 – Apr 5, 2026');
+  });
+  test.each(['history_search', 'history_read'])(
+    'shows the inclusive upper date alone for %s without a fabricated start date',
+    (name) => {
+      const data = { from: new Date(0).toISOString(), through: '2026-03-15T12:00:00Z' };
+      const row = preview(name, { ...data, through_only: true })?.rows.find(
+        (row) => row.label === 'aiUsage.timeRange',
+      );
+      expect(row?.value).toContain('2026');
+      expect(row?.value).not.toMatch(/1970|1969/);
+      expect(preview(name, data)?.rows.some((row) => row.label === 'aiUsage.timeRange')).toBe(
+        false,
+      );
+    },
+  );
+  test('keeps prompts out of the rows, preserves policy consequences and does not invent old values', () => {
+    const p = preview('agent_update', {
+      agent_id: 'current',
+      expected_updated_at: 'hidden',
+      changes: { instructions: 'new prompt', mode: 'minimal', toolApprovalMode: 'auto' },
+    });
+    expect(p?.note).toBe('agent.toolApproval.mode.auto.description');
+    expect(p?.instructions).toBe('new prompt');
+    expect(p?.rows.map(({ value }) => value)).toEqual([
+      'chat.tool.approval.currentAgent',
+      'agent.mode.minimal.label',
+      'agent.toolApproval.mode.auto.label',
+    ]);
+    expect(isApplicationTool('agent_create')).toBe(true);
+    expect(isApplicationTool('agent_execute')).toBe(false);
+    expect(isApplicationTool('write_file')).toBe(false);
+  });
+  test('highlights MCP credential reset without rendering URL credentials, headers or version stamps', () => {
+    const p = preview('mcp_update_server', {
+      server_id: 'id',
+      expected_updated_at: 'hidden',
+      changes: {
+        name: 'New',
+        endpointUrl: 'https://user:secret@example.org/?token=private',
+        headers: { secret: 'private' },
+      },
+    });
+    expect(p?.note).toBe('chat.application.endpointReset');
+    expect(JSON.stringify(p)).not.toMatch(/secret|private|hidden/);
+    const added = preview('mcp_create_server', {
+      name: 'Calendar',
+      endpointUrl: 'https://calendar.example.org/mcp',
+    });
+    expect(added?.rows.map(({ value }) => value)).toEqual([
+      'Calendar',
+      'https://calendar.example.org/mcp',
+      'settings.mcp.list.status.disabled',
+    ]);
   });
 });

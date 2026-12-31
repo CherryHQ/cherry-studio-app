@@ -14,6 +14,7 @@ export {
   type ModelPickerModelItem,
 } from './utils/modelPickerData';
 export { buildLocalModelPickerList } from './utils/buildLocalModelPickerList';
+export type { ModelPickerBadge } from './utils/modelPickerBadges';
 export { buildModelPickerListItems } from './utils/modelPickerListItems';
 export {
   getNextModelSelection,

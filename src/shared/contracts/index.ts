@@ -23,6 +23,8 @@ import type { PluginsModule } from './plugins';
 import type { ProfileModule } from './profile';
 import type { ProvidersModule } from './providers';
 import type { RemoteAgentModule } from './remoteAgent';
+import type { RuntimePluginsModule } from './runtimePlugins';
+import type { ServiceSetupModule } from './serviceSetup';
 import type { SkillsModule } from './skills';
 import type { SshModule } from './ssh';
 import type { StorageModule } from './storage';
@@ -63,6 +65,8 @@ export interface Backend {
   readonly plugins: PluginsModule;
   readonly profile: ProfileModule;
   readonly providers: ProvidersModule;
+  readonly serviceSetup: ServiceSetupModule;
+  readonly runtimePlugins: RuntimePluginsModule;
   readonly skills: SkillsModule;
   readonly storage: StorageModule;
   readonly translation: TranslationModule;

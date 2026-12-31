@@ -1,6 +1,6 @@
 import type { LegendListRef } from '@legendapp/list/react-native';
 import type { RefObject } from 'react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -19,9 +19,10 @@ import {
 } from 'react-native-reanimated';
 import { createSynchronizable, scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
+import { ConversationReadingContext } from '../../layout/reading-dock';
 import { spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { isMessageListAtBottom } from './list-metrics';
+import { isMessageListAtBottom, type ReadingDockDrag, trackReadingDockDrag } from './list-metrics';
 import type { TranscriptAnchor } from './scroll-anchor';
 import { computeScrollAnchor, resolveRestoreTarget } from './scroll-anchor';
 import type { TranscriptItem, TranscriptListOptions, TranscriptMemory } from './types';
@@ -94,6 +95,18 @@ function areScrollAnchorsEqual(a: TranscriptAnchor, b: TranscriptAnchor): boolea
 export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const inputsRef = useRef(inputs);
   const { controller: follow, isFollowingForRender } = useViewportFollowState();
+  const readingActions = use(ConversationReadingContext)?.actions;
+  const dockDrag = useRef<ReadingDockDrag | null>(null);
+  useLayoutEffect(() => {
+    if (isFollowingForRender) readingActions?.expand();
+  }, [isFollowingForRender, readingActions]);
+  useLayoutEffect(
+    () => () => {
+      dockDrag.current = null;
+      readingActions?.expand();
+    },
+    [inputs.dataKey, readingActions],
+  );
   const isKeyboardTransitioning = useSharedValue(false);
   const reducedMotion = useLiveReducedMotion();
   const scrollView = useAnimatedRef<ScrollView>();
@@ -987,6 +1000,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
 
   const enterReadingForUser = useCallback(
     (reason: ReadingReason) => {
+      dockDrag.current = null;
       lastScrollOffsetYRef.current = null;
       lastAnchorSampleAtRef.current = -Infinity;
       cancelDragSettle();
@@ -1049,6 +1063,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   );
 
   const finishUserScroll = useCallback(() => {
+    dockDrag.current = null;
     lastScrollOffsetYRef.current = null;
     const state = inputsRef.current.listRef.current?.getState();
     // LegendList's isAtEnd excludes the keyboard inset from its edge check.
@@ -1063,11 +1078,23 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
     saveScrollAnchor(true);
   }, [clearStoredAnchor, follow, saveScrollAnchor]);
 
-  const handleScrollBeginDrag = useCallback(() => {
-    enterReadingForUser('user-scrolled-up');
-    isMomentumScrollingRef.current = false;
-    userInteractionGenerationRef.current = restoreGenerationRef.current;
-  }, [enterReadingForUser]);
+  const handleScrollBeginDrag = useCallback(
+    (event?: NativeSyntheticEvent<NativeScrollEvent>) => {
+      enterReadingForUser('user-scrolled-up');
+      if (readingActions && event) {
+        const { contentInset, contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+        const contentHeight = contentSize.height + contentInset.bottom;
+        dockDrag.current = {
+          offset: Math.max(0, Math.min(contentHeight - layoutMeasurement.height, contentOffset.y)),
+          contentHeight,
+          travel: 0,
+        };
+      }
+      isMomentumScrollingRef.current = false;
+      userInteractionGenerationRef.current = restoreGenerationRef.current;
+    },
+    [enterReadingForUser, readingActions],
+  );
 
   const handleScrollEndDrag = useCallback(() => {
     const generation = restoreGenerationRef.current;
@@ -1129,9 +1156,32 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         if (observed?.dataKey === dataKey && observed.anchor === null && isPersisted(observed))
           return;
       } else if (offset === lastScrollOffsetYRef.current) return;
-      if (!isKeyboardTransitioning.get()) saveScrollAnchor(false, offset);
+      if (isKeyboardTransitioning.get()) {
+        dockDrag.current = null;
+        return;
+      }
+      if (
+        readingActions &&
+        dockDrag.current &&
+        !follow.isFollowing() &&
+        userInteractionGenerationRef.current === restoreGenerationRef.current
+      ) {
+        // The event already includes this frame's scroll geometry. Leave the more
+        // expensive list snapshot to the existing throttled anchor sampler.
+        const { contentInset, contentSize, layoutMeasurement } = event.nativeEvent;
+        const collapse = trackReadingDockDrag(
+          dockDrag.current,
+          offset,
+          contentSize.height + contentInset.bottom,
+          layoutMeasurement.height,
+          inputsRef.current.hasNewerMessages,
+        );
+        if (collapse === true) readingActions.requestCollapse();
+        else if (collapse === false) readingActions.expand();
+      }
+      saveScrollAnchor(false, offset);
     },
-    [follow, isKeyboardTransitioning, isPersisted, saveScrollAnchor],
+    [follow, isKeyboardTransitioning, isPersisted, readingActions, saveScrollAnchor],
   );
 
   const handleScrollToEnd = useCallback(() => {

@@ -13,15 +13,15 @@ import { feedbackDuration, useTransientValue } from '@cherrystudio/ui/utils';
 import { useState } from 'react';
 
 import type { ConversationFailure } from '@/frontend/appShell/conversation';
-import type {
-  ConversationInput,
-  UndeliveredMessage,
+import {
+  type ConversationInput,
+  RemoteModelPicker,
+  type UndeliveredMessage,
 } from '@/frontend/appShell/conversation/remote';
 import { useComposerPresentationActions } from '@/frontend/components/Composer';
 import { useI18n } from '@/frontend/i18n';
 
 import { conversationFailureKey } from '../../runtime/conversationFailure';
-import { RemoteModelPicker } from '../RemoteModelPicker';
 
 const REASON_KEYS = {
   changed: 'remoteAgent.undelivered.reason.changed',

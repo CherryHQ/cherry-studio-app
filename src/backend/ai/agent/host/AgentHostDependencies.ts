@@ -28,11 +28,14 @@ import {
 } from '@/backend/data/db/AgentSqlDatabase';
 import type { PreferenceService } from '@/backend/data/preference';
 import { agentGlobalSkillService } from '@/backend/data/services/agentGlobalSkill';
+import { agentSessionService } from '@/backend/data/services/agentSession';
+import { agentSessionMessageService } from '@/backend/data/services/agentSessionMessage';
 import { agentToolBindingService } from '@/backend/data/services/agentToolBinding';
 import {
   aiUsageRecordService,
   type RecordAiInvocationInput,
 } from '@/backend/data/services/aiUsageRecord';
+import { contentSearchService } from '@/backend/data/services/contentSearch';
 import { desktopConnectionService } from '@/backend/data/services/desktopConnection';
 import { fileEntryService } from '@/backend/data/services/fileEntry';
 import { fileLibraryService } from '@/backend/data/services/fileLibrary';
@@ -52,6 +55,7 @@ import { createMcpServerMutations } from '@/backend/services/mcp/mcpServerMutati
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
+import type { ProjectRunner } from '@/backend/services/runtimePlugins';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import { skillStorage } from '@/backend/services/skills';
 import type { SshRuntime } from '@/backend/services/ssh';
@@ -69,6 +73,7 @@ import { managedFileResolver } from '../resources/managedFileResolver';
 import type { RuntimeImageProcessor, RuntimeTextGenerator, RuntimeWebTools } from '../runtime';
 import type { AgentSessionStore } from '../sessionStore/AgentSessionStore';
 import { createAgentRuntimeToolResolver } from '../tools';
+import type { ApplicationToolServices } from '../tools/application';
 import type { FileLibraryTrashAccess } from '../tools/file/manage';
 import { createSystemCapabilitySource, type SystemCapabilitySource } from '../tools/source';
 import { type AgentDefinitionSource, createAgentTableDefinitionSource } from './agentDefinitions';
@@ -287,6 +292,26 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   private voice: VoiceModule | undefined;
+  private applicationTools?: Pick<
+    ApplicationToolServices,
+    'host' | 'diagnostics' | 'support' | 'providerStatus' | 'serviceSetup'
+  >;
+
+  configureApplicationTools(
+    access: Pick<
+      ApplicationToolServices,
+      'host' | 'diagnostics' | 'support' | 'providerStatus' | 'serviceSetup'
+    >,
+  ) {
+    this.applicationTools = access;
+    this.lazyTools = undefined;
+  }
+
+  private resolveProjects: (() => ProjectRunner) | undefined;
+  configureProjects(resolve: () => ProjectRunner): void {
+    this.resolveProjects = resolve;
+    this.lazyTools = undefined;
+  }
 
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
@@ -294,7 +319,23 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   get tools(): SystemCapabilitySource {
+    const resolveProjects = this.resolveProjects;
     return (this.lazyTools ??= createSystemCapabilitySource({
+      application: this.applicationTools && {
+        ...this.applicationTools,
+        agents: agentService,
+        sessions: agentSessionService,
+        messages: agentSessionMessageService,
+        search: contentSearchService,
+        files: fileLibraryService,
+        models: modelService,
+        providers: providerService,
+        cloud: this.cloud,
+        usage: aiUsageRecordService,
+        preference: this.preferenceService,
+        restore: this.trash.restore.bind(this.trash),
+        language: () => this.appLanguage(),
+      },
       agentConfiguration: {
         avatars: createAgentAvatars({ agents: agentService, images: agentAvatarImages }),
         bindings: agentToolBindingService,
@@ -302,6 +343,9 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         files: fileContent,
       },
       voice: this.voice,
+      get projects() {
+        return resolveProjects?.();
+      },
       ai: this.aiService,
       model: modelService,
       preference: this.preferenceService,
@@ -309,6 +353,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       trash: this.trash,
       browser: this.browser,
       ssh: this.ssh,
+      github: (...args) => this.mcpRuntime.githubConnection(...args),
       desktopDispatch: this.remoteAgent && {
         connections: desktopConnectionService,
         remoteAgent: this.remoteAgent,

@@ -21,6 +21,9 @@ dispatches it. In particular:
 - `jobs/definitions` describes payloads. `jobs/registry` binds each declared type to one
   handler. `jobs/runtime` schedules and recovers persisted work.
 - `modelSetup` coordinates initial model selection using `models` and `providers`.
+- `serviceSetup` checks the active local approval and current profile before handing private input to
+  the provider, plugin or MCP workflow. Recovery reads those saved configurations. A tool decision
+  carries no credentials and confers no permission to change defaults or Agent bindings.
 - `file` exposes the managed file workflow. Storage, readers, text extraction, metadata,
   attachments, imports, preview and editing each own separate operations.
 

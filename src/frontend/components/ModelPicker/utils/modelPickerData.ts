@@ -3,7 +3,7 @@ import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import {
-  matchesModelTypeFilter,
+  selectableForPurpose,
   type ModelSelectionPurpose,
   MODEL_SELECTIONS,
 } from '@/shared/utils/modelPurpose';
@@ -121,13 +121,7 @@ function getSelectableModelPickerModels(
     ),
   );
 
-  return models.filter(
-    (model) =>
-      model.isEnabled &&
-      !model.isHidden &&
-      enabledProviderIds.has(model.providerId) &&
-      matchesModelTypeFilter(model, MODEL_SELECTIONS[purpose].modelType),
-  );
+  return models.filter((model) => selectableForPurpose(model, enabledProviderIds, purpose));
 }
 
 function getSearchKeywords(searchText: string): string[] {

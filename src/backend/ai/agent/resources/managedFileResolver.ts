@@ -56,7 +56,8 @@ export type TurnFileScope = Pick<TurnResourceLedger, 'fileEntryIds'>;
 export type TurnToolResources = Pick<
   TurnResourceLedger,
   'availableFiles' | 'draftFileEntryIds' | 'fileEntryIds' | 'grantFile'
->;
+> &
+  Partial<Pick<TurnResourceLedger, 'inputFiles'>>;
 
 /** Host-only managed-file boundary. It never exposes a device path to Pi. */
 export interface ManagedFileResolver {

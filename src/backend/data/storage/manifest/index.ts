@@ -54,6 +54,13 @@ const SPEECH_PLAYBACK_FILE = new RegExp(
 
 /** Single source of truth for generated top-level entries directly inside `Paths.cache`. */
 export const CACHE_ROOT_TEMP_RESOURCES = {
+  workspaceHotspots: {
+    kind: 'file',
+    clearPattern: /^workspace-jit-v1-[a-f0-9]{64}$/,
+    profileResetPattern: /^workspace-jit-v1-[a-f0-9]{64}$/,
+    leases: [],
+    resetOnProfileChange: true,
+  },
   conversationImport: {
     kind: 'directory',
     clearPattern: /^(?:deepseek|conversation)-import-[\da-f-]+$/i,

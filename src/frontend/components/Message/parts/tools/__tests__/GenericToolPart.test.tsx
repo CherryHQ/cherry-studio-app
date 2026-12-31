@@ -75,3 +75,31 @@ test('shows child activity while the parent is running and updates its status', 
   expect(JSON.stringify(renderer.toJSON())).toContain('common.done');
   act(() => renderer.unmount());
 });
+
+test.each([
+  ['service_connect', { status: 'connected', kind: 'mcp', token: 'private-canary' }],
+  ['history_read', { status: 'ok', items: [{ text: 'private-canary' }] }],
+  [
+    'diagnose_issue',
+    { status: 'requires_user_action', reason: 'no_visible_local_failure', facts: 'private-canary' },
+  ],
+] as const)('does not mount the raw inputs or output of %s', (name, output) => {
+  const part = {
+    type: 'dynamic-tool',
+    state: 'output-available',
+    toolCallId: 'c',
+    toolName: name,
+    toolRef: { source: 'builtin', capabilityId: name },
+    input: { headers: 'private-canary' },
+    output,
+  } as ToolMessagePart;
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<GenericToolPart part={part} />);
+  });
+  expect(renderer.root.findAllByType('ValueSection')).toHaveLength(0);
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('private-canary');
+  act(() => renderer.update(<GenericToolPart part={{ ...part, toolRef: undefined }} />));
+  expect(renderer.root.findByType('ValueSection').props.value).toEqual(part.input);
+  act(() => renderer.unmount());
+});

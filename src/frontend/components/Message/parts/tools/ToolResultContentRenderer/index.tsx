@@ -2,6 +2,7 @@ import { formatMessagePartValue, MessagePart, TaskCard } from '@cherrystudio/ui/
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 
+import { useInlineImagePreview } from '@/frontend/appShell/filePreview';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MessageDetailSection, MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useI18n } from '@/frontend/i18n';
@@ -32,6 +33,7 @@ export function ToolResultContentRenderer({
   imageAccessibilityLabel,
   renderResourceLink,
 }: ToolResultContentRendererProps) {
+  const previewImage = useInlineImagePreview();
   const single = contents.length === 1 ? contents[0] : undefined;
   if (single?.kind === 'code' || single?.kind === 'json') {
     return (
@@ -67,6 +69,7 @@ export function ToolResultContentRenderer({
           <ToolResultContentItem
             content={content}
             imageAccessibilityLabel={imageAccessibilityLabel}
+            onImagePress={previewImage}
             renderResourceLink={renderResourceLink}
             key={createContentKey(content, index)}
           />
@@ -79,10 +82,12 @@ export function ToolResultContentRenderer({
 function ToolResultContentItem({
   content,
   imageAccessibilityLabel,
+  onImagePress,
   renderResourceLink,
 }: {
   content: ToolResultContent;
   imageAccessibilityLabel: string;
+  onImagePress: (source: string) => void;
   renderResourceLink?: ToolResultContentRendererProps['renderResourceLink'];
 }) {
   switch (content.kind) {
@@ -95,6 +100,7 @@ function ToolResultContentItem({
       return (
         <TaskCard.Preview
           accessibilityLabel={imageAccessibilityLabel}
+          onPress={onImagePress}
           source={`data:${content.mimeType};base64,${content.data}`}
         />
       );

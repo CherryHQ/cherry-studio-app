@@ -5,6 +5,7 @@ to see all current module names. The notes below explain selected ownership deci
 
 - `account/` owns the Accounts Portal sign-in page, its `/login` route and the gate that returns an
   enterprise profile with a rejected session to sign-in.
+- `appearance/` applies theme and font size preferences changed outside the settings screens.
 - `appUpdate/` owns the package-update dialog, cold-start offer and entry state across channels.
 - [`branding/`](./branding/README.md) selects profile-aware in-app artwork.
 - `fileExport/` owns watermark preparation, system file sharing and photo saving.

@@ -1,4 +1,4 @@
-import { parseMcpHeaders, serializeMcpHeaders } from '../mcpHeaders';
+import { parseMcpHeaders, serializeMcpHeaders } from '@/shared/utils/mcpHeaders';
 
 describe('MCP request header text', () => {
   it('parses one header per line and preserves equals signs in values', () => {

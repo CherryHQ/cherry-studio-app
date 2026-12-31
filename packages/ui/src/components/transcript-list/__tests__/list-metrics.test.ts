@@ -4,7 +4,38 @@ import {
   isMessageListLiveTailInView,
   isScrollToBottomButtonHidden,
   SCROLL_TO_BOTTOM_VISIBILITY_THRESHOLD,
+  trackReadingDockDrag,
 } from '../list-metrics';
+
+describe('trackReadingDockDrag', () => {
+  test('folds once after 32pt of history and reveals on 24pt of reverse travel', () => {
+    const drag = { contentHeight: 1400, offset: 900, travel: 0 };
+    const move = (y: number) => trackReadingDockDrag(drag, y, 1400, 500, false);
+    expect(move(869)).toBeUndefined();
+    expect(move(868)).toBe(true);
+    expect(move(810)).toBeUndefined();
+    expect(move(833)).toBeUndefined();
+    expect(move(834)).toBe(false);
+    expect(move(852)).toBeUndefined();
+  });
+
+  test('discards bounce and history corrections while retaining travel during a streamed reply', () => {
+    const drag = { contentHeight: 1400, offset: 0, travel: 0 };
+    expect(trackReadingDockDrag(drag, -70, 1400, 500, false)).toBeUndefined();
+    expect(trackReadingDockDrag(drag, 0, 1400, 500, false)).toBeUndefined();
+    expect(trackReadingDockDrag(drag, 200, 1600, 500, false)).toBeUndefined();
+    expect(trackReadingDockDrag(drag, 180, 1600, 500, false)).toBeUndefined();
+    expect(trackReadingDockDrag(drag, 168, 1620, 500, false)).toBe(true);
+    expect(trackReadingDockDrag(drag, 118, 1570, 500, false)).toBeUndefined();
+  });
+
+  test('reveals at the live edge even on short travel, but not at a window boundary', () => {
+    const drag = { contentHeight: 1400, offset: 894, travel: 0 };
+    expect(trackReadingDockDrag({ ...drag }, 910, 1400, 500, true)).toBeUndefined();
+    expect(trackReadingDockDrag(drag, 910, 1400, 500, false)).toBe(false);
+    expect(trackReadingDockDrag(drag, 900, 1400, 500, false)).toBeUndefined();
+  });
+});
 
 describe('isMessageListLiveTailInView', () => {
   const viewport = 800;

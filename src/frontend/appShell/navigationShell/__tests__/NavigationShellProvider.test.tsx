@@ -79,6 +79,9 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   return {
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    useAnimatedReaction: jest.fn(),
+    useReducedMotion: () => false,
     useSharedValue: <T,>(initialValue: T) => {
       const ref = useRef(null as unknown);
       if (ref.current === null) {
@@ -131,7 +134,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
   isAcross: () => false,
-  useFoldRegionLayout: () => (mockFold ? { fold: mockFold } : null),
+  useWindowFoldRegion: () => mockFold,
   useWindowClass: () => mockWindowClass,
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({

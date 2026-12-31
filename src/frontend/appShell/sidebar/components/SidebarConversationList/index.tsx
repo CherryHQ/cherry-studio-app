@@ -1,8 +1,11 @@
+import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
+import PinIcon from '@cherrystudio/app-icons/icons/pin';
 import {
   ContextMenu,
   ContentState,
   DisclosureChevron,
   DisclosureContent,
+  Glyph,
   SelectionIndicator,
   Drawer,
   type RenderDrawerViewport,
@@ -57,6 +60,7 @@ import {
 import { ContextMenuLink, type ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 import {
   conversationHref,
+  type RemoteChatTarget,
   type TeamChatTarget,
   useConversationTarget,
   useOptionalChatSource,
@@ -512,6 +516,7 @@ function SidebarCurrentSessionList(props: SidebarSessionsProps) {
         {...props}
         activeChatSource={chatSource?.source}
         activePath={isSessionTreeEnabled ? path.items : noSessionPath}
+        openRemote={chatSource?.openRemote}
         openTeam={chatSource?.openTeam}
         selectedSessionId={selectedSessionId}
         sessionsEnabled={source.ref.kind === 'local' ? true : visible}
@@ -535,6 +540,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
   agentId,
   activeChatSource,
   activePath = noSessionPath,
+  openRemote,
   openTeam,
   selectedSessionId,
   sessionsEnabled = true,
@@ -547,6 +553,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
 }: {
   activeChatSource?: 'local' | 'remote' | 'team';
   activePath?: readonly ConversationSummary[];
+  openRemote?: (target: RemoteChatTarget) => void;
   openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
   sessionsEnabled?: boolean;
@@ -629,6 +636,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
             onSelect={onSelect}
             activeChatSource={activeChatSource}
             activePath={activePath}
+            openRemote={openRemote}
             openTeam={openTeam}
             selectedSessionId={selectedSessionId}
             retainRoot={retainRoot}
@@ -653,6 +661,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
               leading={leading}
               selected={id === overlaySelectedSessionId}
               activeChatSource={activeChatSource}
+              openRemote={openRemote}
               openTeam={openTeam}
               retainRoot={retainRoot}
             />
@@ -667,6 +676,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
           leading={leading}
           selected={id === selectedSessionId}
           activeChatSource={activeChatSource}
+          openRemote={openRemote}
           openTeam={openTeam}
           retainRoot={retainRoot}
         />
@@ -679,6 +689,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       isSessionTreeEnabled,
       leading,
       onSelect,
+      openRemote,
       openTeam,
       overlaySelectedSessionId,
       overlaySource,
@@ -699,6 +710,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       activeChatSource,
       activePath,
       canShowBranches,
+      openRemote,
       openTeam,
       overlaySelectedSessionId,
       overlaySource,
@@ -708,6 +720,7 @@ const SidebarSessionList = memo(function SidebarSessionList({
       activeChatSource,
       activePath,
       canShowBranches,
+      openRemote,
       openTeam,
       overlaySelectedSessionId,
       overlaySource,
@@ -872,6 +885,7 @@ type SidebarSessionTreeNodeProps = {
   hasFollowingSibling?: boolean;
   activeChatSource?: 'local' | 'remote' | 'team';
   activePath: readonly ConversationSummary[];
+  openRemote?: (target: RemoteChatTarget) => void;
   openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
   retainRoot?: RetainSessionRoot;
@@ -886,6 +900,7 @@ const SidebarSessionTreeNode = memo(function SidebarSessionTreeNode({
   hasFollowingSibling = false,
   activeChatSource,
   activePath,
+  openRemote,
   openTeam,
   selectedSessionId,
   retainRoot,
@@ -957,6 +972,7 @@ const SidebarSessionTreeNode = memo(function SidebarSessionTreeNode({
             }
             activeChatSource={activeChatSource}
             activePath={activePath}
+            openRemote={openRemote}
             openTeam={openTeam}
             selectedSessionId={selectedSessionId}
           />
@@ -981,6 +997,7 @@ const SidebarSessionTreeNode = memo(function SidebarSessionTreeNode({
       selectionKey={JSON.stringify([source.scope, session.ref.sessionId])}
       selected={id === selectedSessionId}
       activeChatSource={activeChatSource}
+      openRemote={openRemote}
       openTeam={openTeam}
       retainRoot={retainRoot}
       position={position}
@@ -999,6 +1016,7 @@ function SidebarSessionChildren({
   ancestorContinuations,
   activeChatSource,
   activePath,
+  openRemote,
   openTeam,
   selectedSessionId,
 }: Omit<SidebarSessionTreeNodeProps, 'session' | 'hasFollowingSibling' | 'retainRoot'> & {
@@ -1063,6 +1081,7 @@ function SidebarSessionChildren({
           hasFollowingSibling={index < sessions.length - 1 || hasFooter}
           activeChatSource={activeChatSource}
           activePath={activePath}
+          openRemote={openRemote}
           openTeam={openTeam}
           selectedSessionId={selectedSessionId}
         />
@@ -1226,6 +1245,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   leading,
   selected,
   activeChatSource,
+  openRemote,
   openTeam,
   position,
   branch,
@@ -1238,6 +1258,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   leading?: ReactNode;
   selected: boolean;
   activeChatSource?: 'local' | 'remote' | 'team';
+  openRemote?: (target: RemoteChatTarget) => void;
   openTeam?: (target: TeamChatTarget) => void;
   position?: DrawerBranchPosition;
   branch?: DrawerBranchAction;
@@ -1250,7 +1271,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   const source = useConversationSource();
   const { navigateToSession } = useSidebarActions('Sidebar session');
   const href = conversationHref(session.ref);
-  const { rename, remove, status } = useConversationPreview(session.ref, {
+  const { rename, remove, pin, setCompleted, status } = useConversationPreview(session.ref, {
     includeDescendants: branch?.expanded === false,
   });
   const { exportConversation, isExporting, canExport } = useExportConversation(session.ref);
@@ -1309,6 +1330,44 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
         });
       },
     });
+  if (pin)
+    menu.push({
+      id: 'pin',
+      label: t(session.pinned ? 'remoteAgent.session.unpin' : 'remoteAgent.session.pin'),
+      disabled: pin.availability.state !== 'enabled',
+      onPress: () => {
+        void pin
+          .execute({ pinned: !session.pinned })
+          .then((result) => {
+            if (result.state !== 'applied')
+              toast.show({ label: t('remoteAgent.session.updateFailed'), variant: 'danger' });
+          })
+          .catch(() =>
+            toast.show({ label: t('remoteAgent.session.updateFailed'), variant: 'danger' }),
+          );
+      },
+    });
+  if (setCompleted)
+    menu.push({
+      id: 'complete',
+      label: t(
+        session.completedAt
+          ? 'remoteAgent.session.markActive'
+          : 'remoteAgent.session.markCompleted',
+      ),
+      disabled: setCompleted.availability.state !== 'enabled',
+      onPress: () => {
+        void setCompleted
+          .execute({ completed: !session.completedAt })
+          .then((result) => {
+            if (result.state !== 'applied')
+              toast.show({ label: t('remoteAgent.session.updateFailed'), variant: 'danger' });
+          })
+          .catch(() =>
+            toast.show({ label: t('remoteAgent.session.updateFailed'), variant: 'danger' }),
+          );
+      },
+    });
   if (canExport)
     menu.push({
       id: 'export',
@@ -1331,8 +1390,9 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
       disabled: remove.availability.state !== 'enabled',
       onPress: () => {
         const isLocal = session.ref.source.kind === 'local';
+        const isDesktop = session.ref.source.kind === 'desktop';
         const isReplying = () =>
-          isLocal &&
+          (isLocal || isDesktop) &&
           isReplyingListStatus(source.catalog.previewSession?.(session.ref).status?.getSnapshot());
         if (isReplying()) {
           toast.show({ label: t('session.deleteBlockedWhileRunning'), variant: 'warning' });
@@ -1340,7 +1400,13 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
         }
         alert.confirm({
           title: t('session.deleteTitle'),
-          description: t(isLocal ? 'session.trashMessage' : 'session.deleteMessage'),
+          description: t(
+            isLocal
+              ? 'session.trashMessage'
+              : isDesktop
+                ? 'remoteAgent.session.deleteMessage'
+                : 'session.deleteMessage',
+          ),
           confirmLabel: t('common.delete'),
           role: 'destructive',
           onConfirm: () => {
@@ -1362,6 +1428,11 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
                   openTeam({
                     bindingId: session.ref.source.bindingId,
                     agentId: session.agentId,
+                  });
+                } else if (session.ref.source.kind === 'desktop' && selected && openRemote) {
+                  openRemote({
+                    connectionId: session.ref.source.connectionId,
+                    ...(session.agentId ? { agentId: session.agentId } : {}),
                   });
                 }
               })
@@ -1406,7 +1477,9 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
             pressed={position ? false : pressed}
           >
             <SidebarSessionContent
+              completed={Boolean(session.completedAt)}
               isCloud={isCloud}
+              pinned={Boolean(session.pinned)}
               title={baseLabel}
               status={status}
               isSelected={!isSelecting && selected}
@@ -1471,24 +1544,35 @@ function SidebarSessionContent({
   title,
   status,
   isCloud = false,
+  pinned = false,
+  completed = false,
   isSelected = false,
   hasTrailing = false,
 }: {
   title: string;
   status?: ConversationListStatus;
   isCloud?: boolean;
+  pinned?: boolean;
+  completed?: boolean;
   isSelected?: boolean;
   hasTrailing?: boolean;
 }) {
   const label = <Drawer.Label selected={isSelected}>{title}</Drawer.Label>;
-  if (!isCloud && !status && !hasTrailing) return label;
+  if (!isCloud && !pinned && !completed && !status && !hasTrailing) return label;
   return (
     <>
-      <Inline gap="snug" size="remaining">
+      <Inline align="center" gap="snug" size="remaining">
+        {pinned ? <Glyph icon={PinIcon} size="indicator" tone="muted" fixed /> : null}
         {label}
         {isCloud ? <CloudMark /> : null}
       </Inline>
-      {status ? <SidebarSessionStatus status={status} /> : null}
+      {status ? (
+        <SidebarSessionStatus status={status} />
+      ) : completed ? (
+        <ContentStack size="fixed">
+          <Glyph icon={CircleCheckIcon} size="indicator" tone="muted" fixed />
+        </ContentStack>
+      ) : null}
     </>
   );
 }

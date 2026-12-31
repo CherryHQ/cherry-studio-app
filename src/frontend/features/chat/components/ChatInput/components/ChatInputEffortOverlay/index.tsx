@@ -17,7 +17,13 @@ type ChatInputEffortOverlayProps = {
   selectionScope: string;
 };
 
-function EffortBackHandler({ enabled, onBack }: { enabled: boolean; onBack: () => void }) {
+export function ChatInputEffortBackHandler({
+  enabled,
+  onBack,
+}: {
+  enabled: boolean;
+  onBack: () => void;
+}) {
   useFocusedBackPress(onBack, enabled);
   return null;
 }
@@ -44,7 +50,7 @@ export function ChatInputEffortOverlay({
 
   return (
     <EffortPicker
-      BackHandler={EffortBackHandler}
+      BackHandler={ChatInputEffortBackHandler}
       enabled={enabled}
       onChange={onChange}
       options={options}

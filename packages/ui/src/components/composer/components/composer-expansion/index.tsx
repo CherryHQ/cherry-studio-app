@@ -59,7 +59,7 @@ type ComposerExpansionContextValue = {
     compactDockHeight: SharedValue<number>;
     /** Resting extra bottom clearance owned by the dock (e.g. floating navigation bar). */
     extraBottomOffset: SharedValue<number>;
-    /** Upward translation of the compact dock from its resting position. */
+    /** Signed lift from rest. Negative while reading with navigation beside the field. */
     dockLift: SharedValue<number>;
     editorMorphing: SharedValue<boolean>;
     /** Android toolbar height awaiting the first settled compact layout. */

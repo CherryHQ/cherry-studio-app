@@ -117,6 +117,7 @@ function ProviderSections({
   );
 }
 
+export { ProviderAccountSection };
 export { useNewProviderConfiguration } from './hooks/useNewProviderConfiguration';
 export { useSavedProviderConfiguration } from './hooks/useSavedProviderConfiguration';
 export type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';

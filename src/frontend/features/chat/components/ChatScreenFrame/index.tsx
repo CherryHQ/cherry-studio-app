@@ -7,6 +7,7 @@ import {
   useHeaderInset,
   useIsFullScreenLayerCoveringChrome,
 } from '@cherrystudio/ui/layout';
+import { useIsFocused, useIsPreview } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import {
   type ComponentType,
@@ -84,11 +85,14 @@ function ChatScreenContent({
   surface = 'default',
 }: ChatScreenFrameProps) {
   const blurTarget = useRef<ViewInstance>(null);
+  const focused = useIsFocused();
+  const preview = useIsPreview();
   const isShareSelecting = useChatShareHeaderSelection() !== undefined;
   return (
     <>
       {surface !== 'sheet' ? <ChatScreenDockGuard hidden={isShareSelecting} /> : null}
       <ConversationFrame
+        navigationFocused={focused && !preview && !isShareSelecting}
         headerPlacement={headerPlacement}
         surface={surface}
         renderHeader={(hidden) => (

@@ -21,7 +21,7 @@ export type OptionPickerBottomSheetProps<TValue extends OptionPickerValue> = {
   onValueChange: (value: TValue) => void;
   open: boolean;
   options: readonly OptionPickerOption<TValue>[];
-  selectedValue: TValue;
+  selectedValue?: TValue;
   size: BottomSheetSize;
   testID?: string;
   title: string;

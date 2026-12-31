@@ -1,5 +1,5 @@
 import { loggerService } from '@logger';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { BaseService, DependsOn, Injectable } from '@/backend/core/lifecycle';
 import type { Database, DbService } from '@/backend/data/db/DbService';
@@ -149,22 +149,82 @@ export class PreferenceService extends BaseService implements PreferenceClient {
     await this.setMultiple({ [key]: value } as PreferenceUpdates<K>, options);
   }
 
-  async setMultiple<K extends PreferenceKeyType>(
-    updates: PreferenceUpdates<K>,
-    options: PreferenceUpdateOptions = defaultUpdateOptions,
-  ) {
+  private async readStored<K extends PreferenceKeyType>(
+    db: Database,
+    keys: readonly K[],
+  ): Promise<Pick<PreferenceSchema, K>> {
+    const rows = await db
+      .select({ key: preferenceTable.key, value: preferenceTable.value })
+      .from(preferenceTable)
+      .where(
+        and(
+          eq(preferenceTable.scope, DEFAULT_PREFERENCE_SCOPE),
+          inArray(preferenceTable.key, [...keys]),
+        ),
+      );
+    const stored = new Map(rows.map((row) => [row.key, row.value]));
+    return Object.fromEntries(
+      keys.map((key) => [
+        key,
+        stored.has(key) ? normalizePreferenceValue(key, stored.get(key)) : getDefaultValue(key),
+      ]),
+    ) as Pick<PreferenceSchema, K>;
+  }
+
+  /** Pending optimistic UI changes are not a receipt for an Agent write. */
+  async getCommitted<K extends PreferenceKeyType>(keys: readonly K[]) {
+    await this.updateTail;
+    return this.dbService.withReadDb((db) => this.readStored(db, keys));
+  }
+
+  private assertEditable(updates: PreferenceUpdateMap) {
     // The organization owns an enterprise profile's default models; only its sync writes them.
     if (
       !editionCapabilities().modelSettings &&
-      ENTERPRISE_DEFAULT_MODEL_KEYS.some(
-        (key) => (updates as PreferenceUpdateMap)[key] !== undefined,
-      )
+      ENTERPRISE_DEFAULT_MODEL_KEYS.some((key) => updates[key] !== undefined)
     ) {
       throw DataApiErrorFactory.invalidOperation(
         'preference.set',
         'managed by the enterprise server',
       );
     }
+  }
+
+  async setIfUnchanged<K extends PreferenceKeyType>(
+    updates: PreferenceUpdates<K>,
+    expected: PreferenceUpdates<K>,
+  ) {
+    const keys = this.getUpdateKeys(updates as PreferenceUpdateMap);
+    if (!keys.length || keys.some((key) => !Object.hasOwn(expected, key)))
+      throw DataApiErrorFactory.conflict('Missing expected values.');
+    const run = this.updateTail.then(async () => {
+      const values = updates as PreferenceUpdateMap;
+      this.assertEditable(values);
+      await this.dbService.withWriteTx(async (tx) => {
+        const saved = await this.readStored(tx, keys);
+        for (const key of keys) {
+          if (!isPreferenceValueEqual(saved[key], (expected as PreferenceUpdateMap)[key]))
+            throw DataApiErrorFactory.conflict('Preference changed.');
+          if (!isPreferenceValueEqual(normalizePreferenceValue(key, values[key]), values[key]))
+            throw DataApiErrorFactory.validation({ [key]: ['Unsupported selection'] });
+        }
+        for (const key of keys) {
+          if (!isPreferenceValueEqual(saved[key], values[key])) {
+            await this.writeInTx(tx, key, values[key] as PreferenceValue);
+          }
+        }
+      });
+      this.applyUpdates(values, this.getChangedKeys(values));
+    });
+    this.updateTail = run.catch(() => {});
+    return run;
+  }
+
+  async setMultiple<K extends PreferenceKeyType>(
+    updates: PreferenceUpdates<K>,
+    options: PreferenceUpdateOptions = defaultUpdateOptions,
+  ) {
+    this.assertEditable(updates as PreferenceUpdateMap);
     await this.enqueueUpdate(updates as PreferenceUpdateMap, options);
   }
 

@@ -35,6 +35,7 @@ const SIGNED_OUT: ProviderAccountStatus = {
 type AccountProvider = Awaited<ReturnType<ProviderAccountService['get']>>;
 /** Held in memory only: if the app is killed during sign-in, the user signs in again. */
 type PendingAuthorization = {
+  signal?: AbortSignal;
   definitionId: string;
   application: ProviderOauthApplication;
   state: string;
@@ -104,13 +105,16 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
     });
   }
 
-  begin(providerId: string) {
+  begin(providerId: string, owner?: AbortSignal) {
     return this.run(async (signal) => {
+      owner?.throwIfAborted();
       const { provider, definition } = await this.requireProvider(providerId);
       const { application } = definition;
       const challenge = await definition.oauth.challenge(application);
       signal.throwIfAborted();
+      owner?.throwIfAborted();
       this.pending = {
+        signal: owner,
         definitionId: definition.id,
         application,
         providerId,
@@ -173,7 +177,9 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       const error = url.searchParams.get('error');
       if (error === 'access_denied' && !code) return null;
       if (!code || error || code.length > 16_384) throw new ProviderAccountError('callback');
-      await this.completeLogin(pending, code, signal);
+      const lifetime = pending.signal ? AbortSignal.any([signal, pending.signal]) : signal;
+      lifetime.throwIfAborted();
+      await this.completeLogin(pending, code, lifetime);
       return pending.providerId;
     });
     // Native browser completion and the shared router may deliver the same callback.
@@ -342,14 +348,16 @@ export class ProviderAccountRuntime extends BaseService implements ProviderAccou
       updatedAt: null,
     };
     signal.throwIfAborted();
-    // Once credential persistence starts, finish or compensate both stores before yielding ownership.
+    // A cancellation during the account write must still compensate both stores.
     await providerAccountStorage.writeAccount(pending.providerId, account);
     try {
+      signal.throwIfAborted();
       const saved = await this.store!.replaceKeys(
         pending.providerId,
         pending.providerCreatedAt,
         previous?.ownedKeys ?? [],
         ownedKeys,
+        signal,
       );
       if (!saved) throw new ProviderAccountError('callback');
     } catch (error) {

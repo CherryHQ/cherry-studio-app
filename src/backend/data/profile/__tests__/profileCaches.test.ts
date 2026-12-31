@@ -67,6 +67,7 @@ test('clears only owned directories and exact temporary names when the profile c
     'mili-speech-recording.wav',
     'speech-playback-recording.wav',
     `unregistered-speech-${id}.wav`,
+    `workspace-jit-v1-${'a'.repeat(64)}.bak`,
   ];
   const keepDirectories = [
     ...unrelated,
@@ -86,6 +87,7 @@ test('clears only owned directories and exact temporary names when the profile c
   mockFiles.add(`chibi-speech-${id}.wav`);
   mockFiles.add(`kitten-speech-${id}.wav`);
 
+  mockFiles.add(`workspace-jit-v1-${'a'.repeat(64)}`);
   resetProfileCaches();
 
   expect(mockDirectories).toEqual(new Set(keepDirectories));

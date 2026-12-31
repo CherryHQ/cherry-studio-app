@@ -71,7 +71,79 @@ export class AgentSessionService {
     return toAgentSessionEntity(row);
   }
 
-  async setModel(id: string, model: UniqueModelId): Promise<AgentSessionEntity> {
+  /** Safe projection of top-level sessions, including trash entries restored individually. */
+  async listForTools(
+    input: {
+      id?: string;
+      agentId?: string;
+      trash?: boolean;
+      query?: string;
+      from?: number;
+      before?: number;
+      cursor?: string;
+      limit: number;
+    },
+    signal?: AbortSignal,
+  ) {
+    const s = agentSessionTable;
+    const sort = input.trash ? s.deletedAt : s.lastActivityAt;
+    const ordering = keysetOrdering(sort, s.id, { major: 'desc', tie: 'desc' });
+    const cursor = decodeListCursor(input.cursor, asNumericKey, 'agent-tool-sessions');
+    if (input.cursor && !cursor)
+      throw DataApiErrorFactory.validation({ cursor: ['Invalid cursor'] });
+    const rows = await application.get('DbService').withReadDb(
+      (db) =>
+        db
+          .select({
+            id: s.id,
+            agentId: s.agentId,
+            name: s.name,
+            model: s.model,
+            workspaceFolderId: s.workspaceFolderId,
+            updatedAt: s.updatedAt,
+            lastActivityAt: s.lastActivityAt,
+            deletedAt: s.deletedAt,
+            ownerDeletedAt: agentTable.deletedAt,
+            hasForks: sql<number>`${hasChildren}`,
+          })
+          .from(s)
+          .innerJoin(agentTable, eq(s.agentId, agentTable.id))
+          .where(
+            and(
+              isNull(s.ownerSessionId),
+              isNull(s.trashedWith),
+              isNull(agentTable.purgedAt),
+              input.trash
+                ? sql`${s.deletedAt} IS NOT NULL`
+                : and(isNull(s.deletedAt), isNull(agentTable.deletedAt)),
+              input.id ? eq(s.id, input.id) : undefined,
+              input.agentId ? eq(s.agentId, input.agentId) : undefined,
+              input.query ? sql`instr(lower(${s.name}),lower(${input.query}))>0` : undefined,
+              input.from !== undefined ? sql`${sort} >= ${input.from}` : undefined,
+              input.before !== undefined ? sql`${sort} < ${input.before}` : undefined,
+              cursor ? ordering.where(cursor) : undefined,
+            ),
+          )
+          .orderBy(...ordering.orderBy)
+          .limit(input.limit + 1),
+      signal,
+    );
+    const items = rows.slice(0, input.limit);
+    const tail = items.at(-1);
+    return {
+      items,
+      nextCursor:
+        rows.length > input.limit && tail
+          ? encodeCursor(tail.deletedAt ?? tail.lastActivityAt, tail.id)
+          : null,
+    };
+  }
+
+  async setModel(
+    id: string,
+    model: UniqueModelId | null,
+    expected?: string | null,
+  ): Promise<AgentSessionEntity> {
     const row = await application.get('DbService').withWriteTx(async (tx) => {
       const [current] = await tx
         .select({ session: agentSessionTable, agent: agentTable })
@@ -86,15 +158,23 @@ export class AgentSessionService {
         )
         .limit(1);
       if (!current) throw DataApiErrorFactory.notFound('AgentSession', id);
+      if (
+        expected !== undefined &&
+        (current.session.ownerSessionId !== null || current.session.model !== expected)
+      ) {
+        throw DataApiErrorFactory.conflict('Session model changed.');
+      }
       if (current.session.model === model) return current.session;
-      assertAgentModelAllowed(current.agent, model);
-      const [registered] = await tx
-        .select({ id: userModelTable.id })
-        .from(userModelTable)
-        .where(eq(userModelTable.id, model))
-        .limit(1);
-      if (!registered)
-        throw DataApiErrorFactory.validation({ model: ['Model is not registered.'] });
+      if (model !== null) {
+        assertAgentModelAllowed(current.agent, model);
+        const [registered] = await tx
+          .select({ id: userModelTable.id })
+          .from(userModelTable)
+          .where(eq(userModelTable.id, model))
+          .limit(1);
+        if (!registered)
+          throw DataApiErrorFactory.validation({ model: ['Model is not registered.'] });
+      }
       const [updated] = await tx
         .update(agentSessionTable)
         .set({ model, updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt) })

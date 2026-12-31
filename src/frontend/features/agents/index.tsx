@@ -16,7 +16,12 @@ import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { chatRouteParams, teamChatHref, useChatSource } from '@/frontend/appShell/navigation/chat';
+import {
+  chatRouteParams,
+  remoteChatHref,
+  teamChatHref,
+  useChatSource,
+} from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -45,11 +50,13 @@ import {
   useAgentsApi,
   useHasReplyingAgentSessions,
 } from '@/frontend/hooks/agent';
+import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 import { useI18n, type TextKey } from '@/frontend/i18n';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent } from '@/shared/data/types/agent';
 
+import { RemoteAgentListSection } from './RemoteAgentListSection';
 import { TeamAgentListSection } from './TeamAgentListSection';
 
 const agentSelectionScope = 'agents';
@@ -69,39 +76,38 @@ type AgentListExtraData = {
   selectedIds: ReadonlySet<string>;
 };
 
-function AgentListScreenBody() {
+function AgentListScreenBody({
+  activeTab,
+  chatSource,
+  hasTeam,
+  isRemoteEnvironment,
+  openRemote,
+  openTeam,
+  remoteTarget,
+  setSelectedTab,
+  teamState,
+}: {
+  activeTab: 'local' | 'team';
+  chatSource: ReturnType<typeof useChatSource>['source'];
+  hasTeam: boolean;
+  isRemoteEnvironment: boolean;
+  openRemote: ReturnType<typeof useChatSource>['openRemote'];
+  openTeam: ReturnType<typeof useChatSource>['openTeam'];
+  remoteTarget: ReturnType<typeof useChatSource>['remoteTarget'];
+  setSelectedTab: (next: 'local' | 'team') => void;
+  teamState: ReturnType<typeof useTeamAgentState>['state'];
+}) {
   const { t } = useI18n();
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string | string[] }>();
-  const requestedTab = getSingleRouteParam(params.tab);
-  const validRequestedTab =
-    requestedTab === 'local' || requestedTab === 'team' ? requestedTab : undefined;
   const { alert } = useAlert();
   const { toast } = useToast();
-
-  const { module: teamModule, state: teamState } = useTeamAgentState();
-  useTeamDirectorySync(teamModule, teamState.context?.key);
-  const { openTeam, source: chatSource } = useChatSource();
+  const { connections } = useDesktopConnections();
   const shellActions = useOptionalNavigationShellActions();
-  const [manualTab, setManualTab] = useState<'local' | 'team'>(validRequestedTab ?? 'local');
-  const selectedTab = validRequestedTab ?? manualTab;
-  const setSelectedTab = useCallback(
-    (next: 'local' | 'team') => {
-      setManualTab(next);
-      if (validRequestedTab) {
-        router.setParams?.({ tab: undefined });
-      }
-    },
-    [router, validRequestedTab],
-  );
-  const hasTeam =
-    Boolean(teamState.context) &&
-    (teamState.agents.length > 0 ||
-      (selectedTab === 'team' &&
-        teamState.phase === 'error' &&
-        teamState.failure !== 'not-visible'));
-  const activeTab = hasTeam ? selectedTab : 'local';
-  const { agents, error, isLoading, refetch } = useAgentsApi();
+  const remoteDeviceName = isRemoteEnvironment
+    ? connections.find((connection) => connection.id === remoteTarget.connectionId)?.name
+    : undefined;
+  const isLocalListActive = !isRemoteEnvironment && activeTab === 'local';
+  const { agents, error, isLoading, refetch } = useAgentsApi({ enabled: isLocalListActive });
   const { deleteAgents } = useAgentMutations();
   const hasReplyingAgentSessions = useHasReplyingAgentSessions();
   const checkAgentDeleteAllowed = useCallback(
@@ -268,7 +274,7 @@ function AgentListScreenBody() {
         pathname: '/' as const,
         params: chatRouteParams({ agentId, kind: 'draft' }),
       };
-      if (shellActions && chatSource === 'team') {
+      if (shellActions && chatSource !== 'local') {
         shellActions.navigateToDestination('chat');
         router.replace(href);
         return;
@@ -276,6 +282,19 @@ function AgentListScreenBody() {
       router.navigate(href);
     },
     [chatSource, router, shellActions],
+  );
+  const openRemoteAgentChat = useCallback(
+    (agentId: string) => {
+      if (!remoteTarget.connectionId) return;
+      const target = { connectionId: remoteTarget.connectionId, agentId };
+      if (shellActions) {
+        shellActions.navigateToDestination('chat');
+        openRemote(target);
+      } else {
+        router.navigate(remoteChatHref(target));
+      }
+    },
+    [openRemote, remoteTarget.connectionId, router, shellActions],
   );
   const openTeamAgentChat = useCallback(
     (agentId: string) => {
@@ -361,24 +380,24 @@ function AgentListScreenBody() {
     </StateRegion>
   );
 
+  const isLocalEditing = !isRemoteEnvironment && activeTab === 'local' && isEditing;
+
   return (
     <>
       <RouteHeader
-        rightActions={activeTab === 'local' ? rightActions : undefined}
+        rightActions={!isRemoteEnvironment && activeTab === 'local' ? rightActions : undefined}
         selection={
-          activeTab === 'local' && isEditing
-            ? { onExit: exitEditing, selectedCount: selectedIds.size }
-            : undefined
+          isLocalEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined
         }
-        title={t('agent.list.title')}
+        title={isRemoteEnvironment && remoteDeviceName ? remoteDeviceName : t('agent.list.title')}
       />
       <ContentStack size="fill">
-        {isEditing ? null : (
+        {isLocalEditing ? null : (
           <PageContainer gutter="none" maxWidth="reading">
             <InlineSearch onChangeText={setQuery} value={query} />
           </PageContainer>
         )}
-        {hasTeam && !isEditing ? (
+        {!isRemoteEnvironment && hasTeam && !isLocalEditing ? (
           <IdentityList.Controls>
             <Tabs
               accessibilityLabel={t('agent.list.title')}
@@ -396,7 +415,15 @@ function AgentListScreenBody() {
             />
           </IdentityList.Controls>
         ) : null}
-        {activeTab === 'team' ? (
+        {isRemoteEnvironment ? (
+          <RemoteAgentListSection
+            bottomInset={bottomInset}
+            connectionId={remoteTarget.connectionId}
+            isFiltering={isFiltering}
+            onSelectAgent={openRemoteAgentChat}
+            query={query}
+          />
+        ) : activeTab === 'team' ? (
           <TeamAgentListSection
             bottomInset={bottomInset}
             isFiltering={isFiltering}
@@ -432,9 +459,54 @@ function AgentListScreenBody() {
 }
 
 export function AgentListScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string | string[] }>();
+  const requestedTab = getSingleRouteParam(params.tab);
+  const validRequestedTab =
+    requestedTab === 'local' || requestedTab === 'team' ? requestedTab : undefined;
+  const { module: teamModule, state: teamState } = useTeamAgentState();
+  useTeamDirectorySync(teamModule, teamState.context?.key);
+  const { openRemote, openTeam, remoteTarget, source: chatSource } = useChatSource();
+  const isRemoteEnvironment = chatSource === 'remote';
+  const phoneDefaultTab: 'local' | 'team' = chatSource === 'team' ? 'team' : 'local';
+  const [tabState, setTabState] = useState<{
+    source: 'local' | 'team';
+    tab: 'local' | 'team';
+  }>(() => ({ source: phoneDefaultTab, tab: validRequestedTab ?? phoneDefaultTab }));
+  if (tabState.source !== phoneDefaultTab) {
+    setTabState({ source: phoneDefaultTab, tab: validRequestedTab ?? phoneDefaultTab });
+  }
+  const selectedTab = validRequestedTab ?? tabState.tab;
+  const setSelectedTab = useCallback(
+    (next: 'local' | 'team') => {
+      setTabState({ source: phoneDefaultTab, tab: next });
+      if (validRequestedTab) {
+        router.setParams?.({ tab: undefined });
+      }
+    },
+    [phoneDefaultTab, router, validRequestedTab],
+  );
+  const hasTeam =
+    Boolean(teamState.context) &&
+    (teamState.agents.length > 0 ||
+      (selectedTab === 'team' &&
+        teamState.phase === 'error' &&
+        teamState.failure !== 'not-visible'));
+  const activeTab = hasTeam ? selectedTab : 'local';
+
   return (
-    <SelectionProvider>
-      <AgentListScreenBody />
+    <SelectionProvider enabled={!isRemoteEnvironment && activeTab === 'local'}>
+      <AgentListScreenBody
+        activeTab={activeTab}
+        chatSource={chatSource}
+        hasTeam={hasTeam}
+        isRemoteEnvironment={isRemoteEnvironment}
+        openRemote={openRemote}
+        openTeam={openTeam}
+        remoteTarget={remoteTarget}
+        setSelectedTab={setSelectedTab}
+        teamState={teamState}
+      />
     </SelectionProvider>
   );
 }

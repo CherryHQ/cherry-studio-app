@@ -1,18 +1,23 @@
 import type {
   RemoteAgentSource,
   RemoteAttachment,
+  RemoteAttentionItem,
+  RemoteEffortSelection,
   RemoteModelSelection,
   RemoteStartOperation,
   RemoteWorkspaceSelection,
 } from '@/shared/contracts/remoteAgent';
 
-import type {
-  AgentRef,
-  CatalogCursor,
-  ConversationAction,
-  OperationOutcome,
-  QueryScope,
-  WorkspaceRef,
+import {
+  type AgentRef,
+  type CatalogCursor,
+  type ConversationAction,
+  type ConversationListStatus,
+  higherConversationListStatus,
+  type OperationOutcome,
+  type QueryScope,
+  type Readable,
+  type WorkspaceRef,
 } from '../contracts';
 import {
   createConversationReferences,
@@ -93,13 +98,196 @@ export function createRemoteConversationSource(
     if (start.status === 'interrupted') return { state: 'interrupted', operationId };
     return { state: 'pending', operationId };
   }
+  const isSessionManagementConfirmed = (sourceState = remote.getState()) =>
+    !disposed && sourceState.sessionManagement === true && Boolean(remote.updateSession);
   const state = createConversationState({
     availability: remoteAvailability(remote.getState(), false),
   });
+  const sessionManagement = createConversationState(isSessionManagementConfirmed());
+  const sessionActionsRevision = createConversationState(0);
+  const incrementalSyncActive = createConversationState(false);
   const catalogListeners = new Set<(kind: 'agents' | 'sessions') => void>();
+  const pendingSessionMutations = new Set<string>();
+  const pendingAgentControlUpdates = new Set<string>();
+  const agentControlUpdateListeners = new Map<string, Set<() => void>>();
+  const agentControlUpdateReadables = new Map<string, Readable<boolean>>();
+  const sessionStatuses = new Map<string, ConversationListStatus>();
+  const sessionAgentIds = new Map<string, string>();
+  let attentionVersion = 0;
+  const statusListeners = new Map<string, Set<() => void>>();
+  const statusReadables = new Map<string, Readable<ConversationListStatus | undefined>>();
+  const agentStatuses = new Map<string, ConversationListStatus>();
+  const agentStatusListeners = new Map<string, Set<() => void>>();
+  const agentStatusReadables = new Map<string, Readable<ConversationListStatus | undefined>>();
+  const setAgentStatus = (agentId: string, next: ConversationListStatus | undefined) => {
+    const current = agentStatuses.get(agentId);
+    if (current === next) return;
+    if (next === undefined) agentStatuses.delete(agentId);
+    else agentStatuses.set(agentId, next);
+    for (const listener of agentStatusListeners.get(agentId) ?? []) listener();
+  };
+  const recomputeAgentStatuses = () => {
+    const nextAgentStatuses = new Map<string, ConversationListStatus>();
+    for (const [sessionId, sessionStatus] of sessionStatuses) {
+      const agentId = sessionAgentIds.get(sessionId);
+      if (!agentId) continue;
+      const merged = higherConversationListStatus(nextAgentStatuses.get(agentId), sessionStatus);
+      if (merged) nextAgentStatuses.set(agentId, merged);
+    }
+    for (const existingAgentId of [...agentStatuses.keys()]) {
+      if (!nextAgentStatuses.has(existingAgentId)) setAgentStatus(existingAgentId, undefined);
+    }
+    for (const [agentId, nextStatus] of nextAgentStatuses) {
+      setAgentStatus(agentId, nextStatus);
+    }
+  };
+  const setSessionStatus = (
+    sessionId: string,
+    next: ConversationListStatus | undefined,
+    agentId?: string,
+    recomputeAgents = true,
+  ) => {
+    if (agentId) sessionAgentIds.set(sessionId, agentId);
+    const current = sessionStatuses.get(sessionId);
+    if (current === next) {
+      if (recomputeAgents && agentId && next !== undefined) recomputeAgentStatuses();
+      return;
+    }
+    if (next === undefined) sessionStatuses.delete(sessionId);
+    else sessionStatuses.set(sessionId, next);
+    for (const listener of statusListeners.get(sessionId) ?? []) listener();
+    if (recomputeAgents) recomputeAgentStatuses();
+  };
+  const applyAttentionStatuses = (items: readonly RemoteAttentionItem[]) => {
+    if (disposed) return;
+    attentionVersion += 1;
+    // Resolve interaction-backed statuses per execution first so a concrete `question` interaction
+    // is not overshadowed by its own execution's coarse `awaiting-approval` status.
+    const interactionStatusesByExecution = new Map<string, ConversationListStatus>();
+    const nextStatuses = new Map<string, ConversationListStatus>();
+    for (const item of items) {
+      if (item.agentId) sessionAgentIds.set(item.sessionId, item.agentId);
+      if (item.kind !== 'interaction') continue;
+      const interactionStatus: ConversationListStatus =
+        item.interaction.kind === 'question' ? 'awaiting-input' : 'awaiting-approval';
+      const executionKey = `${item.sessionId}:${item.interaction.executionId}`;
+      const mergedExecution = higherConversationListStatus(
+        interactionStatusesByExecution.get(executionKey),
+        interactionStatus,
+      );
+      if (mergedExecution) interactionStatusesByExecution.set(executionKey, mergedExecution);
+      const mergedSession = higherConversationListStatus(
+        nextStatuses.get(item.sessionId),
+        interactionStatus,
+      );
+      if (mergedSession) nextStatuses.set(item.sessionId, mergedSession);
+    }
+    for (const item of items) {
+      if (item.kind !== 'execution') continue;
+      const executionKey = `${item.sessionId}:${item.executionId}`;
+      if (interactionStatusesByExecution.has(executionKey)) continue;
+      const executionStatus: ConversationListStatus =
+        item.status === 'awaiting-approval' ? 'awaiting-approval' : 'running';
+      const mergedSession = higherConversationListStatus(
+        nextStatuses.get(item.sessionId),
+        executionStatus,
+      );
+      if (mergedSession) nextStatuses.set(item.sessionId, mergedSession);
+    }
+    for (const existingId of [...sessionStatuses.keys()]) {
+      if (!nextStatuses.has(existingId)) setSessionStatus(existingId, undefined, undefined, false);
+    }
+    for (const [sessionId, nextStatus] of nextStatuses) {
+      setSessionStatus(sessionId, nextStatus, undefined, false);
+    }
+    recomputeAgentStatuses();
+  };
+  const getSessionStatusReadable = (
+    sessionId: string,
+  ): Readable<ConversationListStatus | undefined> => {
+    let readable = statusReadables.get(sessionId);
+    if (!readable) {
+      readable = {
+        getSnapshot: () => sessionStatuses.get(sessionId),
+        subscribe: (listener) => {
+          let listeners = statusListeners.get(sessionId);
+          if (!listeners) {
+            listeners = new Set();
+            statusListeners.set(sessionId, listeners);
+          }
+          listeners.add(listener);
+          return () => {
+            listeners?.delete(listener);
+            if (listeners?.size === 0) statusListeners.delete(sessionId);
+          };
+        },
+      };
+      statusReadables.set(sessionId, readable);
+    }
+    return readable;
+  };
+  const getAgentStatusReadable = (
+    agentId: string,
+  ): Readable<ConversationListStatus | undefined> => {
+    let readable = agentStatusReadables.get(agentId);
+    if (!readable) {
+      readable = {
+        getSnapshot: () => agentStatuses.get(agentId),
+        subscribe: (listener) => {
+          let listeners = agentStatusListeners.get(agentId);
+          if (!listeners) {
+            listeners = new Set();
+            agentStatusListeners.set(agentId, listeners);
+          }
+          listeners.add(listener);
+          return () => {
+            listeners?.delete(listener);
+            if (listeners?.size === 0) agentStatusListeners.delete(agentId);
+          };
+        },
+      };
+      agentStatusReadables.set(agentId, readable);
+    }
+    return readable;
+  };
+  const setAgentControlsUpdating = (agentId: string, active: boolean) => {
+    const wasActive = pendingAgentControlUpdates.has(agentId);
+    if (wasActive === active) return;
+    if (active) pendingAgentControlUpdates.add(agentId);
+    else pendingAgentControlUpdates.delete(agentId);
+    for (const listener of agentControlUpdateListeners.get(agentId) ?? []) listener();
+  };
+  const getAgentControlsUpdatingReadable = (agentId: string): Readable<boolean> => {
+    let readable = agentControlUpdateReadables.get(agentId);
+    if (!readable) {
+      readable = {
+        getSnapshot: () => pendingAgentControlUpdates.has(agentId),
+        subscribe: (listener) => {
+          let listeners = agentControlUpdateListeners.get(agentId);
+          if (!listeners) {
+            listeners = new Set();
+            agentControlUpdateListeners.set(agentId, listeners);
+          }
+          listeners.add(listener);
+          return () => {
+            listeners?.delete(listener);
+            if (listeners?.size === 0) agentControlUpdateListeners.delete(agentId);
+          };
+        },
+      };
+      agentControlUpdateReadables.set(agentId, readable);
+    }
+    return readable;
+  };
   const created = new Set(remote.getStarts().flatMap((start) => start.sessionId ?? []));
   const unstate = remote.subscribeState(() => {
-    state.set({ availability: remoteAvailability(remote.getState(), disposed) });
+    const nextState = remote.getState();
+    state.set({ availability: remoteAvailability(nextState, disposed) });
+    const nextSessionManagement = isSessionManagementConfirmed(nextState);
+    if (nextSessionManagement !== sessionManagement.getSnapshot()) {
+      sessionManagement.set(nextSessionManagement);
+      sessionActionsRevision.set(sessionActionsRevision.getSnapshot() + 1);
+    }
   });
   const unoperations = remote.subscribeOperations(() => {
     const fresh = remote
@@ -190,10 +378,19 @@ export function createRemoteConversationSource(
               ref: catalogRefs.issue<AgentRef>('agent', agent.id),
               name: agent.name,
               emoji: agent.emoji,
+              ...(agent.agentType ? { agentType: agent.agentType } : {}),
+              ...(agent.presetId ? { presetId: agent.presetId } : {}),
+              ...(agent.modelDefaultKind ? { modelDefaultKind: agent.modelDefaultKind } : {}),
+              ...(agent.permissionMode ? { permissionMode: agent.permissionMode } : {}),
               ...(agent.avatar ? { remoteAvatar: agent.avatar } : {}),
               modelName: agent.model?.name,
               ...(agent.model && {
                 modelIdentity: { providerId: agent.model.providerId, modelId: agent.model.modelId },
+                ...(agent.model.source ? { modelSource: agent.model.source } : {}),
+                ...(agent.model.iconModelId ? { modelIconId: agent.model.iconModelId } : {}),
+                ...(agent.model.providerIconHint
+                  ? { modelProviderIconHint: agent.model.providerIconHint }
+                  : {}),
               }),
               configuration:
                 agent.model === undefined
@@ -205,6 +402,211 @@ export function createRemoteConversationSource(
             ...(page.next ? { next: catalogRefs.issue<CatalogCursor>('agents', page.next) } : {}),
           };
         }),
+      supportsAgentControls: () =>
+        remote.getState().agentControls !== false && Boolean(remote.getAgent),
+      supportsAttention: () =>
+        remote.getState().attention !== false &&
+        Boolean(remote.listAttention && remote.syncCatalog),
+      reconcileAttentionStatuses: (items) => {
+        applyAttentionStatuses(items);
+      },
+      listAttention: ({ agent, kinds, reconcile = true }, cursor, signal) =>
+        read(signal, async () => {
+          if (!remote.listAttention) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          const agentId = agent ? catalogRefs.resolve(agent, 'agent').id : undefined;
+          const kind = JSON.stringify(['attention', agentId ?? '', ...(kinds ?? [])]);
+          const page = await remote.listAttention(
+            {
+              ...(agentId ? { agentId } : {}),
+              ...(kinds?.length ? { kinds } : {}),
+              cursor: cursor ? catalogRefs.resolve(cursor, kind).id : undefined,
+            },
+            signal,
+          );
+          if (reconcile && !cursor && !agentId && !kinds?.length && !page.next) {
+            applyAttentionStatuses(page.items);
+          }
+          return {
+            items: page.items,
+            catalogEpoch: page.catalogEpoch,
+            catalogRevision: page.catalogRevision,
+            attentionRevision: page.attentionRevision,
+            ...(page.summary ? { summary: page.summary } : {}),
+            ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
+          };
+        }),
+      syncCatalog: ({ catalogEpoch, sinceRevision, agent }, signal) =>
+        read(signal, async () => {
+          if (!remote.syncCatalog) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          const agentId = agent ? catalogRefs.resolve(agent, 'agent').id : undefined;
+          return remote.syncCatalog(
+            {
+              ...(catalogEpoch ? { catalogEpoch } : {}),
+              ...(sinceRevision ? { sinceRevision } : {}),
+              ...(agentId ? { agentId } : {}),
+            },
+            signal,
+          );
+        }),
+      notifyCatalogChanged: (domains) => {
+        if (disposed) return;
+        for (const domain of domains) {
+          if (domain === 'agents' || domain === 'sessions') {
+            for (const listener of catalogListeners) listener(domain);
+          }
+        }
+      },
+      incrementalSyncActive,
+      setIncrementalSyncActive: (active) => {
+        if (disposed) return;
+        incrementalSyncActive.set(active);
+      },
+      listFollowups: (sessionId, cursor, signal) =>
+        read(signal, async () => {
+          if (!remote.listFollowups) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          const kind = `followups:${sessionId}`;
+          const page = await remote.listFollowups(
+            sessionId,
+            cursor ? catalogRefs.resolve(cursor, kind).id : undefined,
+            signal,
+          );
+          return {
+            items: page.items,
+            queueRevision: page.queueRevision,
+            paused: page.paused,
+            persistence: page.persistence,
+            canPause: page.canPause,
+            canSteer: page.canSteer,
+            ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
+          };
+        }),
+      supportsSessionManagement: () => isSessionManagementConfirmed(),
+      searchSupported: sessionManagement,
+      sessionActionsRevision,
+      ...(remote.listAttention
+        ? {
+            previewAgent: (agentRef) => {
+              const id = catalogRefs.resolve(agentRef, 'agent').id;
+              return getAgentStatusReadable(id);
+            },
+          }
+        : {}),
+      ...(remote.updateSession || remote.deleteSession || remote.listAttention
+        ? {
+            previewSession: (sessionRef) => {
+              const sourceState = remote.getState();
+              const status =
+                remote.listAttention && sourceState.attention !== false
+                  ? getSessionStatusReadable(sessionRef.sessionId)
+                  : undefined;
+              if (sourceState.sessionManagement !== true) return status ? { status } : {};
+              const availability = remoteAvailability(sourceState, disposed);
+              const runMutation = async (
+                actionKey: string,
+                work: () => Promise<unknown>,
+              ): Promise<OperationOutcome<void>> => {
+                const mutationKey = `${sessionRef.sessionId}:${actionKey}`;
+                if (pendingSessionMutations.has(mutationKey)) {
+                  return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
+                }
+                pendingSessionMutations.add(mutationKey);
+                try {
+                  assertSource();
+                  await work();
+                  assertSource();
+                  for (const listener of catalogListeners) listener('sessions');
+                  return { state: 'applied', value: undefined };
+                } catch (error) {
+                  return {
+                    state: 'rejected',
+                    failure:
+                      error instanceof ConversationReadError
+                        ? error.failure
+                        : remoteConversationFailure(error),
+                  };
+                } finally {
+                  pendingSessionMutations.delete(mutationKey);
+                }
+              };
+              return {
+                ...(status ? { status } : {}),
+                ...(remote.updateSession
+                  ? {
+                      rename: {
+                        availability,
+                        execute: ({ title }: { title: string }) =>
+                          runMutation('rename', () =>
+                            remote.updateSession!({ sessionId: sessionRef.sessionId, title }),
+                          ),
+                      },
+                      pin: {
+                        availability,
+                        execute: ({ pinned }: { pinned: boolean }) =>
+                          runMutation('pin', () =>
+                            remote.updateSession!({ sessionId: sessionRef.sessionId, pinned }),
+                          ),
+                      },
+                      setCompleted: {
+                        availability,
+                        execute: ({ completed }: { completed: boolean }) =>
+                          runMutation('setCompleted', () =>
+                            remote.updateSession!({ sessionId: sessionRef.sessionId, completed }),
+                          ),
+                      },
+                    }
+                  : {}),
+                ...(remote.deleteSession
+                  ? {
+                      remove: {
+                        availability,
+                        execute: () =>
+                          runMutation('remove', () => remote.deleteSession!(sessionRef.sessionId)),
+                      },
+                    }
+                  : {}),
+              };
+            },
+          }
+        : {}),
+      getAgentDetail: (agent, sessionId, signal) =>
+        read(signal, async () => {
+          if (!remote.getAgent) {
+            throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+          }
+          const id = catalogRefs.resolve(agent, 'agent').id;
+          return remote.getAgent(id, sessionId, signal);
+        }),
+      observeAgentControlsUpdating: (agent) =>
+        getAgentControlsUpdatingReadable(catalogRefs.resolve(agent, 'agent').id),
+      updateAgentControls: async (agent, patch) => {
+        assertSource();
+        if (!remote.updateAgentControls) {
+          throw new ConversationReadError({ code: 'unsupported', retry: 'none' });
+        }
+        const id = catalogRefs.resolve(agent, 'agent').id;
+        if (pendingAgentControlUpdates.has(id)) {
+          throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
+        }
+        setAgentControlsUpdating(id, true);
+        try {
+          const detail = await remote.updateAgentControls({ agentId: id, ...patch });
+          assertSource();
+          for (const listener of catalogListeners) listener('agents');
+          return detail;
+        } catch (error) {
+          throw error instanceof ConversationReadError
+            ? error
+            : new ConversationReadError(remoteConversationFailure(error));
+        } finally {
+          setAgentControlsUpdating(id, false);
+        }
+      },
       listModels: (agent, search, cursor, signal) =>
         read(signal, async () => {
           const id = catalogRefs.resolve(agent, 'agent').id;
@@ -248,21 +650,52 @@ export function createRemoteConversationSource(
             ...(page.next ? { next: refs.issue<CatalogCursor>(kind, page.next) } : {}),
           };
         }),
-      listSessions: ({ agent }, cursor, signal) =>
+      listSessions: ({ agent, search }, cursor, signal) =>
         read(signal, async () => {
           const id = agent ? catalogRefs.resolve(agent, 'agent').id : undefined;
-          const kind = `sessions:${id ?? ''}`;
+          const kind = JSON.stringify(['sessions', id ?? '', search ?? '']);
+          const startAttentionVersion = attentionVersion;
           const page = await remote.listSessions(
             id,
             cursor ? catalogRefs.resolve(cursor, kind).id : undefined,
             signal,
+            search ? { search } : undefined,
           );
+          const canApplySummaryHints = attentionVersion === startAttentionVersion;
+          let shouldRecomputeAgents = false;
+          for (const session of page.items) {
+            if (session.agentId && sessionAgentIds.get(session.id) !== session.agentId) {
+              sessionAgentIds.set(session.id, session.agentId);
+              if (sessionStatuses.has(session.id)) shouldRecomputeAgents = true;
+            }
+            if (!canApplySummaryHints) continue;
+            if ((session.pendingInteractionCount ?? 0) > 0) {
+              if (sessionStatuses.get(session.id) !== 'awaiting-input') {
+                setSessionStatus(session.id, 'awaiting-approval', session.agentId, false);
+                shouldRecomputeAgents = true;
+              }
+            } else if (
+              session.pendingInteractionCount === 0 &&
+              (sessionStatuses.get(session.id) === 'awaiting-approval' ||
+                sessionStatuses.get(session.id) === 'awaiting-input')
+            ) {
+              setSessionStatus(session.id, undefined, session.agentId, false);
+              shouldRecomputeAgents = true;
+            }
+          }
+          if (shouldRecomputeAgents) recomputeAgentStatuses();
           return {
             items: page.items.map((session) => ({
               ref: { source: ref, sessionId: session.id },
               agentId: session.agentId,
               title: session.title,
               updatedAt: session.updatedAt,
+              ...(session.pinned !== undefined ? { pinned: session.pinned } : {}),
+              ...(session.completedAt !== undefined ? { completedAt: session.completedAt } : {}),
+              ...(session.lastActivityAt ? { lastActivityAt: session.lastActivityAt } : {}),
+              ...(session.pendingInteractionCount !== undefined
+                ? { pendingInteractionCount: session.pendingInteractionCount }
+                : {}),
             })),
             ...(page.next ? { next: catalogRefs.issue<CatalogCursor>(kind, page.next) } : {}),
           };
@@ -312,6 +745,11 @@ export function createRemoteConversationSource(
                 agentId: target.agentId,
                 workspace: target.workspace,
                 ...modelParam(target.model),
+                ...(!replaceStartId &&
+                remote.getState().agentControls !== false &&
+                value.remoteEffort
+                  ? { effort: value.remoteEffort }
+                  : {}),
                 ...(replaceStartId && { replaceStartId }),
                 ...preparedInput,
               }),
@@ -419,11 +857,20 @@ export function createRemoteConversationSource(
             cachedPendingStart = undefined;
           }
           const pendingStart = cachedPendingStart?.value;
-          const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) => {
+          const stage = (
+            files: RemoteAttachment[],
+            model?: RemoteModelSelection,
+            effort?: RemoteEffortSelection,
+          ) => {
             assertDraft();
             remote.stageAttachments!(
               attachmentKey,
-              { agentId, workspace: target.workspace!, ...modelParam(model) },
+              {
+                agentId,
+                workspace: target.workspace!,
+                ...modelParam(model),
+                ...(effort && remote.getState().agentControls !== false ? { effort } : {}),
+              },
               files,
             );
           };
@@ -434,6 +881,7 @@ export function createRemoteConversationSource(
               attachments: sourceState.attachments === true,
             },
             sessionModelSelection: sourceState.sessionModelSelection === true,
+            agentControls: sourceState.agentControls !== false,
             attachmentPreparation:
               target.workspace &&
               (!unsupportedModel || staged) &&
@@ -441,7 +889,7 @@ export function createRemoteConversationSource(
               remote.stageAttachments
                 ? {
                     draft: staged,
-                    stage: (files) => stage(files, target.model),
+                    stage: (files, options) => stage(files, target.model, options?.effort),
                     ...(staged?.canReviseModel && {
                       reviseModel: (model?: RemoteModelSelection) =>
                         stage(
@@ -525,7 +973,23 @@ export function createRemoteConversationSource(
       unstate();
       unoperations();
       catalogListeners.clear();
+      pendingSessionMutations.clear();
+      pendingAgentControlUpdates.clear();
+      agentControlUpdateListeners.clear();
+      agentControlUpdateReadables.clear();
+      sessionStatuses.clear();
+      sessionAgentIds.clear();
+      statusListeners.clear();
+      statusReadables.clear();
+      agentStatuses.clear();
+      agentStatusListeners.clear();
+      agentStatusReadables.clear();
       state.set({ availability: remoteAvailability(remote.getState(), true) });
+      if (sessionManagement.getSnapshot()) {
+        sessionManagement.set(false);
+        sessionActionsRevision.set(sessionActionsRevision.getSnapshot() + 1);
+      }
+      incrementalSyncActive.set(false);
       for (const draft of drafts) draft.dispose();
       for (const session of sessions) session.dispose();
       sessions.clear();

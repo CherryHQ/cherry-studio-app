@@ -29,6 +29,7 @@ import { fileContent } from '@/backend/services/file';
 import { createJsSandbox, type JsSandbox } from '@/backend/services/jsSandbox';
 import { paintingFileStorage } from '@/backend/services/paintings/paintingFileStorage';
 import { devicePermissions } from '@/backend/services/permissions';
+import type { ProjectRunner } from '@/backend/services/runtimePlugins';
 import type { WebSearchService } from '@/backend/services/webSearch';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
 import {
@@ -56,6 +57,7 @@ import { managedFileResolver, type TurnToolResources } from '../../resources/man
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
 import type { AgentConfigurationAccess } from '../agent/configuration';
 import type { AgentManagementData } from '../agent/management';
+import type { ApplicationToolServices } from '../application';
 import type { AskUserQuestion } from '../askUserQuestion';
 import type { BrowserAccess } from '../browser';
 import type { DesktopDispatchAccess } from '../desktopDispatch';
@@ -71,6 +73,7 @@ import {
 import { collectRegisteredBuiltInTools } from '../registry';
 import type { SshToolAccess } from '../ssh/terminal';
 import { createWebTools, type WebSearchToolDependencies } from '../web';
+import type { GithubConnection } from '../workspace/connections';
 import {
   type ApprovedOperationRead,
   type OperationScopeMode,
@@ -106,6 +109,7 @@ export type BuiltInToolScope = {
 export type { TurnFileScope, TurnToolResources } from '../../resources/managedFileResolver';
 
 export type SystemCapabilitySource = {
+  supportsWorkspace?(): boolean;
   /** The minimal-mode catalog never discovers or instantiates other tool families. */
   getWebTools?(input: {
     model: RuntimeModel;
@@ -113,9 +117,11 @@ export type SystemCapabilitySource = {
   }): Promise<readonly RuntimeTool[]>;
   /** The tools this turn may use; empty when the model cannot call any. */
   getTools(input: {
+    workspaceTargets?: ReadonlyMap<string, RuntimeTool>;
     workspaceFolderId?: string | null;
     sessionId?: string;
     agentId?: string;
+    modelSource?: 'turn' | 'session' | 'agent';
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
     /** Read-only turns omit approval-gated built-ins such as `library_authorize_file`. */
@@ -160,6 +166,9 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  * generations, so reaching for one here would capture a stale binding.
  */
 export type SystemCapabilityServices = {
+  application?: ApplicationToolServices;
+  projects?: ProjectRunner;
+  github?: GithubConnection;
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   browser?: BrowserAccess;
@@ -179,6 +188,7 @@ export function createSystemCapabilitySource(
   overrides: Partial<SystemCapabilitySourceDependencies> = {},
 ): SystemCapabilitySource {
   return {
+    supportsWorkspace: () => services.projects?.supported?.() ?? false,
     async getWebTools({ model, resources }) {
       const deps = resolveWebDependencies(services, overrides);
       if (!(await deps.supportsToolCalling(model))) return [];
@@ -204,6 +214,7 @@ export function createSystemCapabilitySource(
       );
     },
     async getTools({
+      workspaceTargets,
       workspaceFolderId,
       sessionId,
       agentId,
@@ -213,6 +224,7 @@ export function createSystemCapabilitySource(
       approvedLibraryReads,
       askUser,
       model,
+      modelSource,
       acceptsImages,
       resources,
       dispatchedDesktopSessions,
@@ -242,11 +254,21 @@ export function createSystemCapabilitySource(
         operationScopeMode,
         approvedLibraryReads,
       );
-      const workspaceName = workspaceFolderId
-        ? (await fileAccess.library.folder(workspaceFolderId))?.name
-        : undefined;
+      const folder = workspaceFolderId ? await fileAccess.library.folder(workspaceFolderId) : null;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
       const catalog = await collectRegisteredBuiltInTools({
+        application:
+          services.application && agentId && sessionId && !delegated
+            ? {
+                services: services.application,
+                agentId,
+                sessionId,
+                model: createUniqueModelId(model.providerId, model.modelId),
+                modelSource,
+                workspaceFolderId: workspaceFolderId ?? null,
+              }
+            : undefined,
+        workspaceTargets,
         services,
         deps,
         scope,
@@ -256,7 +278,7 @@ export function createSystemCapabilitySource(
         agentId,
         askUser,
         fileAccess,
-        workspaceName,
+        workspaceFolder: folder?.deletedAt === null ? folder : null,
         acceptsImages,
         transcriptionEngine: transcriptionEngine ?? null,
         readContent:

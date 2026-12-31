@@ -1,0 +1,12 @@
+{
+  "npm": {
+    "domestic": "https://registry.npmmirror.com/",
+    "global": "https://registry.npmjs.org/",
+    "probe": "npm"
+  },
+  "pip": {
+    "domestic": "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple/",
+    "global": "https://pypi.org/simple/",
+    "probe": "pip/"
+  }
+}

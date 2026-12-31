@@ -5,7 +5,9 @@ import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ErrorCode } from '@/shared/data/api/errors';
 
 import { createServiceTestDatabase } from '../../serviceTestDatabase';
-import { ProviderService } from '../provider';
+import { MobileRegistryLoader } from '../mobileRegistryLoader';
+import { createPresetProviderInput } from '../presetProviders';
+import { ProviderService, previewProvider } from '../provider';
 
 describe('ProviderService integration', () => {
   let testDatabase: ReturnType<typeof createServiceTestDatabase>;
@@ -47,6 +49,39 @@ describe('ProviderService integration', () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  it.each(['cherryin', 'openrouter', 'deepseek'])(
+    'retains authorized %s endpoints across a database round trip',
+    async (id) => {
+      const preset = new MobileRegistryLoader().loadProviders().find((item) => item.id === id)!;
+      const input = createPresetProviderInput(preset);
+      const expected = previewProvider(input);
+      await service.create(input);
+      expect((await service.getByProviderId(id)).endpointConfigs).toStrictEqual(
+        expected.endpointConfigs,
+      );
+    },
+  );
+
+  it('commits private input only if the original provider and empty key slot still match', async () => {
+    const providerId = 'deepseek';
+    const initial = await service.create({
+      providerId,
+      presetProviderId: providerId,
+      name: 'DeepSeek',
+    });
+    const save = (key: string) =>
+      service.update(providerId, { apiKeys: [{ id: '', key, isEnabled: true }] }, initial);
+    await save('first');
+    await expect(save('second')).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
+    expect((await service.listApiKeys(providerId)).keys.map((k) => k.key)).toEqual(['first']);
+    await service.update(providerId, {
+      apiKeys: [],
+      endpointConfigs: { 'openai-chat-completions': { baseUrl: 'https://other.example' } },
+    });
+    await expect(save('third')).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
+    expect((await service.listApiKeys(providerId)).keys).toEqual([]);
   });
 
   it('reads provider lists and pages through async SQLite', async () => {

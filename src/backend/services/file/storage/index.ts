@@ -91,7 +91,7 @@ function managedFile(id: FileEntryId, ext: string | null): File {
   return new File(fileDirectory(), `${safeId}${safeExt ? `.${safeExt}` : ''}`);
 }
 
-function managedFileForEntry(entry: Pick<FileEntry, 'filename' | 'id'>): File {
+export function managedFileForEntry(entry: Pick<FileEntry, 'filename' | 'id'>): File {
   return managedFile(entry.id, filenameExtension(entry.filename));
 }
 
@@ -128,24 +128,44 @@ function resolveMediaType(...candidates: (string | null | undefined)[]): string 
   return FALLBACK_MEDIA_TYPE;
 }
 
-async function writeInternalFile(
-  input: CreateInternalEntryInput,
+export async function writeInternalFile(
+  input:
+    | CreateInternalEntryInput
+    | (AiContentWrite & {
+        source: 'workspace';
+        id?: FileEntryId;
+        name: string;
+        uri: string;
+        mediaType?: string;
+        provenance: 'generated';
+      }),
   signal?: AbortSignal,
 ): Promise<WrittenInternalFile> {
-  const id = createOrderedUuid();
+  const id =
+    input.source === 'workspace' && input.id
+      ? FileEntryIdSchema.parse(input.id)
+      : createOrderedUuid();
   let filename: string;
   let mediaType: string;
   let write: (destination: File) => Promise<void>;
 
-  if (input.source === 'uri') {
+  if (input.source === 'uri' || input.source === 'workspace') {
     const source = new File(input.uri);
-    filename = projectFilename(input.name ?? source.name, source.name);
+    filename =
+      input.source === 'workspace'
+        ? SafeNameSchema.parse(input.name)
+        : projectFilename(input.name ?? source.name, source.name);
     mediaType = resolveTextImportMediaType(
       filename,
       resolveDocumentImportMediaType(filename, resolveMediaType(input.mediaType, source.type)),
     );
     mediaType = resolveAudioImportMediaType(filename, mediaType);
-    write = (destination) => source.copy(destination);
+    // A workspace slot belongs to this transaction and will be discarded after it.
+    // Only external imports need to retain their original.
+    write =
+      input.source === 'workspace'
+        ? (destination) => source.move(destination)
+        : (destination) => source.copy(destination);
   } else if (input.source === 'base64') {
     mediaType = resolveMediaType(input.mediaType);
     const ext = SafeExtSchema.parse(generatedImageExtension(mediaType));
@@ -191,7 +211,11 @@ async function writeInternalFile(
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error(`Internal file has an invalid size: ${destination.uri}`);
     }
-    if (size === 0 && (input.source === 'base64' || mediaType.toLowerCase().startsWith('image/'))) {
+    if (
+      size === 0 &&
+      input.source !== 'workspace' &&
+      (input.source === 'base64' || mediaType.toLowerCase().startsWith('image/'))
+    ) {
       throw new Error(`Internal image file is empty after write: ${destination.uri}`);
     }
 

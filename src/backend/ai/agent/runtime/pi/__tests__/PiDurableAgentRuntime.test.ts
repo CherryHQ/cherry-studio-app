@@ -71,6 +71,7 @@ import {
   type PreferenceSchema,
 } from '@/shared/data/preference';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 
 import {
   buildAgentSystemPrompt,
@@ -87,6 +88,7 @@ import { createRunJsTool } from '../../../tools/runJs';
 import { createSkillTools } from '../../../tools/skill/skillTools';
 import { createWebTools } from '../../../tools/web/webTools';
 import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflow';
+import { createWorkspaceTool } from '../../../tools/workspace';
 import type {
   RuntimeConversationEvent,
   RuntimeDurableSubmission,
@@ -98,7 +100,12 @@ import type {
   RuntimeSqlDatabase,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
-import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
+import {
+  laneKey,
+  RuntimeCorruptLaneError,
+  runtimeLane,
+  RuntimeToolDiscoveryError,
+} from '../../durableTypes';
 import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -1497,6 +1504,250 @@ describe('durable human interactions', () => {
       }
     },
   );
+
+  test.each(['run', 'npm', 'pip'])(
+    'auto-approved Linux %s runs once without publishing a pending approval',
+    async (action) => {
+      const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+      const tool = createWorkspaceTool(
+        { sharedLinux: () => true, available: async () => true, execute },
+        {
+          folderId: 'folder',
+          library: {
+            folder: async () => ({
+              id: 'folder',
+              name: 'test',
+              parentId: null,
+              deletedAt: null,
+              updatedAt: 1,
+              createdAt: 1,
+            }),
+          },
+        },
+        'agent',
+      );
+      const args = {
+        action,
+        args: action === 'run' ? ['sh', '-c', 'echo ok > result.txt'] : ['demo'],
+      };
+      const approval = applyToolApprovalMode(tool.approval, 'auto', tool.autoApprovalEligible);
+      const { runtime, requests } = await start({ ...tool, approval }, args);
+      const observed = await observe(runtime);
+      try {
+        await runtime.submit(lane, input('auto-' + action));
+        expect(
+          await Promise.race([
+            observed.approval.promise.then(() => 'prompt'),
+            observed.terminal.promise.then(() => 'done'),
+          ]),
+        ).toBe('done');
+        expect(getCurrentTools(requests[0]!.messages).map(({ name }) => name)).toContain(
+          'run_workspace',
+        );
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(execute).toHaveBeenCalledWith(
+          'folder',
+          action === 'run'
+            ? { kind: 'run', argv: args.args }
+            : { kind: 'install', manager: action, packages: args.args },
+          expect.anything(),
+        );
+      } finally {
+        await observed.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
+
+  test.each(['selected account', 'unrelated plugin', 'temporary discovery failure'])(
+    'rechecks only the selected account after a workspace approval (%s)',
+    async (changed) => {
+      const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+      const plugin: RuntimeTool = {
+        ref: { source: 'mcp', serverId: 'server', rawToolName: 'issue_write' },
+        providerName: 'mcp_issue_write',
+        displayName: 'Edit issue',
+        description: '',
+        inputSchema: { type: 'object', properties: {} },
+        approval: 'ask',
+        executionSettingsKey: 'original',
+        execute: jest.fn(),
+      };
+      const targets = new Map([['github:issue_write', plugin]]);
+      const workspace = createWorkspaceTool(
+        { sharedLinux: () => true, connections: () => true, available: async () => true, execute },
+        {
+          folderId: 'folder',
+          library: {
+            folder: async () => ({
+              id: 'folder',
+              name: 'test',
+              parentId: null,
+              deletedAt: null,
+              updatedAt: 1,
+              createdAt: 1,
+            }),
+          },
+        },
+        'agent',
+        undefined,
+        undefined,
+        targets,
+      );
+      const { runtime, ports } = await start(workspace, {
+        action: 'run',
+        args: ['sh', '-c', 'wget -qO- "$CHERRY_URL"'],
+        connection: { name: 'github:issue_write' },
+      });
+      await runtime.configure(lane, { ...seed.configuration, tools: [workspace, plugin] });
+      const observed = await observe(runtime);
+      try {
+        await runtime.submit(lane, input('workspace-approval'));
+        const pending = await Promise.race([
+          observed.approval.promise,
+          observed.terminal.promise.then(() => {
+            throw new Error('Expected a pending approval');
+          }),
+        ]);
+        await waitForIdle(runtime);
+        if (changed === 'temporary discovery failure') {
+          jest.mocked(ports.resolveTool).mockRejectedValueOnce(new RuntimeToolDiscoveryError());
+        } else {
+          targets.set(changed === 'selected account' ? 'github:issue_write' : 'other:write', {
+            ...plugin,
+            executionSettingsKey: 'changed',
+          });
+        }
+        expect(await runtime.respondApproval(lane, pending.id, 'approve')).toBe(true);
+        await observed.terminal.promise;
+        expect(execute).toHaveBeenCalledTimes(changed === 'selected account' ? 0 : 1);
+      } finally {
+        await observed.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
+
+  test('remembers explicit consent only for the live lane, settings and action until close', async () => {
+    const execute = jest.fn(async () => ({ value: 'ok', artifacts: [] }));
+    const args = { action: 'npm', args: ['example'] };
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      displayName: 'Run in workspace',
+      description: 'Use the project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string' },
+          args: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      approval: 'ask',
+      executionSettingsKey: 'folder',
+      sessionApproval: () => args.action,
+      execute,
+    };
+    const state = await start(tool, args);
+    let runtime = state.runtime;
+    let observed = await observe(runtime);
+    async function submit(id: string) {
+      await observed.unsubscribe();
+      observed = await observe(runtime);
+      state.requests.length = 0;
+      await runtime.submit(lane, input(id));
+      return Promise.race([
+        observed.approval.promise.then((item) => item.id),
+        observed.terminal.promise.then(() => ''),
+      ]);
+    }
+    try {
+      const first = await submit('once');
+      expect(first).toBeTruthy();
+      expect((await observed.approval.promise).canRemember).toBe(true);
+      expect(await runtime.respondApproval(lane, first, 'approve')).toBe(true);
+      await observed.terminal.promise;
+      const next = await submit('remember');
+      expect(next).toBeTruthy();
+      expect(await runtime.respondApproval(lane, next, 'approve', true)).toBe(true);
+      await observed.terminal.promise;
+      expect(await submit('same-action')).toBe('');
+      expect(execute).toHaveBeenCalledTimes(3);
+      tool.executionSettingsKey = 'other-folder';
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      const otherFolder = await submit('other-folder');
+      expect(otherFolder).toBeTruthy();
+      expect(await runtime.respondApproval(lane, otherFolder, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      tool.executionSettingsKey = 'folder';
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      args.action = 'pip';
+      const other = await submit('other-action');
+      expect(other).toBeTruthy();
+      expect(await runtime.respondApproval(lane, other, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      await observed.unsubscribe();
+      await runtime.close();
+      runtime = state.create();
+      await state.initialize(runtime);
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      runtime.resume();
+      args.action = 'npm';
+      observed = await observe(runtime);
+      const reopened = await submit('after-restart');
+      expect(reopened).toBeTruthy();
+      expect(await runtime.respondApproval(lane, reopened, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      expect(execute).toHaveBeenCalledTimes(3);
+    } finally {
+      await observed.unsubscribe();
+      await runtime.close();
+    }
+  });
+
+  test('replays only the approved time bounds alongside the original history query after reopening', async () => {
+    const range = {
+      from: '2026-12-30T00:00:00.000Z',
+      through: '2026-12-30T23:59:59.999Z',
+      time_zone: 'UTC',
+    };
+    const args = { period: 'yesterday' };
+    const execute = jest.fn(async () => ({ value: { items: [] }, artifacts: [] }));
+    const state = await start(
+      {
+        ref: { source: 'builtin', capabilityId: 'history_search' },
+        providerName: 'history_search',
+        displayName: 'Search history',
+        description: 'Search past chats.',
+        inputSchema: { type: 'object', properties: { period: { type: 'string' } } },
+        approval: 'ask',
+        prepareApproval: async () => ({ ...args, ...range, scope: 'all_visible_chats' }),
+        execute,
+      },
+      args,
+    );
+    let runtime = state.runtime;
+    let observed = await observe(runtime);
+    try {
+      await runtime.submit(lane, input('approved-history'));
+      const approval = await observed.approval.promise;
+      await waitForIdle(runtime);
+      await observed.unsubscribe();
+      await runtime.close();
+      runtime = state.create();
+      await state.initialize(runtime);
+      observed = await observe(runtime);
+      expect(await runtime.respondApproval(lane, approval.id, 'approve')).toBe(true);
+      runtime.resume();
+      await observed.terminal.promise;
+      expect(execute).toHaveBeenCalledWith(
+        expect.objectContaining({ input: args, approvedRange: range }),
+      );
+    } finally {
+      await observed.unsubscribe();
+      await runtime.close();
+    }
+  });
 
   test('clears pending approval atomically with signal delivery across crash before wake runs', async () => {
     const execute = jest.fn(async () => ({ value: { saved: true }, artifacts: [] }));
@@ -3340,6 +3591,73 @@ describe('Persistent Agent facade', () => {
       expect(installed('fit-images')).toHaveLength(1);
     } finally {
       opened.mockRestore();
+      await runtime.close();
+    }
+  });
+
+  test('resumes the original request with a newly connected deferred tool, without another user message', async () => {
+    const state = fixture();
+    const lookup = jest.fn(async () => ({ value: 'calendar result', artifacts: [] }));
+    const mcp: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'lookup' },
+      providerName: 'mcp_calendar_lookup',
+      displayName: 'Lookup',
+      description: 'List events',
+      inputSchema: { type: 'object', properties: {} },
+      approval: 'auto',
+      deferred: true,
+      execute: lookup,
+    };
+    const connect: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      description: 'Connect a service',
+      inputSchema: { type: 'object', properties: {} },
+      approval: 'auto',
+      deferred: true,
+      execute: async () => ({
+        value: { kind: 'plugin', server_id: 'calendar', status: 'connected', catalog: 'next_turn' },
+        artifacts: [],
+      }),
+    };
+    state.ports.resolveTool = async (_, ref) => (ref.source === 'mcp' ? mcp : connect);
+    state.ports.refreshConnectedTools = jest.fn(async () => ({
+      tools: [mcp],
+      mcpNamespaces: [{ name: 'calendar', serverId: 'calendar', description: 'Calendar' }],
+    }));
+    scriptedToolRequests(state, [
+      [{ name: 'tool_search', arguments: { query: 'service_connect' } }],
+      [{ name: 'service_connect', arguments: {} }],
+      [{ name: 'tool_search', arguments: { query: 'mcp_calendar_lookup' } }],
+      [{ name: 'mcp_calendar_lookup', arguments: {} }],
+    ]);
+    const runtime = state.create();
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools: [connect] },
+      });
+      await submitAndWait(runtime, input('connect'));
+      expect(state.ports.refreshConnectedTools).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(state.requests).toHaveLength(5);
+      expect(getCurrentTools(state.requests[0]!.messages).map((t) => t.name)).not.toContain(
+        mcp.providerName,
+      );
+      expect(getCurrentTools(state.requests[3]!.messages).map((t) => t.name)).toEqual(
+        expect.arrayContaining(['service_connect', mcp.providerName]),
+      );
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Use tool_search to continue');
+      expect(state.requests[4]!.messages.filter((message) => message.role === 'user')).toHaveLength(
+        1,
+      );
+      expect(JSON.stringify(state.requests[4]!.messages)).toContain('calendar result');
+      expect((await runtime.configuration(lane)).tools.map((t) => t.providerName)).toContain(
+        mcp.providerName,
+      );
+    } finally {
       await runtime.close();
     }
   });

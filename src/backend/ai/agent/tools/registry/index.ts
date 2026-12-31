@@ -10,11 +10,23 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/builtInTools/names';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { managedFileResolver, type TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeTool } from '../../runtime';
 import { createAgentConfigurationTools } from '../agent/configuration';
 import { createAgentManagementTools } from '../agent/management';
+import {
+  type ApplicationContext,
+  createHistoryTools,
+  createSessionTools,
+  createModelTools,
+  createSettingsTools,
+  createUsageTools,
+  createWorkspaceTools,
+  createDiagnosticTools,
+  createConnectionTools,
+} from '../application';
 import { type AskUserQuestion, createAskUserQuestionTool } from '../askUserQuestion';
 import { createBrowserTools } from '../browser';
 import {
@@ -57,11 +69,13 @@ import { createSshFileTools } from '../ssh/files';
 import { createSshListConnectionsTool, createSshTool } from '../ssh/terminal';
 import { createTranscribeAudioTool } from '../transcribeAudio';
 import { createDownloadFileTool, createWebTools } from '../web';
+import { createWorkspaceTool } from '../workspace';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolRegistry');
 
 export type BuiltInToolFactoryContext = {
+  readonly application?: ApplicationContext;
   readonly services: SystemCapabilityServices;
   readonly deps: SystemCapabilitySourceDependencies;
   readonly scope: BuiltInToolScope;
@@ -71,7 +85,8 @@ export type BuiltInToolFactoryContext = {
   readonly agentId: string | undefined;
   readonly askUser: AskUserQuestion;
   readonly fileAccess: WorkspaceFileAccess;
-  readonly workspaceName: string | undefined;
+  readonly workspaceTargets?: ReadonlyMap<string, RuntimeTool>;
+  readonly workspaceFolder: FileFolder | null;
   readonly acceptsImages: boolean;
   readonly transcriptionEngine: VoiceEngineId | null;
   readonly readContent: ReturnType<typeof createReadFileContentReader>;
@@ -121,6 +136,33 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'skillInventory',
     capabilities: ['list_installed_skills'],
     create: (ctx) => [createSkillInventoryTool(ctx.deps.skillLibrary, ctx.agentId)],
+  },
+  {
+    id: 'workspaceRuntime',
+    capabilities: ['run_workspace'],
+    delegated: false,
+    async create({ fileAccess, services, workspaceFolder, agentId, resources, workspaceTargets }) {
+      const projects = services.projects;
+      if (!projects) return [];
+      if (fileAccess.folderId ? !workspaceFolder : !projects.sharedLinux?.()) return [];
+      try {
+        if (!(await projects.available(new AbortController().signal))) return [];
+      } catch {
+        logger.warn('Could not read the local workspace environment');
+        return [];
+      }
+      return [
+        createWorkspaceTool(
+          projects,
+          fileAccess,
+          agentId,
+          workspaceFolder?.name,
+          resources.inputFiles,
+          workspaceTargets,
+          services.github,
+        ),
+      ];
+    },
   },
   {
     id: 'editFile',
@@ -249,7 +291,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ctx.fileAccess,
         managedFileResolver,
         ctx.documentParserMode,
-        ctx.workspaceName,
+        ctx.workspaceFolder,
         ctx.acceptsImages,
         ctx.readContent,
       ),
@@ -455,6 +497,60 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ...createSshFileTools(ctx.services.ssh, ctx.sessionId, target, ctx.fileAccess),
       ];
     },
+  },
+  {
+    id: 'appHistory',
+    capabilities: ['history_search', 'history_read'],
+    delegated: false,
+    create: ({ application }) => (application ? createHistoryTools(application) : []),
+  },
+  {
+    id: 'appSession',
+    capabilities: [
+      'session_list',
+      'session_rename',
+      'session_set_model',
+      'session_trash',
+      'session_restore',
+    ],
+    delegated: false,
+    create: ({ application }) => (application ? createSessionTools(application) : []),
+  },
+  {
+    id: 'appModel',
+    capabilities: ['model_list', 'provider_list'],
+    delegated: false,
+    create: ({ application }) => (application ? createModelTools(application) : []),
+  },
+  {
+    id: 'appSettings',
+    capabilities: ['settings_get', 'settings_update'],
+    delegated: false,
+    create: ({ application }) => (application ? createSettingsTools(application) : []),
+  },
+  {
+    id: 'appUsage',
+    capabilities: ['usage_summary'],
+    delegated: false,
+    create: ({ application }) => (application ? createUsageTools(application) : []),
+  },
+  {
+    id: 'appWorkspace',
+    capabilities: ['workspace_get', 'workspace_set'],
+    delegated: false,
+    create: ({ application }) => (application ? createWorkspaceTools(application) : []),
+  },
+  {
+    id: 'appDiagnostic',
+    capabilities: ['diagnose_issue'],
+    delegated: false,
+    create: ({ application }) => (application ? createDiagnosticTools(application) : []),
+  },
+  {
+    id: 'appConnection',
+    capabilities: ['service_connect'],
+    delegated: false,
+    create: ({ application }) => (application ? createConnectionTools(application) : []),
   },
 ];
 

@@ -26,6 +26,7 @@ import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
 import { prepareAgentPrompt } from '../../host/agentSystemPrompt';
+import { selectTurnTools } from '../../host/turnToolPolicy';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
@@ -281,10 +282,10 @@ describe('createSystemCapabilitySource', () => {
         for (const tool of tools) {
           expect(tool).toMatchObject({
             approval: 'auto',
-            deferred: true,
             executionSettingsKey: target.selectionId,
             autoApprovalEligible: false,
           });
+          expect(Boolean(tool.deferred)).toBe(tool.providerName !== 'ssh_execute');
           expect(tool.requiresApproval).toBeUndefined();
         }
       }
@@ -1586,6 +1587,115 @@ describe('createSystemCapabilitySource', () => {
     expect(unknown.value).toMatchObject({ status: 'error' });
   });
 
+  test('shared Linux is offered without a folder, with no Cherry file parameters', async () => {
+    const projects = {
+      sharedLinux: () => true,
+      available: jest.fn(async () => true),
+      execute: jest.fn(),
+    };
+    const tool = (await resolve({}, { projects })).find(
+      (item) => item.providerName === 'run_workspace',
+    );
+    expect(tool?.deferred).toBe(true);
+    expect(Object.keys((tool?.inputSchema as { properties: object }).properties)).toEqual([
+      'action',
+      'args',
+    ]);
+    expect(projects.execute).not.toHaveBeenCalled();
+  });
+
+  test('keeps legacy Linux deferred and omits unavailable runners', async () => {
+    jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
+      id: 'folder-1',
+      parentId: null,
+      name: 'Workspace',
+      createdAt: 1,
+      updatedAt: 1,
+      deletedAt: null,
+    } as never);
+    const projects = { available: jest.fn(async () => false), execute: jest.fn() };
+    expect(capabilityIds(await resolve({}, { projects }))).not.toContain('run_workspace');
+    expect(projects.available).not.toHaveBeenCalled();
+    const scenario = { workspaceFolderId: 'folder-1' };
+    expect(capabilityIds(await resolve(scenario, { projects }))).not.toContain('run_workspace');
+    projects.available.mockResolvedValue(true);
+    const tool = (await resolve(scenario, { projects })).find(
+      (item) => item.providerName === 'run_workspace',
+    );
+    expect(tool).toMatchObject({
+      executionContext: { location: 'local', scope: 'isolated', workingDirectory: '/data/project' },
+      deferred: true,
+      approval: 'ask',
+      autoApprovalEligible: true,
+      effect: 'write',
+    });
+    expect(tool?.requiresApproval).toBeUndefined();
+    expect(Object.keys((tool?.inputSchema as { properties: object }).properties)).toEqual([
+      'action',
+      'args',
+    ]);
+  });
+
+  test.each(['android', 'ios'])(
+    '%s offers a mounted project directly without starting Linux or opening SSH',
+    async (platform) => {
+      const folder = {
+        id: 'folder-1',
+        parentId: null,
+        name: 'Workspace',
+        createdAt: 1,
+        updatedAt: 1,
+        deletedAt: null,
+      };
+      const lookup = jest.spyOn(fileLibraryService, 'folder').mockResolvedValue(folder);
+      const projects = { available: async () => true, execute: jest.fn(), sharedLinux: () => true };
+      const ssh = {
+        isAvailable: () => true,
+        listAgentConnections: jest.fn(),
+        resolveAgentTarget: async () => null,
+        executeForAgent: jest.fn(),
+        filesForAgent: jest.fn(),
+        downloadForAgent: jest.fn(),
+        uploadForAgent: jest.fn(),
+      };
+      const options = { platform, projects, ssh, sessionId: 'conversation' };
+      const tools = await resolve({ workspaceFolderId: 'folder-1' }, options);
+      const local = tools.find((item) => item.providerName === 'run_workspace');
+      expect(local).toMatchObject({
+        executionContext: { location: 'local', scope: 'project', workingDirectory: '/workspace' },
+        deferred: false,
+        approval: 'ask',
+        autoApprovalEligible: true,
+      });
+      expect(local?.description).toContain('start in /workspace');
+      expect(local?.approvalInput?.({ action: 'run', args: ['ls'] })).toMatchObject({
+        projectMounted: true,
+      });
+      expect(tools.filter((item) => item.providerName.startsWith('ssh_'))).toMatchObject([
+        { providerName: 'ssh_list_connections', deferred: true },
+      ]);
+      const unlinked = await resolve({}, options);
+      expect(unlinked.find((item) => item.providerName === 'run_workspace')).toMatchObject({
+        executionContext: { location: 'local', scope: 'shared', workingDirectory: '/data/project' },
+        deferred: true,
+        description: expect.stringContaining('/data/project'),
+      });
+      lookup.mockResolvedValue({ ...folder, name: '' });
+      expect(capabilityIds(await resolve({ workspaceFolderId: folder.id }, options))).toEqual(
+        expect.arrayContaining(['run_workspace', 'list_workspace']),
+      );
+      for (const invalid of [null, { ...folder, deletedAt: 2 }]) {
+        lookup.mockResolvedValue(invalid);
+        const ids = capabilityIds(await resolve({ workspaceFolderId: folder.id }, options));
+        expect(ids).not.toContain('run_workspace');
+        expect(ids).not.toContain('list_workspace');
+      }
+      expect(projects.execute).not.toHaveBeenCalled();
+      expect(ssh.listAgentConnections).not.toHaveBeenCalled();
+      expect(ssh.executeForAgent).not.toHaveBeenCalled();
+    },
+  );
+
   test('exports portable JSON Schemas with object items for every built-in tool', async () => {
     jest.spyOn(fileLibraryService, 'folder').mockResolvedValue({
       id: 'folder-1',
@@ -1614,6 +1724,8 @@ describe('createSystemCapabilitySource', () => {
     const source = createSystemCapabilitySource(
       {
         ...SERVICES,
+        application: { serviceSetup: {} } as NonNullable<SystemCapabilityServices['application']>,
+        projects: { available: async () => true, execute: jest.fn() },
         agentConfiguration: {
           create: jest.fn(),
           get: jest.fn(),
@@ -1713,6 +1825,7 @@ describe('createSystemCapabilitySource', () => {
       documentParserMode: 'builtin',
       model: MODEL,
       resources: TURN_RESOURCES,
+      agentId: 'agent-1',
       workspaceFolderId: 'folder-1',
       resolveUsageAttribution: () => ({
         source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
@@ -1720,6 +1833,35 @@ describe('createSystemCapabilitySource', () => {
       }),
     });
 
+    const applications = tools.filter((tool) =>
+      builtInToolsWithPromptRole('application').has(tool.providerName),
+    );
+    expect(applications).toHaveLength(16);
+    const connection = applications.find((tool) => tool.providerName === 'service_connect')!;
+    expect(connection.requiresApproval?.({ kind: 'provider' })).toBe(false);
+    expect(connection.requiresApproval?.({ kind: 'provider', target: 'openrouter' })).toBe(true);
+    expect(applications.every((tool) => tool.deferred)).toBe(true);
+    const catalog = { tools: applications, pluginGuides: [], mcpNamespaces: [] };
+    expect(selectTurnTools(catalog, 'auto', { delegated: true }).tools).toEqual([]);
+    expect(
+      selectTurnTools(catalog, 'auto', { readOnlyTools: true })
+        .tools.map((tool) => tool.providerName)
+        .sort(),
+    ).toEqual(['model_list', 'provider_list', 'settings_get', 'usage_summary']);
+    expect(
+      selectTurnTools(catalog, 'auto', {})
+        .tools.filter((tool) => tool.approval === 'ask')
+        .map((tool) => tool.providerName)
+        .sort(),
+    ).toEqual([
+      'diagnose_issue',
+      'history_read',
+      'history_search',
+      'session_restore',
+      'session_set_model',
+      'session_trash',
+      'workspace_set',
+    ]);
     const actualNames = new Set(tools.map((tool) => tool.providerName));
     expect(tools.find((tool) => tool.providerName === 'browser_open')).toMatchObject({
       approval: 'ask',
@@ -1761,6 +1903,7 @@ async function resolve(
     acceptsImages?: boolean;
     resources?: TurnToolResources;
     agentConfiguration?: SystemCapabilityServices['agentConfiguration'];
+    projects?: SystemCapabilityServices['projects'];
     desktopDispatch?: SystemCapabilityServices['desktopDispatch'];
   } = {},
 ): Promise<readonly RuntimeTool[]> {
