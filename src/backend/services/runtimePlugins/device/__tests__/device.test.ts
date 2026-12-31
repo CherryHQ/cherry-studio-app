@@ -394,3 +394,178 @@ test('a native cancellation is targeted and cleanup waits for the pending operat
   await expect(device.engine.probe(installation, controller.signal)).rejects.toThrow('cancel');
   expect(probe).not.toHaveBeenCalled();
 });
+
+test.each(['ios', 'android'])(
+  '%s routes only the current job and releases the native listener before reuse',
+  async (platform) => {
+    mockPlatform = platform;
+    const host = platform === 'ios' ? 'ios-jsc' : 'android-v8';
+    const remove = jest.fn();
+    type Listener = (event: { id: string; key: string; request: string }) => void;
+    let send: Listener;
+    const done = Promise.withResolvers<void>();
+    const reply = jest.fn(() => done.resolve());
+    const request = jest.fn(async () => ({
+      status: 200,
+      type: 'text/plain',
+      body: Uint8Array.of(0, 255),
+    }));
+    const run = jest.fn(async (id: string, _data: unknown, job: { connection?: unknown }) => {
+      if (job.connection) {
+        const request = JSON.stringify({ method: 'GET', path: '/call', body: '' });
+        send({ id: 'old', key: 'wrong', request });
+        send({ id, key: 'current', request });
+        await done.promise;
+      }
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({
+      ...binding,
+      reply,
+      execute: run,
+      configuration: () => ({ ...config, environmentVersion: 1, host }),
+      addListener: (_name: string, listener: Listener) => {
+        send = listener;
+        return { remove };
+      },
+    });
+    const { engine } = getRuntimeDevice()!;
+    const job = { kind: 'run' as const, project: installation.key, argv: ['sh'] };
+    expect(engine.connections).toBe(true);
+    await engine.execute(installation, job, signal, { mode: 'tool', request });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(reply).toHaveBeenCalledWith(
+      'current',
+      JSON.stringify({ status: 200, type: 'text/plain', body: 'AP8=' }),
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][2].connection).toBe('tool');
+    await engine.execute(installation, job, signal);
+    expect(run.mock.calls[1][2]).not.toHaveProperty('connection');
+  },
+);
+
+test('cancelling a connected command aborts the pending app operation and drops its late reply', async () => {
+  const controller = new AbortController();
+  const ready = Promise.withResolvers<AbortSignal>();
+  const finish = Promise.withResolvers<void>();
+  const remove = jest.fn();
+  const reply = jest.fn();
+  let send: (event: { id: string; key: string; request: string }) => void;
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    reply,
+    configuration: () => ({ ...config, environmentVersion: 1 }),
+    addListener: (_name: string, listener: typeof send) => {
+      send = listener;
+      return { remove };
+    },
+    cancel: () => finish.resolve(),
+    async execute(id: string) {
+      send({
+        id,
+        key: 'one',
+        request: JSON.stringify({ method: 'GET', path: '/call', body: '' }),
+      });
+      await finish.promise;
+      return { exitCode: null, stdout: '', stderr: '' };
+    },
+  });
+  const { engine } = getRuntimeDevice()!;
+  const command = engine.execute(
+    installation,
+    { kind: 'run', argv: ['sh'], project: installation.key },
+    controller.signal,
+    {
+      mode: 'tool',
+      async request(_method, _path, _body, pending) {
+        ready.resolve(pending);
+        await finish.promise;
+        return { status: 200, type: 'application/json', body: new Uint8Array() };
+      },
+    },
+  );
+  const pending = await ready.promise;
+  controller.abort(new Error('stop'));
+  await expect(command).rejects.toThrow('stop');
+  expect(pending.aborted).toBe(true);
+  expect(reply).not.toHaveBeenCalled();
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test.each(['android', 'ios'] as const)(
+  '%s keeps the authorization and large transfer outside the guest reply',
+  async (platform) => {
+    mockPlatform = platform;
+    const host = platform === 'ios' ? 'ios-jsc' : 'android-v8';
+    let send: (event: { id: string; key: string; request: string }) => void;
+    const startGit = jest.fn(() => true);
+    const remove = jest.fn();
+    const secret = 'never-return-this-header';
+    const replies: string[] = [];
+    const finished = Promise.withResolvers<void>();
+    const verified = Promise.withResolvers<void>();
+    const verify = jest.fn(async () => ({
+      status: 504,
+      type: 'text/plain',
+      body: new TextEncoder().encode('GitHub fetch timed out.'),
+    }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({
+      ...binding,
+      configuration: () => ({ ...config, environmentVersion: 1, host }),
+      addListener: (_name: string, listener: typeof send) => {
+        send = listener;
+        return { remove };
+      },
+      startGit,
+      reply(_key: string, value: string) {
+        replies.push(value);
+        (replies.length === 1 ? finished : verified).resolve();
+      },
+      async execute(id: string) {
+        send({
+          id,
+          key: 'open',
+          request: JSON.stringify({
+            method: 'POST',
+            path: '/org/game/git-upload-pack',
+            length: 34 * 1024 ** 2,
+            body: 'AP8=',
+          }),
+        });
+        await finished.promise;
+        send({ id, key: 'check', request: JSON.stringify({ status: -1, type: '' }) });
+        await verified.promise;
+        return { exitCode: 128, stdout: '', stderr: 'RPC failed' };
+      },
+    });
+    const { engine } = getRuntimeDevice()!;
+    const result = await engine.execute(
+      installation,
+      { kind: 'run', project: installation.key, argv: ['git'] },
+      signal,
+      {
+        mode: 'git',
+        async request(_method, _path, prefix) {
+          expect(prefix).toEqual(Uint8Array.of(0, 255));
+          return {
+            url: 'https://github.com/org/game.git/git-upload-pack',
+            headers: { Authorization: secret },
+            verify,
+          };
+        },
+      },
+    );
+    expect(startGit).toHaveBeenCalledWith(
+      'open',
+      'https://github.com/org/game.git/git-upload-pack',
+      { Authorization: secret },
+      34 * 1024 ** 2,
+    );
+    expect(verify).toHaveBeenCalledWith(-1, '');
+    expect(replies.map((v) => JSON.parse(v).status)).toEqual([100, 504]);
+    expect(JSON.stringify(replies)).not.toContain(secret);
+    expect(result.stderr).toContain('GitHub fetch timed out.');
+    expect(remove).toHaveBeenCalledTimes(1);
+  },
+);

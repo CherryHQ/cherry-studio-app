@@ -18,7 +18,10 @@ import { denyUnless } from '@/backend/data/services/managedResources';
 import { mcpServerService } from '@/backend/data/services/mcpServer';
 import {
   createBuiltInMcpClient,
+  createGithubGitConnection,
   getBuiltInMcpToolEffect,
+  getPluginCatalogFilter,
+  type GithubGitAccess,
   PluginAuthorizationManager,
   isBuiltInMcpToolAllowed,
   type PluginToolCatalog,
@@ -773,6 +776,41 @@ export class McpRuntimeService extends BaseService implements McpModule {
       });
   }
 
+  githubConnection(serverId: string, binding: string, repository: string, access: GithubGitAccess) {
+    return createGithubGitConnection(
+      repository,
+      access,
+      this.pluginAuthorizations,
+      async (tool, signal) => {
+        const server = await mcpServerService.getById(serverId);
+        const state = this.runtimeStates.get(serverId);
+        if (
+          !state ||
+          !server.isEnabled ||
+          server.origin !== 'builtin' ||
+          server.builtinId !== 'github' ||
+          !server.authorizationId ||
+          server.disabledTools.includes(tool) ||
+          !isSameMcpConnectionConfig(state.connectionConfig, toMcpConnectionConfig(server)) ||
+          (await this.getConnectionKey(state)) !== binding ||
+          !this.isCurrentState(state)
+        )
+          throw unavailableToolError();
+        // A restored listing can advertise a tool that the service has since withdrawn.
+        if (state.refresh) await raceAbort(state.refresh, signal);
+        if (state.catalog?.source === 'stored') await this.fetchTools(server, state, { signal });
+        if (
+          !this.isCurrentState(state) ||
+          !state.catalog?.tools.some(
+            (entry) => entry.name === tool && mcpToolVisible(entry, 'model'),
+          )
+        )
+          throw unavailableToolError();
+        return server.authorizationId;
+      },
+    );
+  }
+
   /** Adapt an already selected catalog without reading Agent bindings or injecting the Host. */
   createRuntimeTools(selections: readonly McpRuntimeToolSelection[]): RuntimeTool[] {
     return createMcpRuntimeTools(selections, {
@@ -907,6 +945,11 @@ export class McpRuntimeService extends BaseService implements McpModule {
         this.getConnectionKey(state),
       ]);
       if (!stored || stored.connectionKey !== key || !this.isCurrentState(state)) return;
+      if (
+        server.origin === 'builtin' &&
+        stored.pluginFilter !== getPluginCatalogFilter(server.builtinId)
+      )
+        return;
       state.prompts ??= stored.prompts;
       if (state.catalog) return;
       state.catalog = {
@@ -1519,7 +1562,7 @@ export class McpRuntimeService extends BaseService implements McpModule {
     server: McpServer,
     state: ServerRuntimeState,
     catalog: PluginToolCatalog,
-    // Bundled plugin catalogs change only with their grant, which invalidates the server.
+    // A bundled catalog also depends on the tools requested by this version of the app.
     expiresAt = Number.MAX_SAFE_INTEGER,
     protocol?: McpServerRuntimeSummary['protocol'],
   ): Promise<ListToolsResult['tools']> {
@@ -1547,6 +1590,9 @@ export class McpRuntimeService extends BaseService implements McpModule {
       if (!this.isCurrentState(state)) return rawTools;
       await writeMcpToolCatalog({
         connectionKey,
+        ...(server.origin === 'builtin' && {
+          pluginFilter: getPluginCatalogFilter(server.builtinId),
+        }),
         discoveredAt,
         expiresAt,
         serverId: server.id,

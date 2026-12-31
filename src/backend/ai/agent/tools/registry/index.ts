@@ -73,6 +73,7 @@ export type BuiltInToolFactoryContext = {
   readonly agentId: string | undefined;
   readonly askUser: AskUserQuestion;
   readonly fileAccess: WorkspaceFileAccess;
+  readonly workspaceTargets?: ReadonlyMap<string, RuntimeTool>;
   readonly workspaceFolder: FileFolder | null;
   readonly acceptsImages: boolean;
   readonly transcriptionEngine: VoiceEngineId | null;
@@ -128,7 +129,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'workspaceRuntime',
     capabilities: ['run_workspace'],
     delegated: false,
-    async create({ fileAccess, services, workspaceFolder, agentId, resources }) {
+    async create({ fileAccess, services, workspaceFolder, agentId, resources, workspaceTargets }) {
       const projects = services.projects;
       if (!projects) return [];
       if (fileAccess.folderId ? !workspaceFolder : !projects.sharedLinux?.()) return [];
@@ -145,6 +146,8 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
           agentId,
           workspaceFolder?.name,
           resources.inputFiles,
+          workspaceTargets,
+          services.github,
         ),
       ];
     },

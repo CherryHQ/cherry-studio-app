@@ -293,6 +293,30 @@ test.each([
   },
 );
 
+test('the host supports plugin replies before startup and scopes connections to each resumed command', async () => {
+  const { scope, request, result, vm } = hostFixture();
+  const run = jest.spyOn(vm, 'exec');
+  expect(typeof scope.workspaceReply).toBe('function');
+  expect(scope.workspaceGitStream).toBe(true);
+  request.operation.connection = 'tool';
+  scope.workspaceStart(request);
+  request.projectLength = (await result()).length;
+  request.operation.connection = 'git';
+  expect(scope.workspaceResume(JSON.stringify(request))).toBe(true);
+  request.projectLength = (await result()).length;
+  delete request.operation.connection;
+  expect(scope.workspaceResume(request)).toBe(true);
+  await result();
+  const envs = run.mock.calls
+    .filter(([program]) => program === 'node')
+    .map(([, , options]) => options.env);
+  expect(envs[0]).toHaveProperty('CHERRY_URL');
+  expect(envs[1]).toHaveProperty('GIT_CONFIG_COUNT');
+  expect(envs[1]).not.toHaveProperty('CHERRY_URL');
+  expect(envs[2]).not.toHaveProperty('GIT_CONFIG_COUNT');
+  expect(envs[2]).not.toHaveProperty('CHERRY_URL');
+});
+
 test('one kernel, fresh project mounts and no extra journal bytes for a clean sync', async () => {
   const { scope, request, result, steps, vm } = hostFixture();
   vm.mount = async (_, files) => {

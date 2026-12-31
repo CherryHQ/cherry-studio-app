@@ -12,7 +12,7 @@ import { RuntimePluginError } from '@/shared/contracts/runtimePlugins';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
-import type { Installation, RuntimePluginEngine } from './device';
+import type { Installation, RuntimePluginEngine, WorkspaceConnection } from './device';
 import type { ProjectJob, ProjectResult } from './projects';
 
 const path = z.string().min(1);
@@ -45,13 +45,19 @@ export async function executeProject(
   installation: Installation,
   operation: Parameters<RuntimePluginEngine['execute']>[1],
   signal: AbortSignal,
+  connection?: WorkspaceConnection,
 ) {
   if (
     !engine.projectFiles ||
     (operation.kind === 'run' && operation.mount && !operation.mount.detached)
   )
-    return engine.execute(installation, operation, signal);
-  const result = await engine.execute(installation, { ...operation, compact: true }, signal);
+    return engine.execute(installation, operation, signal, connection);
+  const result = await engine.execute(
+    installation,
+    { ...operation, compact: true },
+    signal,
+    connection,
+  );
   if (!result.compaction) return result;
   try {
     const { pendingLength, compaction } = Checkpoint.parse(result);
@@ -83,6 +89,7 @@ export async function runMountedProject({
   attachments,
   tools,
   job,
+  connection,
   signal,
 }: {
   engine: RuntimePluginEngine;
@@ -93,6 +100,7 @@ export async function runMountedProject({
   folderKey?: string;
   attachments: readonly FileAttachmentFact[];
   tools: string[];
+  connection?: WorkspaceConnection;
   job: Extract<ProjectJob, { kind: 'run' }>;
   signal: AbortSignal;
 }): Promise<ProjectResult> {
@@ -137,6 +145,7 @@ export async function runMountedProject({
         },
       },
       signal,
+      connection,
     );
     signal.throwIfAborted();
     const result = { stdout, stderr, exitCode };

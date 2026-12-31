@@ -92,6 +92,7 @@ function setup(restore?: (hash: string) => Promise<void>) {
         target,
         fingerprint,
         sharedLinux,
+        connections: sharedLinux,
         projectFiles,
         verifiesImages,
         snapshots,
@@ -133,6 +134,23 @@ describe('Cherry project mount', () => {
   };
   beforeEach(() => {
     jest.mocked(openWorkspaceFiles).mockResolvedValue(tree);
+  });
+
+  test('forwards a connection outside the disk request only for the connected command', async () => {
+    const { create, execute } = setup();
+    const runtime = create('engine', true, true);
+    const jobConnection = { mode: 'git' as const, request: jest.fn() };
+    await runtime.install(selection, signal);
+    await runtime.execute('orders', job, signal, [], jobConnection);
+    await runtime.execute(null, job, signal, [], jobConnection);
+    await runtime.execute('other', job, signal);
+    expect(execute.mock.calls.map((args) => args[3])).toEqual([
+      jobConnection,
+      jobConnection,
+      undefined,
+    ]);
+    for (const [, operation] of execute.mock.calls)
+      expect(operation).not.toHaveProperty('connection');
   });
 
   test('the shared disk recovers first and exposes the correct dependency volume and attachments', async () => {

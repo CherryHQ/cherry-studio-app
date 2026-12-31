@@ -21,6 +21,9 @@ import {
   type RuntimeRelease,
   type RuntimeTarget,
 } from '../catalog';
+import { withConnection, type WorkspaceConnection } from './connection';
+
+export type { WorkspaceConnection } from './connection';
 
 const logger = loggerService.withContext('WorkspaceRunner');
 
@@ -38,7 +41,9 @@ export type RuntimePluginEngine = {
     installation: Installation,
     operation: WorkspaceOperation,
     signal: AbortSignal,
+    connection?: WorkspaceConnection,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
+  connections?: boolean;
   sharedLinux?: boolean;
   projectFiles?: boolean;
   /** Verifies all four immutable inputs on the open handles, including published probes. */
@@ -172,13 +177,14 @@ export function getRuntimeDevice() {
 
   const engine: RuntimePluginEngine = {
     sharedLinux,
+    connections: sharedLinux && !!native.addListener && !!native.reply,
     verifiesImages: parsed.data.verifiesImages === true,
     snapshots: sharedLinux && parsed.data.snapshotVersion === 1,
     projectFiles: sharedLinux && (projectProtocol === 2 || projectProtocol === 3),
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
     releaseWorkspace: () => native.releaseWorkspace?.(),
-    execute: async (installation, operation, signal) => {
+    execute: async (installation, operation, signal, connection) => {
       if (operation.kind === 'run' && operation.mount && !sharedLinux)
         throw new RuntimePluginError('unavailable');
       // Bundled hosts through build 392 expect an empty files array and the explicit
@@ -217,6 +223,17 @@ export function getRuntimeDevice() {
         }
       }
       const { hotspots, lifecycle, ...result } = await invoke(signal, (id) => {
+        if (connection) {
+          if (!engine.connections || request.kind !== 'run')
+            throw new RuntimePluginError('unavailable');
+          return withConnection(native, id, connection, signal, () =>
+            native.execute(id, input, {
+              ...request,
+              connection: connection.mode,
+              environmentVersion: 1,
+            }),
+          );
+        }
         if (!sharedLinux || request.kind === 'extend') return native.execute(id, input, request);
         return native.execute(id, input, { ...request, environmentVersion: 1 });
       });

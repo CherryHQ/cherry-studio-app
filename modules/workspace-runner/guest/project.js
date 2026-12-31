@@ -1,3 +1,4 @@
+import { connectionEnv } from './connection.js';
 import { mountDirectory } from './directory.js';
 import { runInstaller } from './installer.js';
 
@@ -49,6 +50,7 @@ export async function executeProject(vm, job, signal, handles, report = () => {}
     signal,
     maxBuffer: 131072,
     env: {
+      ...(job.connection && connectionEnv(job.connection)),
       // A generated script in /tmp resolves require() from its own path, even with cwd=/workspace.
       NODE_PATH:
         (project && job.folderKey ? '/workspace/node_modules:' : '') + shared + '/node_modules',

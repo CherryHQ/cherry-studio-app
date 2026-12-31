@@ -178,6 +178,21 @@ describe('dockPresentation', () => {
       toolName: 'run_workspace',
       input: { projectName: 'Game', action: 'run', args: ['node', 'build game.mjs'] },
     };
+    expect(
+      summarizeToolApproval(
+        {
+          ...request,
+          input: {
+            ...request.input,
+            destination: 'Search repositories',
+            connection: { name: 'github:search_repositories', input: '{"query":"game"}' },
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      text: 'Search repositories · github:search_repositories · {"query":"game"}\nnode "build game.mjs"',
+    });
     expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(/^Game · /);
     expect(summarizeToolApproval(request, identityT)).toMatchObject({
       kind: 'code',

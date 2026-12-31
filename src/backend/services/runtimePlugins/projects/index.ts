@@ -8,6 +8,7 @@ import { safeParseJson } from '@/shared/utils/safeParseJson';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { RuntimePluginPinSchema } from '../catalog';
+import type { WorkspaceConnection } from '../device';
 
 const Selection = z.strictObject({
   catalog: z.string().regex(/^[0-9a-f]{64}$/),
@@ -59,12 +60,14 @@ export interface ProjectRunner {
   supported?(): boolean;
   sharedLinux?(): boolean;
   projectFiles?(): boolean;
+  connections?(): boolean;
   available(signal: AbortSignal): Promise<boolean>;
   execute(
     folderId: string | null,
     job: ProjectJob,
     signal: AbortSignal,
     attachments?: readonly FileAttachmentFact[],
+    connection?: WorkspaceConnection,
   ): Promise<ProjectResult>;
 }
 

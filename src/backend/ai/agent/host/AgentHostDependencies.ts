@@ -320,6 +320,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       trash: this.trash,
       browser: this.browser,
       ssh: this.ssh,
+      github: (...args) => this.mcpRuntime.githubConnection(...args),
       desktopDispatch: this.remoteAgent && {
         connections: desktopConnectionService,
         remoteAgent: this.remoteAgent,

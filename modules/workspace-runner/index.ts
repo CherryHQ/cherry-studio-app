@@ -41,6 +41,8 @@ export type WorkspaceOperation = {
   | {
       kind: 'run';
       argv: string[];
+      /** The app retains the handler and credentials. Only the transport mode enters Linux. */
+      connection?: 'git' | 'tool';
       mount?: WorkspaceMount;
     }
   | { kind: 'extend' }
@@ -51,6 +53,13 @@ export type WorkspaceOperation = {
 export interface NativeWorkspaceRunner {
   /** Local build and channel metadata only. No engine load, network or storage mutation. */
   configuration(): unknown;
+  addListener?(
+    event: 'onWorkspaceRequest',
+    listener: (event: { id: string; key: string; request: string }) => void,
+  ): { remove(): void };
+  /** Configure the waiting native HTTP stream. No credentials cross into the Linux host. */
+  startGit?(key: string, url: string, headers: Record<string, string>, length: number): boolean;
+  reply?(key: string, response: string): void;
   memoryInfo?(): NonNullable<WorkspaceInstallation['memory']> | null;
   /** Android exposes a seekable copy of a signed app asset at its digest. */
   restoreBundledAsset?(sha256: string): Promise<void>;

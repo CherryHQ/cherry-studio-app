@@ -15,7 +15,10 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,6 +79,7 @@ class WorkspaceRunnerModule : Module() {
   private var application: Context? = null
   private var active: String? = null
   private var worker: Thread? = null
+  private var reply: Pair<String, CompletableFuture<String>>? = null
   private var activeEngine: WorkspaceV8? = null
   // Accessed only on the serial engine executor.
   private var lastRelease: String? = null
@@ -97,6 +101,24 @@ class WorkspaceRunnerModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("WorkspaceRunner")
+    Events("onWorkspaceRequest")
+    Function("startGit") { key: String, url: String, headers: Map<String, String>, length: Double ->
+      synchronized(lock) {
+        val engine = activeEngine
+        if (disposed || reply?.first != key || worker?.isInterrupted != false ||
+          engine == null || !engine.expectsGit || engine.git != null) false
+        else {
+          val stream = WorkspaceGit(url, headers, length.toLong())
+          engine.git = stream
+          stream.start()
+          true
+        }
+      }
+    }
+    Function("reply") { key: String, response: String ->
+      synchronized(lock) { reply?.takeIf { it.first == key }?.second?.complete(response) }
+      Unit
+    }
     Function("configuration") {
       val context = appContext.reactContext
       if (context == null || Build.VERSION.SDK_INT < 37 || !Build.SUPPORTED_ABIS.contains("arm64-v8a")) null
@@ -138,9 +160,26 @@ class WorkspaceRunnerModule : Module() {
     }
   }
 
+  private fun exchange(id: String, request: String): String {
+    val key = UUID.randomUUID().toString()
+    val pending = CompletableFuture<String>()
+    synchronized(lock) {
+      check(!disposed && active == id && !Thread.currentThread().isInterrupted)
+      reply = key to pending
+    }
+    try {
+      sendEvent("onWorkspaceRequest", mapOf("id" to id, "key" to key, "request" to request))
+      // Only the dedicated Wasm worker waits. Cancellation interrupts get().
+      return pending.get(11, TimeUnit.MINUTES)
+    } finally {
+      synchronized(lock) { reply = null }
+    }
+  }
+
   private fun interrupt() {
     worker?.let {
       it.interrupt()
+      activeEngine?.git?.close()
       activeEngine?.cancel()
     }
   }
@@ -197,7 +236,20 @@ class WorkspaceRunnerModule : Module() {
           WorkspaceFiles(channel.root, channel.bundledRoot, channel.hosts, context.filesDir.canonicalFile) { hash ->
             channel.restoreBundledAsset(context, hash)
           }.use { files ->
-            val value = files.run(engine, mode, JSONObject(installation), operation?.let { JSONObject(it) })
+            if (operation?.get("connection") != null) {
+              engine.expectsGit = operation["connection"] == "git"
+              engine.exchange = WorkspaceV8.Exchange { message ->
+                val request = if (message == "git-response") checkNotNull(engine.git).head() else message
+                exchange(id, request)
+              }
+            }
+            val value = try {
+              files.run(engine, mode, JSONObject(installation), operation?.let { JSONObject(it) })
+            } finally {
+              engine.expectsGit = false
+              engine.exchange = null
+              engine.closeGit()
+            }
             reusable = files.canResume()
             val lifecycle = (value as? JSONObject)?.optJSONObject("lifecycle")
             if (restart != null && lifecycle != null && lifecycle.optString("kernel") != "resumed") {

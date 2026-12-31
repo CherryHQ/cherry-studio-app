@@ -3988,6 +3988,63 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test('a connected workspace write queues with direct writes to the same plugin and project', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const plugin: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'github', rawToolName: 'issue_write' },
+      providerName: 'mcp_github_issue_write',
+      displayName: 'Edit issue',
+      description: '',
+      inputSchema: {},
+      effect: 'write',
+      approval: 'auto',
+      async execute({ toolCallId }) {
+        starts.push(toolCallId);
+        if (toolCallId === 'direct') await release.promise;
+        return { value: true, artifacts: [] };
+      },
+    };
+    const workspace: RuntimeTool = {
+      ...plugin,
+      ref: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      connectionTarget: (input) => (input === 'connected' ? plugin : undefined),
+    };
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [plugin, workspace],
+          pluginGuides: [],
+          unavailableServerIds: [],
+        }),
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const direct = await state.execution()!.resolveTool(turn.identity, plugin.ref, signal);
+      const local = await state.execution()!.resolveTool(turn.identity, workspace.ref, signal);
+      const run = (tool: RuntimeTool, id: string) =>
+        tool.execute({ toolCallId: id, input: id, signal, turnId: turn.identity.turnId });
+      const writes = [
+        run(direct, 'direct'),
+        run(local, 'connected'),
+        run(local, 'plain'),
+        run(direct, 'later'),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(starts).toEqual(['direct']);
+      release.resolve();
+      await Promise.all(writes);
+      expect(starts[1]).toBe('connected');
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
   test('serializes MCP writes per agent and server while other servers run concurrently', async () => {
     const starts: string[] = [];
     const release = Promise.withResolvers<void>();

@@ -81,10 +81,44 @@ Commands and npm/pip installs follow the Agent's existing approval policy. Manua
 are scoped to the Agent, folder and action. They do not travel with the disk. Pre-shared clients
 retain offline per-folder execution without access to Cherry files.
 
-The model supplies only an action and arguments. The backend supplies the selected folder
-and current message's validated attachments. A manual approval shows the captured folder name
-and literal arguments. The command runs as Linux root. With no folder it starts in
+The model supplies an action and arguments and may name a connection for a run. The backend
+supplies the selected folder and current message's validated attachments. A manual approval
+shows the captured folder name and literal arguments. The command runs as Linux root. With no folder it starts in
 `/data/project`. System changes and downloads there persist across chats and folders.
+
+### App-managed connections
+
+A connected run uses the Agent's existing approval mode once. Its manual preview includes the
+destination and operation. An approval remembered for a plain Linux command cannot authorize
+a connected run. Each turn binds the enabled built-in plugin tools after tool policy and workflow
+selection. Switching the selected plugin account invalidates a pending decision. Unrelated
+plugins leave ordinary workspace approvals intact. Native builds without the request and
+reply bridge retain the original command schema. Both platforms check that the signed host
+can reply before starting or resuming a connected command.
+
+- For a plugin operation, supply `connection` with a `name` such as `github:search_repositories`
+  and optional JSON object arguments encoded as a string in `input`, such as `{"query":"game"}`.
+  In a shell, `wget -qO- "$CHERRY_URL"` triggers that operation once and reads its JSON result.
+  The guest cannot supply different arguments. Check the result before using the output.
+  Files saved by a plugin appear on the next mount.
+- For GitHub, use `{"name":"git:owner/repo"}` for clone or fetch and `{"name":"push:owner/repo"}`
+  for push with the original remote. See [GitHub authorization](../../../../docs/guides/github-plugin-authorization.md).
+  Git needs to be installed in Alpine. Use the plugin for GitHub API calls.
+
+The virtual address is intercepted by the guest network. There is no listening phone port.
+Only a transport mode reaches the native job. The worker exchanges one request and reply at a
+time, identified by job and request. For Git, this exchange carries the URL path, length,
+two negotiation bytes and response metadata. The plugin configures only the waiting native
+transfer with the authorized headers. The signed host uses a separate binary handle for the
+body. A retained host must support streaming to run a connected Git command.
+Completion and cancellation close the transfer and detach the handler. Commands
+can persist returned data in Linux. Plugin credentials stay in Cherry and never enter the
+guest, its disk, or its installer snapshot. A local failure cannot roll back a remote write.
+Direct and connected writes to the same plugin server share the Agent's write queue. An
+exception from the plugin stays on the tool result even if the shell exits successfully or
+the project fails to save. Verify remote state after an ambiguous failure.
+
+### Project files
 
 Clients with project protocol 2 or 3 mount this message's attachments read-only at `/attachments`
 during a run. A linked command starts in a fresh read-write `/workspace`. Cherry owns project

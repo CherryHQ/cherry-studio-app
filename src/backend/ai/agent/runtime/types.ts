@@ -351,6 +351,8 @@ export type RuntimeTool = {
   autoApprovalEligible?: boolean;
   /** Refuse before approval until a trusted instruction section with this key is in context. */
   requiredInstructions?: { key: string; refusal: string };
+  /** A combined call inherits the selected connection’s workflow and failure group. */
+  connectionTarget?: (input: RuntimeJsonValue) => RuntimeTool | undefined;
   /** Turn-local guidance for command tools. Does not grant access or control discovery. */
   executionContext?:
     | { location: 'local'; scope: 'project' | 'shared' | 'isolated'; workingDirectory: string }

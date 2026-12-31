@@ -72,6 +72,7 @@ import {
 import { collectRegisteredBuiltInTools } from '../registry';
 import type { SshToolAccess } from '../ssh/terminal';
 import { createWebTools, type WebSearchToolDependencies } from '../web';
+import type { GithubConnection } from '../workspace/connections';
 import {
   type ApprovedOperationRead,
   type OperationScopeMode,
@@ -115,6 +116,7 @@ export type SystemCapabilitySource = {
   }): Promise<readonly RuntimeTool[]>;
   /** The tools this turn may use; empty when the model cannot call any. */
   getTools(input: {
+    workspaceTargets?: ReadonlyMap<string, RuntimeTool>;
     workspaceFolderId?: string | null;
     sessionId?: string;
     agentId?: string;
@@ -163,6 +165,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  */
 export type SystemCapabilityServices = {
   projects?: ProjectRunner;
+  github?: GithubConnection;
   mcpManagement?: McpManagementAccess;
   voice?: Pick<VoiceModule, 'getReadyTranscriptionEngine' | 'transcribeAudio'>;
   browser?: BrowserAccess;
@@ -208,6 +211,7 @@ export function createSystemCapabilitySource(
       );
     },
     async getTools({
+      workspaceTargets,
       workspaceFolderId,
       sessionId,
       agentId,
@@ -249,6 +253,7 @@ export function createSystemCapabilitySource(
       const folder = workspaceFolderId ? await fileAccess.library.folder(workspaceFolderId) : null;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
       const catalog = await collectRegisteredBuiltInTools({
+        workspaceTargets,
         services,
         deps,
         scope,

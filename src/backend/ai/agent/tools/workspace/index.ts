@@ -7,6 +7,13 @@ import type { ManagedFileFact } from '../../resources/managedFileResolver';
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
 import { toRuntimeInputSchema } from '../runtimeToolSchema';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
+import {
+  connectWorkspace,
+  connectionSchema,
+  findWorkspaceTarget,
+  type GithubConnection,
+  type PluginOutput,
+} from './connections';
 
 const schema = z.strictObject({
   action: z.enum(['run', 'npm', 'pip']),
@@ -17,6 +24,8 @@ const schema = z.strictObject({
       'For run, the program and literal arguments. For npm or pip, batch all known compatible dependencies for that manager in one call, one package spec per item (e.g. ["is-number@7", "yocto-queue"]).',
     ),
 });
+
+const connectedSchema = schema.extend({ connection: connectionSchema.optional() });
 
 function error(code: string): RuntimeToolResult {
   return { value: { status: 'error', code }, artifacts: [] };
@@ -30,9 +39,16 @@ export function createWorkspaceTool(
   agentId?: string,
   workspaceName?: string,
   inputFiles?: ReadonlyMap<string, ManagedFileFact>,
+  targets?: ReadonlyMap<string, RuntimeTool>,
+  github?: GithubConnection,
 ): RuntimeTool {
   const { folderId } = access;
   const shared = projects.sharedLinux?.() === true;
+  const connections = shared && targets && projects.connections?.() ? targets : undefined;
+  function parse(input: unknown): ReturnType<typeof connectedSchema.safeParse> {
+    if (!connections) return schema.safeParse(input);
+    return connectedSchema.safeParse(input);
+  }
   const mounted = shared && !!folderId;
   const projectFiles = shared && projects.projectFiles?.() === true;
   const cwd = mounted ? '/workspace' : '/data/project';
@@ -55,6 +71,9 @@ export function createWorkspaceTool(
     displayName: 'Run in workspace',
     description: shared
       ? `On-device Alpine Linux with root and network access. Commands start in ${cwd}. Use relative paths and sh -c for scripts. System changes persist across chats and folders. Group dependencies into one npm or pip call per manager instead of installing packages one by one. ` +
+        (connections
+          ? 'Use connection for an enabled Cherry plugin or Git operations through the GitHub plugin. Load the plugin workflow first. Keep credentials in Cherry and avoid separate CLI logins. '
+          : '') +
         (attachments.length
           ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
           : '') +
@@ -69,19 +88,32 @@ export function createWorkspaceTool(
             'Use published.files[].fileEntryId for file tools or mini_app_pack.'
           : 'No Cherry folder is mounted. Downloads persist across chats. Ask to link a folder only for tasks that need project files.')
       : 'Run offline in the persistent /data/project of this older Linux environment. This version cannot mount Cherry files. Only npm and pip actions go online.',
-    inputSchema: toRuntimeInputSchema(schema),
+    inputSchema: toRuntimeInputSchema(connections ? connectedSchema : schema),
+    ...(connections
+      ? {
+          connectionTarget(input) {
+            const parsed = connectedSchema.safeParse(input);
+            if (parsed.success && parsed.data.connection)
+              return findWorkspaceTarget(connections, parsed.data.connection.name);
+          },
+        }
+      : {}),
     effect: 'write',
     approval: 'ask',
     sessionApproval(input) {
-      const parsed = schema.safeParse(input);
-      return parsed.success ? JSON.stringify([agentId, parsed.data.action]) : undefined;
+      const parsed = parse(input);
+      if (!parsed.success || parsed.data.connection) return;
+      return JSON.stringify([agentId, parsed.data.action]);
     },
     approvalInput(input) {
-      const parsed = schema.safeParse(input);
+      const parsed = parse(input);
       if (!parsed.success) return input;
       const run = parsed.data.action === 'run';
+      const connection = parsed.data.connection;
+      const target = connection && connections && findWorkspaceTarget(connections, connection.name);
       return {
         ...parsed.data,
+        ...(target ? { destination: target.displayName } : {}),
         ...(mounted && run ? { projectMounted: true } : {}),
         ...(mounted && workspaceName && (run || projectFiles)
           ? { projectName: workspaceName }
@@ -89,8 +121,9 @@ export function createWorkspaceTool(
         ...(run && attachments.length ? { attachments: attachments.map(({ name }) => name) } : {}),
       };
     },
-    async execute({ input, signal }): Promise<RuntimeToolResult> {
-      const parsed = schema.safeParse(input);
+    async execute(call): Promise<RuntimeToolResult> {
+      const { input, signal } = call;
+      const parsed = parse(input);
       if (!parsed.success || (!folderId && !shared)) return error('invalid_input');
       const { action, args } = parsed.data;
       signal.throwIfAborted();
@@ -98,68 +131,74 @@ export function createWorkspaceTool(
         const folder = await access.library.folder(folderId);
         if (!folder || folder.deletedAt !== null) return error('workspace_unavailable');
       }
+      const plugin: PluginOutput = { artifacts: [] };
+      const request = parsed.data.connection;
+      const connection =
+        action === 'run' && connections && request
+          ? connectWorkspace(request, connections, call, github, plugin)
+          : undefined;
+      if (request && !connection)
+        return {
+          value: {
+            status: 'error',
+            code: 'connection_unavailable',
+            message:
+              'No command ran. Check the connected plugin, its enabled tools and the requested arguments in Cherry. Never ask for credentials or run a separate login.',
+          },
+          artifacts: [],
+        };
       let result;
+      const job =
+        action === 'run'
+          ? { kind: 'run' as const, argv: args }
+          : { kind: 'install' as const, manager: action, packages: [...new Set(args)] };
       try {
-        result = await projects.execute(
-          folderId,
-          action === 'run'
-            ? { kind: 'run', argv: args }
-            : { kind: 'install', manager: action, packages: [...new Set(args)] },
-          signal,
-          ...(action === 'run' && attachments.length ? ([attachments] as const) : []),
-        );
+        result = connection
+          ? await projects.execute(folderId, job, signal, attachments, connection)
+          : await projects.execute(
+              folderId,
+              job,
+              signal,
+              ...(action === 'run' && attachments.length ? ([attachments] as const) : []),
+            );
       } catch (cause) {
         signal.throwIfAborted();
         if (!(cause instanceof RuntimePluginError)) throw cause;
+        let message;
         if (cause.code === 'project-dependencies' && mounted && action === 'npm')
-          return {
-            value: {
-              status: 'error',
-              code: cause.code,
-              message:
-                'The linked project already owns node_modules. No packages were installed. Use the run action with npm install in /workspace to update the project directly. Do not retry the npm shortcut.',
-            },
-            artifacts: [],
-          };
+          message =
+            'The linked project already owns node_modules. No packages were installed. Use the run action with npm install in /workspace to update the project directly. Do not retry the npm shortcut.';
         if (cause.code === 'conflict' && mounted && action === 'run')
-          return {
-            value: {
-              status: 'error',
-              code: 'conflict',
-              message:
-                'The project changed. No Cherry files were published. Inspect current files before deciding how to proceed. Do not replay the command automatically.',
-            },
-            artifacts: [],
-          };
+          message =
+            'The project changed. No Cherry files were published. Inspect current files before deciding how to proceed. Do not replay the command automatically.';
         if (cause.code === 'failed')
-          return {
-            value: {
-              status: 'error',
-              code: cause.code,
-              message:
-                'The phone could not complete the Linux operation. Check the environment and current files before retrying. Do not replay automatically.',
-            },
-            artifacts: [],
-          };
-        return error(cause.code);
+          message =
+            'The phone could not complete the Linux operation. Check the environment and current files before retrying. Do not replay automatically.';
+        return {
+          ...plugin,
+          value: { status: 'error', code: cause.code, ...(message && { message }) },
+        };
       }
       signal.throwIfAborted();
       return {
+        ...plugin,
         value: {
           ...result,
           ...(mounted && projectFiles && action !== 'run' && result.exitCode === 0
             ? { nextRun: { cwd, program: action === 'npm' ? 'node' : 'python3' } }
             : {}),
         },
-        artifacts:
-          result.published?.files
+        artifacts: [
+          ...plugin.artifacts,
+          ...(result.published?.files
             .filter(({ path }) => !path.split('/').includes('.git'))
-            .map(({ fileEntryId, mediaType, path }) => ({
+            .map<RuntimeToolResult['artifacts'][number]>(({ fileEntryId, mediaType, path }) => ({
               ref: { kind: 'managed-file', fileEntryId },
               mediaType,
               name: path.split('/').at(-1)!,
               kind: 'created',
-            })) ?? [],
+            })) ?? []),
+        ],
       };
     },
   };
