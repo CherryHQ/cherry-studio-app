@@ -250,6 +250,31 @@ upstream includes this private storage root. Changes to the patch select
 The installed-source check runs locally and in full CI. Verify first download, cancellation,
 retry, deletion and download after deletion in a new Android package.
 
+### iOS Main-Thread Sync Deadlock Patch
+
+`patches/expo-modules-core@58.2.4.patch` also backports
+[upstream #56127](https://github.com/expo/expo/pull/56127) (`sdk-58` commit `19769efda0`,
+fixing [expo/expo#56125](https://github.com/expo/expo/issues/56125)). On iOS, Fabric synchronous
+events (such as `ReservedRegionsView` calling `experimental_flushSync`) enter
+`RuntimeScheduler_Modern::executeNowOnTheSameThread` and block the main thread inside
+`coordinatedExecuteSynchronouslyOnSameThread_CAN_DEADLOCK` waiting for the JavaScript thread. That
+coordinator pumps only tasks posted through `RCTUnsafeExecuteOnMainQueueSync`, not ordinary
+`dispatch_get_main_queue()` blocks. When the JavaScript thread concurrently runs
+`CoreModule.installOnUIRuntime` (loaded by `@expo/ui`), `ConstantsProvider.constants`,
+`AppContext.findView`, or `DynamicSwiftUIViewType.cast`, `DispatchQueue.main.sync` deadlocks the
+app until the iOS watchdog terminates it with `0x8BADF00D`.
+
+Routing `CoreModule.installOnUIRuntime`, `performSynchronouslyOnMainActor`, and
+`performSynchronouslyOnMainThread` through `RCTUnsafeExecuteOnMainQueueSync` while keeping the
+`Thread.isMainThread` fast path lets React Native's main-thread coordinator pump the work without
+blocking on `dispatch_get_main_queue()`. This requires `ios.buildReactNativeFromSource: true` in
+`app.json` (which builds `ExpoModulesCore` from source instead of linking a precompiled
+XCFramework) and a new iOS client build. Remove both iOS hunks when upgrading to
+`expo-modules-core@58.2.5` or later. `expoIosMainThreadSync.test.ts` and
+`patchReapplication.test.ts` guard the patch, lockfile hash, source-build setting, and the
+already-upstreamed `RuntimeScheduler_Modern::clearQueues` / `JavaScriptRuntime.Scheduler`
+deadlock fixes (`facebook/react-native#59298`, `expo/expo#54091`).
+
 ### Android Fetch Request Body Patch
 
 `patches/expo@58.1.5.patch` writes byte-array request bodies through an Okio source, emitting
