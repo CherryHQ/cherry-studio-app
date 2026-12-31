@@ -71,7 +71,7 @@ export function createWorkspaceTool(
     description: shared
       ? `On-device Alpine Linux with root and network access. Commands start in ${cwd}. Use relative paths and sh -c for scripts. System changes persist across chats and folders. Group dependencies into one npm or pip call per manager instead of installing packages one by one. ` +
         (connections
-          ? 'Use connection for an enabled Cherry plugin, GitHub Git or the selected SSH server. Load the plugin workflow first. Keep credentials in Cherry and avoid separate CLI logins. '
+          ? 'Use connection for an enabled Cherry plugin or Git operations through the GitHub plugin. Load the plugin workflow first. Keep credentials in Cherry and avoid separate CLI logins. '
           : '') +
         (attachments.length
           ? 'Read this message’s files from /attachments (read-only). List it to see exact names. '
@@ -143,7 +143,7 @@ export function createWorkspaceTool(
             status: 'error',
             code: 'connection_unavailable',
             message:
-              'No command ran. Check the selected SSH server or connected plugin, its enabled tools and the requested arguments in Cherry. Never ask for credentials or run a separate login.',
+              'No command ran. Check the connected plugin, its enabled tools and the requested arguments in Cherry. Never ask for credentials or run a separate login.',
           },
           artifacts: [],
         };

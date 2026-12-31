@@ -18,26 +18,18 @@ export const connectionSchema = z.strictObject({
     .string()
     .min(1)
     .describe(
-      'Only with run. For GitHub Git commands use git:owner/repo (clone/fetch) or push:owner/repo (push). Otherwise use one available built-in plugin_id:tool_name or selected ssh_* tool, e.g. github:get_me or ssh_execute.',
+      'Only with run. Use one enabled built-in plugin tool as plugin_id:tool_name, e.g. github:get_me. For GitHub Git commands use git:owner/repo (clone/fetch) or push:owner/repo (push).',
     ),
   input: z
     .string()
     .optional()
     .describe(
-      'For a plugin or SSH tool, JSON object arguments as a string. Read its JSON result once with wget -qO- "$CHERRY_URL". Omit for Git. Never include credentials.',
+      'For a plugin tool, pass JSON object arguments as a string. Read its JSON result once with wget -qO- "$CHERRY_URL". Omit for Git. Never include credentials.',
     ),
 });
 
 type ConnectionInput = z.infer<typeof connectionSchema>;
 const toolInput = z.record(z.string(), z.json());
-const ssh = new Set([
-  'ssh_execute',
-  'ssh_read_file',
-  'ssh_write_file',
-  'ssh_list_files',
-  'ssh_download_file',
-  'ssh_upload_file',
-]);
 
 // Populate only after turn policy and required workflows have been applied. The map belongs
 // to this turn, not to the resident VM or the system capability service.
@@ -56,7 +48,9 @@ export function bindWorkspaceTargets(
   const plugins = new Map(guides.map((guide) => [guide.serverId, guide.pluginId]));
   const settings = new Set<string>();
   for (const tool of tools) {
+    const { ref } = tool;
     if (
+      ref.source !== 'mcp' ||
       tool.approval === 'deny' ||
       (workspace.approval === 'auto' && tool.approval !== 'auto') ||
       tool.requiresApproval ||
@@ -64,16 +58,10 @@ export function bindWorkspaceTargets(
       !tool.executionSettingsKey
     )
       continue;
-    const { ref } = tool;
-    if (ref.source === 'mcp') {
-      const id = plugins.get(ref.serverId);
-      if (!id) continue;
-      targets.set(id + ':' + ref.rawToolName, tool);
-      settings.add(JSON.stringify([id, ref.serverId, tool.executionSettingsKey]));
-    } else if (ssh.has(ref.capabilityId) && tool.approval === 'auto') {
-      targets.set(ref.capabilityId, tool);
-      settings.add(tool.executionSettingsKey);
-    }
+    const id = plugins.get(ref.serverId);
+    if (!id) continue;
+    targets.set(id + ':' + ref.rawToolName, tool);
+    settings.add(JSON.stringify([id, ref.serverId, tool.executionSettingsKey]));
   }
   if (!settings.size) return tools;
   return tools.map((tool) =>
@@ -107,14 +95,10 @@ export function connectWorkspace(
   github: GithubConnection | undefined,
   artifacts: RuntimeToolResult['artifacts'],
 ): WorkspaceConnection | undefined {
+  if (target.ref.source !== 'mcp' || !target.executionSettingsKey) return;
   const git = gitTarget(connection.name);
   if (git) {
-    if (
-      connection.input !== undefined ||
-      target.ref.source !== 'mcp' ||
-      !target.executionSettingsKey
-    )
-      return;
+    if (connection.input !== undefined) return;
     return github?.(target.ref.serverId, target.executionSettingsKey, git.repository, git.push);
   }
   const json = safeParseJson(connection.input ?? '{}');

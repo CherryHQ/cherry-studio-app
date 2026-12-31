@@ -90,17 +90,15 @@ shows the captured folder name and literal arguments. The command runs as Linux 
 
 A connected run uses the Agent's existing approval mode once. Its manual preview includes the
 destination and operation. An approval remembered for a plain Linux command cannot authorize
-a connected run. The turn binds only selected SSH tools and built-in plugin tools after tool policy
-and workflow selection. A change to a server selection or plugin identity invalidates a pending
-decision. Native builds without the request and reply bridge retain the original command schema.
+a connected run. Each turn binds the enabled built-in plugin tools after tool policy and workflow
+selection. A change to plugin identity invalidates a pending decision. Native builds without
+the request and reply bridge retain the original command schema.
 
-- For an app operation, supply `connection` with a `name` such as `github:get_me` or
-  `ssh_execute` and optional JSON object arguments encoded in `input`, such as
-  `{"command":"pwd"}`. In a shell, `wget -qO- "$CHERRY_URL"` triggers that operation once
-  and reads its JSON result. The guest cannot supply different arguments. SSH still uses
-  the current chat's host trust, account, working directory, command policy and file permissions.
-  File transfers use existing managed file IDs. A downloaded file becomes visible in a subsequent
-  mount. Check the operation result, including errors and truncation, before using the output.
+- For a plugin operation, supply `connection` with a `name` such as `github:search_repositories`
+  and optional JSON object arguments encoded as a string in `input`, such as `{"query":"game"}`.
+  In a shell, `wget -qO- "$CHERRY_URL"` triggers that operation once and reads its JSON result.
+  The guest cannot supply different arguments. Check the result before using the output.
+  Files saved by a plugin appear on the next mount.
 - For GitHub, use `{"name":"git:owner/repo"}` for clone or fetch and `{"name":"push:owner/repo"}`
   for push with the original remote. See [GitHub authorization](../../../../docs/guides/github-plugin-authorization.md).
   Git needs to be installed in Alpine. Use the plugin for GitHub API calls.
@@ -108,8 +106,8 @@ decision. Native builds without the request and reply bridge retain the original
 The virtual address is intercepted by the guest network. There is no listening phone port.
 Only a transport mode reaches the native job. The worker exchanges one request and reply at a
 time, identified by job and request. Completion and cancellation detach the handler. Commands
-can persist returned data in Linux. Neither the plugin credential nor the SSH secret is sent to
-the guest, its disk, or its installer snapshot. A local failure cannot roll back a remote write.
+can persist returned data in Linux. Plugin credentials stay in Cherry and never enter the
+guest, its disk, or its installer snapshot. A local failure cannot roll back a remote write.
 Verify remote state after an ambiguous failure.
 
 ### Project files

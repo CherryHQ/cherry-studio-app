@@ -52,8 +52,35 @@ function setup(tools: RuntimeTool[], native = true, auto = false) {
   return { workspace, execute, github, api };
 }
 
-test('passes only the exact approved SSH request to the selected tool once and retains artifacts', async () => {
-  const destination = 'SSH · test@server:22';
+test.each(['ssh_execute', 'ssh_download_file'] as const)(
+  'keeps the selected %s tool independent of Linux access and approval',
+  async (capabilityId) => {
+    const get = plugin('get_me');
+    const ssh: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId },
+      providerName: capabilityId,
+      displayName: 'SSH · test@server:22',
+      description: '',
+      inputSchema: {},
+      approval: 'auto',
+      executionSettingsKey: 'selected-server',
+      execute: jest.fn(),
+    };
+    const { workspace, execute } = setup([get, ssh]);
+    const command = { ...input, connection: { name: capabilityId } };
+    expect(workspace.executionSettingsKey).toBe(setup([get]).workspace.executionSettingsKey);
+    expect(workspace.connectionTarget?.(command)).toBeUndefined();
+    expect(workspace.approvalInput?.(command)).not.toHaveProperty('destination');
+    expect((await workspace.execute({ ...call, input: command })).value).toMatchObject({
+      code: 'connection_unavailable',
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(ssh.execute).not.toHaveBeenCalled();
+  },
+);
+
+test('executes only the approved plugin request once and retains artifacts', async () => {
+  const destination = 'Get file contents';
   const file = {
     ref: { kind: 'managed-file' as const, fileEntryId: 'test' },
     kind: 'created' as const,
@@ -61,16 +88,16 @@ test('passes only the exact approved SSH request to the selected tool once and r
     name: 'demo',
   };
   const remote: RuntimeTool = {
-    ...plugin('ssh_execute'),
-    ref: { source: 'builtin', capabilityId: 'ssh_execute' },
-    approval: 'auto',
-    executionSettingsKey: 'current',
+    ...plugin('get_file_contents'),
     displayName: destination,
-    requiredInstructions: undefined,
-    execute: jest.fn(async () => ({ value: { stdout: 'example' }, artifacts: [file] })),
+    execute: jest.fn(async () => ({ value: { content: 'example' }, artifacts: [file] })),
   };
   const { workspace, execute } = setup([remote]);
-  const command = { ...input, connection: { name: 'ssh_execute', input: '{"command":"pwd"}' } };
+  const args = { owner: 'org', repo: 'game', path: 'README.md' };
+  const command = {
+    ...input,
+    connection: { name: 'github:get_file_contents', input: JSON.stringify(args) },
+  };
   expect(workspace.approvalInput?.(command)).toMatchObject({ ...command, destination });
   expect(workspace.sessionApproval?.(command)).toBeUndefined();
   expect(workspace.connectionTarget?.(command)).toBe(remote);
@@ -85,13 +112,13 @@ test('passes only the exact approved SSH request to the selected tool once and r
     expect((await send('GET', '/other')).status).toBe(403);
     expect(remote.execute).not.toHaveBeenCalled();
     const reply = await send('GET', '/call');
-    expect(new TextDecoder().decode(reply.body)).toBe('{"stdout":"example"}');
+    expect(new TextDecoder().decode(reply.body)).toBe('{"content":"example"}');
     expect((await send('GET', '/call')).status).toBe(403);
     return { stdout: 'example', stderr: '', exitCode: 0 };
   });
   const output = await workspace.execute({ ...call, input: command });
   expect(remote.execute).toHaveBeenCalledTimes(1);
-  expect(remote.execute).toHaveBeenCalledWith({ ...call, input: { command: 'pwd' } });
+  expect(remote.execute).toHaveBeenCalledWith({ ...call, input: args });
   expect(output.artifacts).toEqual([file]);
 });
 
@@ -135,7 +162,6 @@ test('disabled, unbound, redirected, missing, old-client and malformed requests 
     'git:org/..',
     'git:org/repo?x',
     'github:get_me',
-    'ssh_execute',
     'run_workspace',
   ]) {
     const result = await workspace.execute({ ...call, input: { ...input, connection: { name } } });

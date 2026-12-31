@@ -184,14 +184,14 @@ describe('dockPresentation', () => {
           ...request,
           input: {
             ...request.input,
-            destination: 'SSH · user@server:22',
-            connection: { name: 'ssh_execute', input: '{"command":"pwd"}' },
+            destination: 'Search repositories',
+            connection: { name: 'github:search_repositories', input: '{"query":"game"}' },
           },
         },
         identityT,
       ),
     ).toMatchObject({
-      text: 'SSH · user@server:22 · ssh_execute · {"command":"pwd"}\nnode "build game.mjs"',
+      text: 'Search repositories · github:search_repositories · {"query":"game"}\nnode "build game.mjs"',
     });
     expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(/^Game · /);
     expect(summarizeToolApproval(request, identityT)).toMatchObject({

@@ -99,7 +99,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
       answer = nil
       lock.unlock()
     }
-    // The longest SSH command is ten minutes. Bound a lost JS listener as well.
+    // Bound the wait if the JavaScript listener disappears during a plugin request.
     let deadline = Date(timeIntervalSinceNow: 660)
     while answer == nil && !Thread.current.isCancelled {
       guard lock.wait(until: deadline) else { throw WorkspaceError.unavailable }
