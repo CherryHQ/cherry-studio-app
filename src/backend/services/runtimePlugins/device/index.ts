@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { z } from 'zod';
 
 import { getStorageBoot } from '@/backend/data/storage/storagePaths';
+import { RuntimePluginError } from '@/shared/contracts/runtimePlugins';
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
@@ -34,6 +35,7 @@ export type RuntimePluginEngine = {
     operation: WorkspaceOperation,
     signal: AbortSignal,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
+  supportsProjectMount?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
   /** Bound to the OS, app, engine and capability probe revision. */
@@ -47,6 +49,7 @@ export type RuntimePluginEngine = {
 const FileUri = z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/);
 const Configuration = z.object({
   protocol: z.literal(1),
+  projectMountVersion: z.int().optional(),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
@@ -128,12 +131,17 @@ export function getRuntimeDevice() {
     }
   };
 
+  const supportsProjectMount = parsed.data.projectMountVersion === 1;
   const engine: RuntimePluginEngine = {
+    supportsProjectMount,
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
     releaseWorkspace: () => native.releaseWorkspace?.(),
-    execute: (installation, operation, signal) =>
-      invoke(signal, (id) => native.execute(id, toNative(scope, installation), operation)),
+    execute: async (installation, operation, signal) => {
+      if (operation.kind === 'run' && (operation.mount || operation.root) && !supportsProjectMount)
+        throw new RuntimePluginError('unavailable');
+      return invoke(signal, (id) => native.execute(id, toNative(scope, installation), operation));
+    },
     prepare: (installation, signal) =>
       invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),
     probe: (installation, signal) =>

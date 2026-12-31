@@ -67,6 +67,31 @@ beforeEach(() => {
   jest.mocked(randomUUID).mockReturnValue('b224cca3-7438-4aa7-86b4-9ff8e33ed988');
 });
 
+test('older installations cannot silently run mount or root requests as ordinary commands', async () => {
+  const operation = {
+    kind: 'run' as const,
+    project: installation.key,
+    argv: ['id'],
+    files: [],
+    root: true,
+    mount: { entries: [], sources: [], writable: false },
+  };
+  const older = getRuntimeDevice()!.engine;
+  expect(older.supportsProjectMount).toBe(false);
+  await expect(older.execute(installation, operation, signal)).rejects.toMatchObject({
+    code: 'unavailable',
+  });
+  expect(execute).not.toHaveBeenCalled();
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    configuration: () => ({ ...config, projectMountVersion: 1 }),
+  });
+  const current = getRuntimeDevice()!.engine;
+  expect(current.supportsProjectMount).toBe(true);
+  await current.execute(installation, operation, signal);
+  expect(execute).toHaveBeenCalledWith(expect.any(String), expect.any(Object), operation);
+});
+
 test('older clients, incomplete cancellation support and mismatched distribution metadata stay unavailable', () => {
   for (const native of [
     null,

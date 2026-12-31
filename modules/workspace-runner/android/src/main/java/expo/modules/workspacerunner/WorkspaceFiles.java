@@ -33,7 +33,13 @@ public final class WorkspaceFiles implements AutoCloseable {
   private long cursor;
   private boolean reusable;
 
-  public WorkspaceFiles(File root, File bundled, JSONArray hosts) {
+  private final File documents;
+  private JSONArray sources;
+  private File exchange;
+  private String currentFile;
+
+  public WorkspaceFiles(File root, File bundled, JSONArray hosts, File documents) {
+    this.documents = documents;
     this.bundled = bundled;
     this.root = root;
     this.hosts = hosts;
@@ -94,6 +100,48 @@ public final class WorkspaceFiles implements AutoCloseable {
     return reusable;
   }
 
+  // Keep one project handle open. The entire folder can contain more files than the FD limit.
+  private RandomAccessFile projectFile(String name) throws Exception {
+    if (name.equals(currentFile)) return files.get(name);
+    if (currentFile != null) files.remove(currentFile).close();
+    currentFile = null;
+    boolean source = name.startsWith("source:");
+    require(source || name.startsWith("staged:"));
+    int slot = Integer.parseInt(name.substring(7));
+    require(slot >= 0 && sources != null);
+    File target;
+    if (source) {
+      target = new File(new java.net.URI(sources.getString(slot)));
+      require(target.getPath().startsWith(documents.getPath() + "/") &&
+          target.getParent().endsWith("/Data/Files") &&
+          target.getName().matches("[a-fA-F0-9-]{36}(\\.[^/]+)?"));
+    } else {
+      require(exchange != null);
+      target = new File(exchange, Integer.toString(slot));
+    }
+    RandomAccessFile handle = open(name, target, !source);
+    currentFile = name;
+    return handle;
+  }
+
+  public boolean resize(int slot, double size) throws Exception {
+    require(size >= 0 && size == (long) size);
+    projectFile("staged:" + slot).setLength((long) size);
+    return true;
+  }
+
+  public boolean stage(int slot, double offset, ByteBuffer data) throws Exception {
+    require(data.hasRemaining() && offset >= 0 && offset == (long) offset);
+    FileChannel channel = projectFile("staged:" + slot).getChannel();
+    long position = (long) offset;
+    while (data.hasRemaining()) {
+      int n = channel.write(data, position);
+      require(n > 0);
+      position += n;
+    }
+    return true;
+  }
+
   public byte[] read(String name, double offset, int length) throws Exception {
     long position = (long) offset;
     require(offset == position && position >= 0 && length >= 0);
@@ -103,7 +151,8 @@ public final class WorkspaceFiles implements AutoCloseable {
       entropy.nextBytes(bytes);
       return bytes;
     }
-    RandomAccessFile handle = files.get(name);
+    RandomAccessFile handle = name.startsWith("source:") || name.startsWith("staged:")
+        ? projectFile(name) : files.get(name);
     require(handle != null);
     if (length == 0 && "kernel".equals(name)) length = Math.toIntExact(handle.length());
     require(length > 0 && length <= 32 * 1024 * 1024);
@@ -150,6 +199,18 @@ public final class WorkspaceFiles implements AutoCloseable {
     if (executing) {
       File project = new File(directory, "projects/" + digest(operation.getString("project")));
       image = new File(project, "project.img");
+      JSONObject mount = operation.optJSONObject("mount");
+      if (mount != null) {
+        require("run".equals(operation.getString("kind")));
+        sources = mount.getJSONArray("sources");
+        require(sources.length() == mount.getJSONArray("entries").length());
+        mount.remove("sources");
+        if (mount.getBoolean("writable")) {
+          exchange = new File(project, "exchange");
+          checkPath(exchange);
+          require(exchange.isDirectory());
+        }
+      }
       File marker = new File(project, "committed");
       checkPath(marker);
       committed = new AtomicFile(marker);
@@ -164,7 +225,10 @@ public final class WorkspaceFiles implements AutoCloseable {
     journal = open("project", image, true);
     require(journal.length() >= cursor);
     journal.setLength(cursor);
-    boolean reuse = executing && "run".equals(operation.getString("kind"));
+    long startLength = cursor;
+    boolean privileged = executing && operation.optBoolean("root", false);
+    require(!privileged || sources != null);
+    boolean reuse = executing && !privileged && "run".equals(operation.getString("kind"));
     boolean online = executing && "install".equals(operation.getString("kind"));
     JSONObject request = new JSONObject().put("mode", mode).put("installation", installation)
         .put("operation", operation).put("systemLength", systemLength).put("projectLength", cursor)
@@ -172,6 +236,12 @@ public final class WorkspaceFiles implements AutoCloseable {
     JSONObject response = new JSONObject(engine.run(host.getString("sha256"), request.toString(), this, online, reuse));
     require(response.getLong("length") == cursor);
     Object value = response.get("result");
+    if (sources != null) require(((JSONObject) value).optJSONArray("changes") != null);
+    // An administrator receives a fresh offline VM. Never publish privileged system mutations.
+    if (privileged) {
+      journal.setLength(startLength);
+      return value;
+    }
     journal.getFD().sync();
     if (committed != null && ((JSONObject) value).optInt("exitCode", -1) == 0) {
       byte[] marker = Long.toString(cursor).getBytes(StandardCharsets.UTF_8);

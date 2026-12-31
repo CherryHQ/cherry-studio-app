@@ -12,6 +12,9 @@ final class WorkspaceSession {
   private var files: [String: FileHandle] = [:]
   private var cursor: UInt64 = 0
   private var marker: URL?
+  private var sources: [String]?
+  private var exchange: URL?
+  private var currentFile: String?
   private var scratch: URL?
   private var idle: (host: String, context: JSContext)?
   // Late callbacks from a discarded realm must never reach the next job's handles.
@@ -37,6 +40,7 @@ final class WorkspaceSession {
     var info = pins
     info.removeValue(forKey: "hosts")
     info["host"] = "ios-jsc"
+    info["projectMountVersion"] = 1
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
     let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -86,13 +90,47 @@ final class WorkspaceSession {
     files[name ?? hash] = object
   }
 
+  private func projectFile(_ name: String) throws -> FileHandle {
+    if currentFile == name, let cached = files[name] { return cached }
+    if let currentFile { try files.removeValue(forKey: currentFile)?.close() }
+    currentFile = nil
+    guard let sources, let slot = Int(name.dropFirst(7)), slot >= 0 else { throw WorkspaceError.invalid }
+    let url: URL
+    let source = name.hasPrefix("source:")
+    if source {
+      guard sources.indices.contains(slot), let original = URL(string: sources[slot]),
+            original.isFileURL, original.host?.isEmpty != false,
+            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+      else { throw WorkspaceError.invalid }
+      // Standardize the app container prefix (/var or /private/var) without following a file link.
+      let base = documents.resolvingSymlinksInPath().path
+      let path = original.standardizedFileURL.path
+      let normalized = path.hasPrefix("/var/") ? "/private" + path : path
+      url = URL(fileURLWithPath: normalized)
+      guard normalized.hasPrefix(base + "/"), url.deletingLastPathComponent().path.hasSuffix("/Data/Files"),
+            url.lastPathComponent.range(of: #"^[a-fA-F0-9-]{36}(\.[^/]+)?$"#, options: .regularExpression) != nil
+      else { throw WorkspaceError.invalid }
+    } else {
+      guard name.hasPrefix("staged:"), let exchange else { throw WorkspaceError.invalid }
+      url = exchange.appendingPathComponent(String(slot))
+    }
+    let handle = try file(url, writable: !source)
+    files[name] = handle
+    currentFile = name
+    return handle
+  }
+
   func run(_ mode: String, _ installation: Fields, _ operation: Fields?) throws -> Any? {
+    var operation = operation
     var retainContext = false
     defer {
       attached = nil
       if !retainContext { idle = nil }
       for file in files.values { try? file.close() }
       files.removeAll()
+      sources = nil
+      exchange = nil
+      currentFile = nil
       if let scratch { try? FileManager.default.removeItem(at: scratch) }
       scratch = nil
       marker = nil
@@ -132,6 +170,17 @@ final class WorkspaceSession {
       let project = try digest(operation?["project"])
       let folder = directory.appendingPathComponent("projects").appendingPathComponent(project)
       destination = folder.appendingPathComponent("project.img")
+      if var mount = operation?["mount"] as? Fields {
+        guard operation?["kind"] as? String == "run",
+              let list = mount.removeValue(forKey: "sources") as? [String],
+              let entries = mount["entries"] as? [Fields], entries.count == list.count
+        else { throw WorkspaceError.invalid }
+        sources = list
+        operation?["mount"] = mount
+        if mount["writable"] as? Bool == true {
+          exchange = folder.appendingPathComponent("exchange")
+        }
+      }
       let receipt = folder.appendingPathComponent("committed")
       marker = receipt
       if FileManager.default.fileExists(atPath: receipt.path) {
@@ -150,7 +199,10 @@ final class WorkspaceSession {
     guard try journal.seekToEnd() >= cursor else { throw WorkspaceError.invalid }
     try journal.truncate(atOffset: cursor)
     try journal.seek(toOffset: cursor)
-    let reuse = mode == "execute" && operation?["kind"] as? String == "run"
+    let privileged = operation?["root"] as? Bool == true
+    guard !privileged || sources != nil else { throw WorkspaceError.invalid }
+    let reuse = mode == "execute" && !privileged && operation?["kind"] as? String == "run"
+    let startLength = cursor
     let request: Fields = ["mode": mode, "installation": installation, "operation": operation ?? [:],
                            "systemLength": systemLength, "projectLength": cursor, "reuse": reuse]
     let transport = WorkspaceTransport()
@@ -160,6 +212,11 @@ final class WorkspaceSession {
     guard !Thread.current.isCancelled, let length = result["length"] as? NSNumber,
           UInt64(exactly: length) == cursor else { throw WorkspaceError.interrupted }
     let value = result["result"]
+    if sources != nil, !((value as? Fields)?["changes"] is [Fields]) { throw WorkspaceError.invalid }
+    if privileged {
+      try journal.truncate(atOffset: startLength)
+      return value
+    }
     try journal.synchronize()
     guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
     if let marker, let output = value as? Fields, output["exitCode"] as? Int == 0 {
@@ -193,7 +250,8 @@ final class WorkspaceSession {
             context.jsGlobalContextRef == self.attached?.jsGlobalContextRef,
             let offset = Int64(exactly: position), offset >= 0, count >= 0 else { return nil }
       let entropy = name == "entropy"
-      let handle = files[name]
+      let handle = name.hasPrefix("source:") || name.hasPrefix("staged:")
+        ? (try? self.projectFile(name)) : self.files[name]
       var length = count
       if length == 0, name == "kernel", let file = handle, let end = try? file.seekToEnd() {
         length = Int(clamping: end)
@@ -218,6 +276,23 @@ final class WorkspaceSession {
       cursor += UInt64(length)
       return true
     }
+    let resize: @convention(block) (Int, Double) -> Bool = { [weak self] slot, size in
+      guard let self, !Thread.current.isCancelled, let count = UInt64(exactly: size),
+            let context = JSContext.current()?.jsGlobalContextRef, context == self.attached?.jsGlobalContextRef,
+            let target = try? self.projectFile("staged:" + String(slot)) else { return false }
+      do { try target.truncate(atOffset: count); return true } catch { return false }
+    }
+    let stage: @convention(block) (Int, Double, JSValue) -> Bool = { [weak self] slot, offset, value in
+      guard let self, !Thread.current.isCancelled, let position = Int64(exactly: offset), position >= 0,
+            let context = JSContext.current()?.jsGlobalContextRef, context == self.attached?.jsGlobalContextRef,
+            let target = try? self.projectFile("staged:" + String(slot)),
+            let array = JSValueToObject(context, value.jsValueRef, nil) else { return false }
+      let length = JSObjectGetArrayBufferByteLength(context, array, nil)
+      guard length > 0, let bytes = JSObjectGetArrayBufferBytesPtr(context, array, nil) else { return false }
+      return pwrite(target.fileDescriptor, bytes, length, position) == length
+    }
+    js.setObject(resize, forKeyedSubscript: "workspaceResize" as NSString)
+    js.setObject(stage, forKeyedSubscript: "workspaceStage" as NSString)
     js.setObject(read, forKeyedSubscript: "workspaceRead" as NSString)
     js.setObject(write, forKeyedSubscript: "workspaceWrite" as NSString)
     if request["mode"] as? String == "execute",

@@ -17,10 +17,23 @@ export type WorkspaceInstallation = {
   checks: string[][];
 };
 
+/** Only native code sees sources. The guest can address immutable inputs by entry index. */
+export type WorkspaceMount = {
+  entries: ({ path: string; size: number; revision: number } | { path: string })[];
+  sources: string[];
+  writable: boolean;
+};
+
 export type WorkspaceOperation = {
   project: string;
 } & (
-  | { kind: 'run'; argv: string[]; files: { name: string; text: string }[] }
+  | {
+      kind: 'run';
+      argv: string[];
+      files: { name: string; text: string }[];
+      mount?: WorkspaceMount;
+      root?: boolean;
+    }
   | { kind: 'extend' }
   | { kind: 'install'; manager: 'pip' | 'npm'; packages: string[]; registry: string }
 );
@@ -36,7 +49,12 @@ export interface NativeWorkspaceRunner {
     id: string,
     installation: WorkspaceInstallation,
     operation: WorkspaceOperation,
-  ): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;
+  ): Promise<{
+    exitCode: number | null;
+    stdout: string;
+    stderr: string;
+    changes?: ({ path: string } | { path: string; slot: number; size: number })[];
+  }>;
   /** Must interrupt both pending and running work independently of the engine thread. */
   cancel(id: string): void;
   /** Older clients always tear down after each call. */
