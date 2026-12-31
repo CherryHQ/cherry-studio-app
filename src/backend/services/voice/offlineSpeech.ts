@@ -39,7 +39,7 @@ export function createOfflineSpeech(
   engine: OfflineSpeechEngine,
   packs: readonly SpeechPack[],
   savedVoice: () => Promise<string>,
-): SpeechEngine {
+) {
   let runtimeUnavailable = false;
 
   function connect(pack: SpeechPack) {
@@ -55,28 +55,21 @@ export function createOfflineSpeech(
     return pack;
   }
 
-  async function installed(model: VoiceModel, signal: AbortSignal) {
-    try {
-      return await model.isReady(signal);
-    } catch {
-      // A failed package reports its storage error in Settings. Keep the other voices selectable.
-      signal.throwIfAborted();
-      return false;
-    }
+  async function statusForPack(pack: SpeechPack, signal: AbortSignal) {
+    if (!connect(pack)) return 'unsupported' as const;
+    return pack.model.status(signal);
   }
 
-  return {
+  const speech: SpeechEngine = {
     async status(signal, voiceId) {
-      const pack = select(voiceId ?? (await savedVoice()));
-      if (!connect(pack)) return 'unsupported';
-      return (await installed(pack.model, signal)) ? 'ready' : 'needs-model';
+      return statusForPack(select(voiceId ?? (await savedVoice())), signal);
     },
     async listVoices(_language, signal) {
       const groups = await Promise.all(
         packs.map(async (pack) => {
-          if (!connect(pack)) return [];
-          const downloaded = await installed(pack.model, signal);
-          return pack.voices.map((voice) => ({ ...voice, downloaded }));
+          const modelStatus = await statusForPack(pack, signal);
+          if (modelStatus === 'unsupported') return [];
+          return pack.voices.map((voice) => ({ ...voice, modelStatus }));
         }),
       );
       return groups.flat();
@@ -127,4 +120,5 @@ export function createOfflineSpeech(
       }
     },
   };
+  return { speech, statusForPack };
 }

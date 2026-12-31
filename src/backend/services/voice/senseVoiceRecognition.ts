@@ -17,12 +17,7 @@ export async function getSenseVoiceStatus(
   signal: AbortSignal,
 ): Promise<VoiceEngineStatus> {
   if (!isSenseVoiceAvailable()) return 'unsupported';
-  try {
-    return (await model.isReady(signal)) ? 'ready' : 'needs-model';
-  } catch {
-    signal.throwIfAborted();
-    return 'needs-model';
-  }
+  return model.status(signal);
 }
 
 /** Dictation and file transcription share the native singleton under VoiceRuntime's activity. */

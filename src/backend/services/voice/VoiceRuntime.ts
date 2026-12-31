@@ -2,6 +2,7 @@ import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import {
   automaticVoiceEnginesForCapability,
   isSameSpeechSource,
+  isVoiceModelFailure,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
   VoiceError,
@@ -300,7 +301,10 @@ export function createVoiceRuntime({
     if (effective?.status === 'needs-service')
       throw new VoiceError(
         'service-not-configured',
-        'Configure the selected DeepSeek service first.',
+        'Configure the selected voice service first.',
+        {
+          engine: effective.id,
+        },
       );
     if (effective?.status === 'needs-setup')
       throw new VoiceError(
@@ -309,6 +313,8 @@ export function createVoiceRuntime({
           : 'recognition-not-configured',
         'Configure system speech recognition for the selected language first.',
       );
+    if (effective && isVoiceModelFailure(effective.status))
+      throw new VoiceError(effective.status, 'The selected offline voice model is unavailable.');
     if (effective?.status === 'needs-model')
       throw new VoiceError(
         'model-not-downloaded',

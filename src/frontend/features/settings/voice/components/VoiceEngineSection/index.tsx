@@ -8,7 +8,9 @@ import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import { useI18n } from '@/frontend/i18n';
+import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import {
+  isVoiceModelFailure,
   VOICE_ENGINE_DEFINITIONS,
   VOICE_ENGINE_PREFERENCE,
   voiceEnginesForCapability,
@@ -66,6 +68,8 @@ export function VoiceEngineSection({
   const describe = (engine: VoiceEngineId, picker = false) => {
     const status = statuses.data?.[engine];
     const definition = VOICE_ENGINE_DEFINITIONS[engine];
+    if (isVoiceModelFailure(status))
+      return picker || capability !== 'speech' ? t(voiceErrorCodeLabelKey(status)) : undefined;
     if (status === 'needs-model') {
       if (picker) return t('settings.voice.model.notDownloaded');
       // A missing speech voice is explained by the voice selector directly below.

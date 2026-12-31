@@ -15,12 +15,5 @@ export function useDictationAvailability(): boolean {
     staleTime: 0,
     retry: false,
   });
-  return (
-    !!selected &&
-    (status.data === 'ready' ||
-      status.data === 'needs-setup' ||
-      status.data === 'needs-model' ||
-      status.data === 'needs-service') &&
-    !status.isError
-  );
+  return !!selected && !!status.data && status.data !== 'unsupported' && !status.isError;
 }

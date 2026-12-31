@@ -110,7 +110,8 @@ or model catalogs.
   the generated text through the existing file commit boundary.
 - `voiceModel.ts` handles verified transfers, leases and removal. Settings renders
   `modelPackages` for recognition and reading. Each row checks its own package, independently
-  of the selected voice. `speechModels.ts` serializes changes to shared Mandarin files.
+  of the selected voice. Language packs report the number of voices they contain.
+  `speechModels.ts` serializes changes to shared Mandarin files.
   `offlineSpeech.ts` holds one lease across preparation, synthesis and playback.
   `chibiSpeech.ts` binds the Mandarin and Japanese frontend. `kittenSpeech.ts` prepares
   English pronunciations, tokens and the selected style.
@@ -190,9 +191,11 @@ keeps the target device’s values.
 System reading stays the default. Download a voice or language pack explicitly under
 **Settings → Voice → Offline models**, then select its engine and voice under **Read aloud**.
 The selected engine handles the whole message regardless of the interface language.
-Previews use the voice’s language without changing the saved choice. Missing packages report
-`model-not-downloaded`. No text is sent to another engine. Older clients without the native
-methods report `unsupported`.
+Previews use the voice’s language without changing the saved choice. Settings validates preset
+IDs against the selected engine before saving. The device supplies system voice IDs.
+Missing packages report `model-not-downloaded`. Download, verification, storage and native load
+failures keep their own error codes in the picker and on subsequent playback attempts. No text
+is sent to another engine. Older clients without the native methods report `unsupported`.
 
 ### Mandarin
 
@@ -244,7 +247,8 @@ versioned directory under the native voice model root, outside cache and backups
 After cancellation or failure, the model row offers deletion for files owned by that package.
 Completed files can be reused on retry. Shared Mandarin pronunciation data alone does not
 enable deletion on an uninstalled voice. A native model load failure disables the affected
-package until retry or removal. A missing runtime leaves the files intact.
+package until retry or removal. Retry verifies the installed files locally before the next
+playback attempt opens the model. A missing runtime leaves the files intact.
 
 The [native bridge](../../modules/voice-input/README.md) supplies 24 kHz audio for WAV playback.
 Mandarin and Japanese split on sentence boundaries where possible, limiting each request to

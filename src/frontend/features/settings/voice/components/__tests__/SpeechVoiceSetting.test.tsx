@@ -4,7 +4,7 @@ import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { SpeakOptions } from '@/shared/contracts/voice';
+import type { SpeakOptions, VoiceModelStatus } from '@/shared/contracts/voice';
 
 import { SpeechVoiceSetting } from '../SpeechVoiceSetting';
 
@@ -15,6 +15,7 @@ const mockSetKittenVoice = jest.fn(async () => {});
 const mockSetDeepseekVoice = jest.fn(async () => {});
 const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>(() => new Promise(() => {}));
 const mockVoice = { speak: mockSpeak };
+let mockSavedVoiceStatus: VoiceModelStatus = 'needs-model';
 
 jest.mock('@/frontend/data', () => ({
   queryKeys: jest.requireActual('@/frontend/data/queryKeys').queryKeys,
@@ -44,12 +45,12 @@ jest.mock('@tanstack/react-query', () => ({
     >('@/shared/contracts/voice');
     const engine = (['mili', 'chibi', 'kitten'] as const).find((id) => queryKey.includes(id));
     if (queryKey[1] === 'engine-status')
-      return { data: engine === 'mili' ? 'needs-model' : 'ready', refetch: jest.fn() };
+      return { data: engine === 'mili' ? mockSavedVoiceStatus : 'ready', refetch: jest.fn() };
     if (engine)
       return {
         data: VOICE_ENGINE_DEFINITIONS[engine].voices.map((voice) => ({
           ...voice,
-          downloaded: voice.id !== 'suqing',
+          modelStatus: voice.id === 'suqing' ? mockSavedVoiceStatus : 'ready',
         })),
       };
     return {
@@ -158,37 +159,48 @@ test('does not overwrite system voice when an unknown DeepSeek voice ID is selec
   }
 });
 
-test('only installed mili voices can be previewed, even when the saved voice is missing', () => {
-  let renderer!: ReactTestRenderer;
-  mockSetSystemVoice.mockClear();
-  mockSetDeepseekVoice.mockClear();
-  mockSetMiliVoice.mockClear();
-  act(() => {
-    renderer = create(<SpeechVoiceSetting engine="mili" />);
-  });
-  try {
-    const row = renderer.root.findByType(Section.SelectItem);
-    expect(row.props.value).toBe('苏晴');
-    expect(row.props.description).toContain('settings.voice.model.required');
-    act(() => row.props.onPress());
-    const previews = renderer.root.findAllByType(Button);
-    const previewOf = (id: string) =>
-      previews.find((item) => item.props.testID === `settings-voice-preview-${id}`)!;
-    expect(previewOf('suqing').props.disabled).toBe(true);
-    expect(previewOf('linxi').props.disabled).toBe(false);
-    act(() => previewOf('linxi').props.onPress());
-    expect(mockSpeak.mock.calls.at(-1)?.[1].preview).toEqual({ engine: 'mili', voiceId: 'linxi' });
-    expect(mockSetMiliVoice).not.toHaveBeenCalled();
-    const options = renderer.root.findAllByType(Section.RadioItem);
-    expect(options).toHaveLength(3);
-    act(() => options.find((item) => item.props.label === '林溪')!.props.onPress());
-    expect(mockSetMiliVoice).toHaveBeenCalledWith('linxi');
-    expect(mockSetSystemVoice).not.toHaveBeenCalled();
-    expect(mockSetDeepseekVoice).not.toHaveBeenCalled();
-  } finally {
-    act(() => renderer.unmount());
-  }
-});
+test.each([
+  ['needs-model', 'settings.voice.model.required', 'settings.voice.model.notDownloaded'],
+  ['model-load-failed', 'settings.voice.model.loadFailed', 'settings.voice.model.loadFailed'],
+] as const)(
+  'a saved voice with status %s explains the problem without blocking other previews',
+  (status, message, detail) => {
+    mockSavedVoiceStatus = status;
+    let renderer!: ReactTestRenderer;
+    mockSetSystemVoice.mockClear();
+    mockSetDeepseekVoice.mockClear();
+    mockSetMiliVoice.mockClear();
+    act(() => {
+      renderer = create(<SpeechVoiceSetting engine="mili" />);
+    });
+    try {
+      const row = renderer.root.findByType(Section.SelectItem);
+      expect(row.props.value).toBe('苏晴');
+      expect(row.props.description).toContain(message);
+      act(() => row.props.onPress());
+      const previews = renderer.root.findAllByType(Button);
+      const previewOf = (id: string) =>
+        previews.find((item) => item.props.testID === `settings-voice-preview-${id}`)!;
+      expect(previewOf('suqing').props.disabled).toBe(true);
+      expect(previewOf('suqing').props.accessibilityLabel).toContain(detail);
+      expect(previewOf('linxi').props.disabled).toBe(false);
+      act(() => previewOf('linxi').props.onPress());
+      expect(mockSpeak.mock.calls.at(-1)?.[1].preview).toEqual({
+        engine: 'mili',
+        voiceId: 'linxi',
+      });
+      expect(mockSetMiliVoice).not.toHaveBeenCalled();
+      const options = renderer.root.findAllByType(Section.RadioItem);
+      expect(options).toHaveLength(3);
+      act(() => options.find((item) => item.props.label === '林溪')!.props.onPress());
+      expect(mockSetMiliVoice).toHaveBeenCalledWith('linxi');
+      expect(mockSetSystemVoice).not.toHaveBeenCalled();
+      expect(mockSetDeepseekVoice).not.toHaveBeenCalled();
+    } finally {
+      act(() => renderer.unmount());
+    }
+  },
+);
 
 test.each([
   ['chibi', 'mio', 'Mio', mockSetChibiVoice],

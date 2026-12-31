@@ -13,18 +13,13 @@ import { useSyncExternalStore } from 'react';
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useI18n } from '@/frontend/i18n';
+import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import { VoiceError, type VoiceModelPackage } from '@/shared/contracts/voice';
 
 const STATUS_KEYS = {
   checking: 'settings.voice.model.checking',
   verifying: 'settings.voice.model.verifying',
   removing: 'settings.voice.model.removing',
-} as const;
-const FAILURE_KEYS = {
-  download: 'settings.voice.model.downloadFailed',
-  verification: 'settings.voice.model.verificationFailed',
-  storage: 'settings.voice.model.storageFailed',
-  load: 'settings.voice.model.loadFailed',
 } as const;
 
 export function OfflineModelSetting() {
@@ -63,10 +58,11 @@ function OfflineModelRow({ item }: { item: VoiceModelPackage }) {
       : 0;
   const downloadLabel =
     state.status === 'failed' ? t('common.retry') : t('settings.voice.model.download');
+  const purpose = t(item.purpose);
   const description = unavailable
     ? t('settings.voice.engine.unavailable')
     : state.status === 'failed'
-      ? t(FAILURE_KEYS[state.failure ?? 'storage'])
+      ? t(voiceErrorCodeLabelKey(state.failure))
       : state.status === 'downloading'
         ? format.percent(percent / 100)
         : state.status === 'ready'
@@ -101,7 +97,10 @@ function OfflineModelRow({ item }: { item: VoiceModelPackage }) {
           <ContentStack gap="tight" size="remaining">
             <Typography.Body emphasis="medium">{name}</Typography.Body>
             <Typography.Caption>
-              {t(item.purpose)} · {description}
+              {item.voiceCount && item.voiceCount > 1
+                ? t('settings.voice.model.withVoices', { purpose, count: item.voiceCount })
+                : purpose}{' '}
+              · {description}
             </Typography.Caption>
           </ContentStack>
           <ContentStack size="accessory" gap="tight">

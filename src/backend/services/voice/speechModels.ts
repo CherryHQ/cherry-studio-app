@@ -98,18 +98,19 @@ export function createSpeechModels(
         adapter,
       };
     });
-    const engine = createOfflineSpeech(id, packs, () => savedVoice(id));
+    const { speech, statusForPack } = createOfflineSpeech(id, packs, () => savedVoice(id));
     for (const pack of packs) {
       packages.push({
         id: pack.id,
         name: pack.name,
         purpose: definition.purpose,
+        voiceCount: pack.voices.length,
         model: pack.model.module,
-        status: (signal) => engine.status(signal, pack.voices[0].id),
+        status: (signal) => statusForPack(pack, signal),
       });
     }
     owned.push(...packs);
-    return [id, engine] as const;
+    return [id, speech] as const;
   }
 
   const engines = Object.fromEntries(OFFLINE_SPEECH_ENGINES.map(bind)) as Record<

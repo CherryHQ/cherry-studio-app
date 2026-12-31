@@ -5,7 +5,12 @@ import { hashLocalFile } from '@/backend/services/file/hash';
 import type { NetworkRegion } from '@/backend/services/region';
 import type { ConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { raceAbort } from '@/backend/utils/raceAbort';
-import { VoiceError, type VoiceModelModule, type VoiceModelState } from '@/shared/contracts/voice';
+import {
+  VoiceError,
+  type VoiceModelModule,
+  type VoiceModelState,
+  type VoiceModelStatus,
+} from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
@@ -121,18 +126,22 @@ export function createVoiceModelFiles({
   async function inspect(signal: AbortSignal) {
     const { files, hasLocalFiles } = await inventory();
     let received = 0;
+    let corrupt = false;
     for (const { asset, uri, file } of files) {
       signal.throwIfAborted();
+      if (!file.exists) continue;
       if (
-        file.exists &&
         !file.isDirectory &&
         file.size === asset.bytes &&
         (verified || (await hashLocalFile(uri, signal)) === asset.sha256)
       )
         received += asset.bytes;
+      else corrupt = true;
     }
     signal.throwIfAborted();
     verified = received === totalBytes;
+    if (corrupt && hasLocalFiles)
+      return publish('failed', received, 'model-verification-failed', hasLocalFiles);
     publish(verified ? 'ready' : 'not-downloaded', received, undefined, hasLocalFiles);
   }
 
@@ -187,9 +196,9 @@ export function createVoiceModelFiles({
           state.receivedBytes,
           error instanceof FileDownloadError
             ? error.code === 'verification'
-              ? 'verification'
-              : 'download'
-            : 'storage',
+              ? 'model-verification-failed'
+              : 'model-download-failed'
+            : 'model-storage-failed',
           hasLocalFiles,
         );
         throw error;
@@ -260,6 +269,8 @@ export function createVoiceModelFiles({
     },
     download() {
       if (leases) return Promise.reject(new VoiceError('busy', 'The offline model is in use.'));
+      // Recheck installed files locally. Only missing or corrupt assets need another transfer.
+      if (state.failure === 'model-load-failed') return module.refresh();
       return run('downloading', async (signal) => {
         const root = await directory();
         signal.throwIfAborted();
@@ -301,17 +312,24 @@ export function createVoiceModelFiles({
 
   return {
     module,
-    async isReady(signal: AbortSignal) {
+    async status(signal: AbortSignal): Promise<VoiceModelStatus> {
       signal.throwIfAborted();
-      if (state.status === 'failed') return false;
-      if (active && active.status !== 'checking') return false;
-      await module.refresh();
+      if (state.failure) return state.failure;
+      if (active && active.status !== 'checking') return 'needs-model';
+      try {
+        await module.refresh();
+      } catch {
+        // A storage failure belongs to this package. Sibling voices can still be used.
+        signal.throwIfAborted();
+        return 'model-storage-failed';
+      }
       signal.throwIfAborted();
-      return state.status === 'ready';
+      return state.failure ?? (state.status === 'ready' ? 'ready' : 'needs-model');
     },
     async acquire(signal: AbortSignal) {
       if (active?.status === 'checking') await active.promise;
       signal.throwIfAborted();
+      if (state.failure) throw new VoiceError(state.failure, 'The offline model is unavailable.');
       if (stopped || active || !verified)
         throw new VoiceError('model-not-downloaded', 'The offline model is not ready.');
       // Reserve before resolving the path, so deletion cannot race native initialization.
@@ -323,7 +341,7 @@ export function createVoiceModelFiles({
           directory: root,
           markLoadFailure() {
             verified = false;
-            publish('failed', state.receivedBytes, 'load');
+            publish('failed', state.receivedBytes, 'model-load-failed');
           },
           release: () => {
             leases--;

@@ -6,6 +6,8 @@ import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useComposerAttachments } from '@/frontend/components/Composer';
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
+import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
+import { isVoiceModelFailure, voiceProvider } from '@/shared/contracts/voice';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 /** Local chat owns transcription guidance; remote attachments keep their server's capabilities. */
@@ -16,40 +18,34 @@ export function AudioAttachmentNotice() {
   ) : null;
 }
 
-function useTranscriptionAvailability() {
+function TranscriptionAvailability() {
+  const { t } = useI18n();
+  const router = useRouter();
   const voice = useBackendModule('voice');
   const [engine] = usePreference('feature.voice.transcription_engine');
   const [language] = usePreference('feature.voice.transcription_language');
   const [appLanguage] = usePreference('app.language');
-  return useQuery({
+  const status = useQuery({
     // Voice settings invalidate this family after model downloads/removals.
     queryKey: queryKeys.voice.transcriptionStatus(engine, language, appLanguage),
     queryFn: ({ signal }) => voice.getTranscriptionStatus({ signal }),
     staleTime: 0,
     retry: false,
   });
-}
-
-function TranscriptionAvailability() {
-  const { t } = useI18n();
-  const router = useRouter();
-  const status = useTranscriptionAvailability();
-  const needsModel = status.data === 'needs-model';
+  const provider = status.data === 'needs-service' ? voiceProvider(engine) : undefined;
   const needsSettings = !status.isPending && status.data !== 'ready';
-  const label = status.isPending
-    ? t('settings.voice.model.checking')
-    : needsModel
-      ? t('attachments.audio.needsModel')
-      : status.data === 'ready'
-        ? t('attachments.audio.ready')
-        : status.data === 'needs-service'
-          ? t('deepseek.setupRequired')
-          : status.data === 'needs-setup'
-            ? t('voice.error.offlineRecognitionUnavailable')
-            : t('voice.error.unsupported');
+  const describe = () => {
+    if (status.isPending) return t('settings.voice.model.checking');
+    if (status.data === 'ready') return t('attachments.audio.ready');
+    if (provider) return t(provider.setupMessage);
+    if (isVoiceModelFailure(status.data)) return t(voiceErrorCodeLabelKey(status.data));
+    if (status.data === 'needs-model') return t('attachments.audio.needsModel');
+    if (status.data === 'needs-setup') return t('voice.error.offlineRecognitionUnavailable');
+    return t('voice.error.unsupported');
+  };
   return (
     <Composer.Note
-      label={label}
+      label={describe()}
       action={
         needsSettings ? (
           <Button
@@ -57,20 +53,16 @@ function TranscriptionAvailability() {
             variant="secondary"
             onPress={() =>
               router.push(
-                status.data === 'needs-service'
+                provider
                   ? destinations.provider.detail({
-                      providerId: 'deepseek',
-                      providerName: 'DeepSeek',
+                      providerId: provider.id,
+                      providerName: provider.name,
                     })
                   : '/settings/voice',
               )
             }
           >
-            {t(
-              status.data === 'needs-service'
-                ? 'settings.items.modelService'
-                : 'settings.voice.title',
-            )}
+            {t(provider ? 'settings.items.modelService' : 'settings.voice.title')}
           </Button>
         ) : undefined
       }

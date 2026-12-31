@@ -2,7 +2,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
-import { VoiceError, type SpeakOptions } from '@/shared/contracts/voice';
+import { VOICE_ENGINE_DEFINITIONS, VoiceError, type SpeakOptions } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../useSpeechVoicePreview';
 
@@ -161,6 +161,16 @@ describe('useSpeechVoicePreview', () => {
   });
 
   test.each([
+    {
+      error: new VoiceError('service-not-configured', 'Missing credentials', {
+        engine: 'deepseek',
+      }),
+      label: VOICE_ENGINE_DEFINITIONS.deepseek.provider.setupMessage,
+    },
+    {
+      error: new VoiceError('service-not-configured', 'Unknown provider'),
+      label: 'voice.error.serviceNotConfigured',
+    },
     {
       error: new VoiceError('unsupported', 'Native engine unavailable'),
       label: 'voice.error.unsupported',

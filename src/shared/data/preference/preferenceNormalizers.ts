@@ -6,7 +6,7 @@ import {
   SPEECH_ENGINES,
   speechVoicePreference,
   type SpeechVoicePreference,
-  VOICE_ENGINE_DEFINITIONS,
+  isSpeechVoiceId,
   normalizeSpeechPlaybackRate,
   SPEECH_PLAYBACK_RATE_PREFERENCE,
 } from '@/shared/contracts/voice';
@@ -28,14 +28,10 @@ export type PreferenceValueNormalizerMap = {
 
 const SPEECH_NORMALIZERS = Object.fromEntries(
   SPEECH_ENGINES.map((engine) => {
-    const definition = VOICE_ENGINE_DEFINITIONS[engine];
     const key = speechVoicePreference(engine);
     return [
       key,
-      (value: unknown) => {
-        if (definition.setup === 'system') return typeof value === 'string' ? value : '';
-        return definition.voices.find((voice) => voice.id === value)?.id ?? PreferenceDefaults[key];
-      },
+      (value: unknown) => (isSpeechVoiceId(engine, value) ? value : PreferenceDefaults[key]),
     ];
   }),
 ) as Pick<PreferenceValueNormalizerMap, SpeechVoicePreference>;

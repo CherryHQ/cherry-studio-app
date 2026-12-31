@@ -98,7 +98,7 @@ test('every registered offline voice has a package and is discovered without dow
     const definition = VOICE_ENGINE_DEFINITIONS[id];
     const engine = models.engines[id];
     expect(await engine.listVoices('en-US', signal)).toEqual(
-      definition.voices.map((voice) => ({ ...voice, downloaded: false })),
+      definition.voices.map((voice) => ({ ...voice, modelStatus: 'needs-model' })),
     );
     for (const voice of definition.voices)
       await expect(engine.status(signal, voice.id)).resolves.toBe('needs-model');
@@ -109,6 +109,7 @@ test('every registered offline voice has a package and is discovered without dow
 test('a package row checks its own voice even when a different voice is selected', async () => {
   const { engine, models } = setup();
   const row = models.packages.find((item) => item.id === 'voice-model-mili-linxi')!;
+  expect(row.voiceCount).toBe(1);
   await row.model.download();
   await expect(row.status(signal)).resolves.toBe('ready');
   await expect(engine.status(signal)).resolves.toBe('needs-model');
@@ -120,16 +121,23 @@ test('availability never initiates a download, and older clients cannot select o
   const getRegion = jest.fn(async (): Promise<NetworkRegion> => 'CN');
   const { engine } = setup(getRegion);
   await expect(engine.status(signal)).resolves.toBe('needs-model');
-  expect((await engine.listVoices('en-US', signal)).map((v) => v.downloaded)).toEqual([
-    false,
-    false,
-    false,
-  ]);
   jest.mocked(getVoiceInput).mockReturnValue(null);
   await expect(engine.status(signal)).resolves.toBe('unsupported');
   await expect(engine.listVoices('zh-CN', signal)).resolves.toEqual([]);
   expect(downloadFile).not.toHaveBeenCalled();
   expect(getRegion).not.toHaveBeenCalled();
+});
+
+test('a failed storage check leaves other installed voices available', async () => {
+  const { engine, models } = setup();
+  await models.pack('mili-linxi').download();
+  jest.mocked(FileSystem.getInfoAsync).mockRejectedValueOnce(new Error('Storage unavailable'));
+  await expect(engine.status(signal)).resolves.toBe('model-storage-failed');
+  expect(await engine.listVoices('zh-CN', signal)).toMatchObject([
+    { id: 'suqing', modelStatus: 'model-storage-failed' },
+    { id: 'linxi', modelStatus: 'ready' },
+    { id: 'luchuan', modelStatus: 'needs-model' },
+  ]);
 });
 
 test.each(['CN', 'GLOBAL'] as const)(
@@ -305,11 +313,14 @@ test('a failed first download drops orphaned data and a corrupt shared model blo
   files.get(shared)!.digest = 'corrupt';
   await models.dispose();
   const restarted = loadModels(async () => 'GLOBAL');
-  await expect(restarted.engines.mili.status(signal, 'luchuan')).resolves.toBe('needs-model');
+  await expect(restarted.engines.mili.status(signal, 'luchuan')).resolves.toBe(
+    'model-verification-failed',
+  );
+  await expect(restarted.engines.mili.status(signal, 'linxi')).resolves.toBe('needs-model');
   await expect(
     restarted.engines.mili.speak({ text: '你好', language: 'zh-CN', voiceId: 'luchuan', signal }),
   ).rejects.toMatchObject({
-    code: 'model-not-downloaded',
+    code: 'model-verification-failed',
   });
 });
 
@@ -383,8 +394,8 @@ test('one Japanese download serves both voices and uses the raw Sufy dictionary 
       .replace('/resolve/', '/raw/'),
   ]);
   expect(await speech.listVoices('en-US', signal)).toMatchObject([
-    { id: 'yamato', language: 'ja-JP', downloaded: true },
-    { id: 'mio', language: 'ja-JP', downloaded: true },
+    { id: 'yamato', language: 'ja-JP', modelStatus: 'ready' },
+    { id: 'mio', language: 'ja-JP', modelStatus: 'ready' },
   ]);
   const request = {
     text: 'おはようございます。',
@@ -427,13 +438,16 @@ test('English uses pinned ModelScope files and keeps its four voices after delet
   const restarted = loadModels(region);
   await restarted.pack('chibi').remove();
   const english = restarted.engines.kitten;
+  expect(restarted.packages.find((item) => item.id === 'voice-model-kitten')?.voiceCount).toBe(
+    VOICE_ENGINE_DEFINITIONS.kitten.voices.length,
+  );
   await expect(restarted.engines.chibi.status(signal)).resolves.toBe('needs-model');
   await expect(english.status(signal)).resolves.toBe('ready');
   expect(await english.listVoices('zh-CN', signal)).toMatchObject(
     ['eleanor', 'edith', 'otis', 'frank'].map((id) => ({
       id,
       language: 'en-US',
-      downloaded: true,
+      modelStatus: 'ready',
     })),
   );
   await restarted.pack('kitten').remove();
@@ -544,6 +558,7 @@ test('failed downloads keep a delete action only for files left on disk', async 
   const error = new FileDownloadError('download');
   jest.mocked(downloadFile).mockRejectedValueOnce(error);
   await expect(model.download()).rejects.toBe(error);
+  await expect(models.engines.kitten.status(signal)).resolves.toBe('model-download-failed');
   expect(model.getState()).toMatchObject({ status: 'failed', hasLocalFiles: false });
   const file = KITTEN_ASSETS.model;
   files.set(`file:///Voice%20Models/${KITTEN_DIRECTORY}/${file.name}`, {
@@ -558,7 +573,8 @@ test('failed downloads keep a delete action only for files left on disk', async 
 });
 
 test('a native model load error invalidates only that package and releases the failed open', async () => {
-  const { models, native, engine } = setup();
+  const getRegion = jest.fn(async (): Promise<NetworkRegion> => 'GLOBAL');
+  const { models, native, engine } = setup(getRegion);
   await models.pack('mili-suqing').download();
   await models.pack('mili-linxi').download();
   native.openChibiSpeech.mockRejectedValueOnce({ code: 'ERR_SPEECH_MODEL' });
@@ -568,11 +584,28 @@ test('a native model load error invalidates only that package and releases the f
   expect(native.closeOfflineSpeech).not.toHaveBeenCalled();
   expect(models.pack('mili-suqing').getState()).toMatchObject({
     status: 'failed',
-    failure: 'load',
+    failure: 'model-load-failed',
     hasLocalFiles: true,
   });
-  await expect(engine.status(signal)).resolves.toBe('needs-model');
+  await expect(engine.status(signal)).resolves.toBe('model-load-failed');
   await expect(engine.status(signal, 'linxi')).resolves.toBe('ready');
+  expect(await engine.listVoices('zh-CN', signal)).toMatchObject([
+    { id: 'suqing', modelStatus: 'model-load-failed' },
+    { id: 'linxi', modelStatus: 'ready' },
+    { id: 'luchuan', modelStatus: 'needs-model' },
+  ]);
+  await expect(engine.speak({ text: '你好', language: 'zh-CN', signal })).rejects.toMatchObject({
+    code: 'model-load-failed',
+  });
+  expect(native.openChibiSpeech).toHaveBeenCalledTimes(1);
+  getRegion.mockClear();
+  jest.mocked(downloadFile).mockClear();
+  await models.pack('mili-suqing').download();
+  await expect(engine.status(signal)).resolves.toBe('ready');
+  expect(getRegion).not.toHaveBeenCalled();
+  expect(downloadFile).not.toHaveBeenCalled();
+  await engine.speak({ text: '你好', language: 'zh-CN', signal });
+  expect(native.openChibiSpeech).toHaveBeenCalledTimes(2);
   await models.pack('mili-suqing').remove();
   await models.pack('mili-suqing').download();
   await expect(engine.status(signal)).resolves.toBe('ready');

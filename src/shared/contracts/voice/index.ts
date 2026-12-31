@@ -1,7 +1,12 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
-export type SpeechVoice = { id: string; name: string; language?: string; downloaded?: boolean };
+export type SpeechVoice = {
+  id: string;
+  name: string;
+  language?: string;
+  modelStatus?: VoiceModelStatus;
+};
 
 const OFFLINE_READING = {
   capabilities: ['speech'],
@@ -22,7 +27,12 @@ type VoiceEngineDefinition = {
     }
   | {
       setup: 'provider';
-      provider: { id: string; name: string; setupMessage: string };
+      provider: {
+        id: string;
+        name: string;
+        setupMessage: string;
+        transcriptionDescription?: string;
+      };
       voices: readonly [SpeechVoice, ...SpeechVoice[]];
     }
 );
@@ -76,7 +86,12 @@ export const VOICE_ENGINE_DEFINITIONS = {
     capabilities: ['dictation', 'transcription', 'speech'],
     automaticSelection: false,
     setup: 'provider',
-    provider: { id: 'deepseek', name: 'DeepSeek', setupMessage: 'deepseek.setupRequired' },
+    provider: {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      setupMessage: 'deepseek.setupRequired',
+      transcriptionDescription: 'deepseek.transcriptionDescription',
+    },
     voices: [
       { id: 'stella', name: 'Stella' },
       { id: 'tide', name: 'Tide' },
@@ -114,6 +129,15 @@ export function isSpeechEngine(engine: VoiceEngineId): engine is SpeechEngineId 
   return SPEECH_ENGINES.some((id) => id === engine);
 }
 
+/** System voices are discovered on the device. An empty ID selects its default. */
+export function isSpeechVoiceId(engine: SpeechEngineId, value: unknown): value is string {
+  const definition = VOICE_ENGINE_DEFINITIONS[engine];
+  return (
+    typeof value === 'string' &&
+    (definition.setup === 'system' || definition.voices.some(({ id }) => id === value))
+  );
+}
+
 export function speechVoicePreference<E extends SpeechEngineId>(
   engine: E,
 ): SpeechVoicePreference<E> {
@@ -140,13 +164,21 @@ export const VOICE_ENGINE_PREFERENCE = {
   transcription: 'feature.voice.transcription_engine',
 } as const satisfies Record<VoiceCapability, string>;
 
+const MODEL_FAILURES = [
+  'model-download-failed',
+  'model-verification-failed',
+  'model-storage-failed',
+  'model-load-failed',
+] as const;
+type VoiceModelFailure = (typeof MODEL_FAILURES)[number];
+export type VoiceModelStatus = 'ready' | 'needs-model' | VoiceModelFailure;
+
+export function isVoiceModelFailure(value: unknown): value is VoiceModelFailure {
+  return MODEL_FAILURES.some((code) => code === value);
+}
+
 /** `needs-setup` requires device configuration; `needs-service` needs cloud credentials. */
-export type VoiceEngineStatus =
-  | 'ready'
-  | 'needs-setup'
-  | 'needs-model'
-  | 'needs-service'
-  | 'unsupported';
+export type VoiceEngineStatus = VoiceModelStatus | 'needs-setup' | 'needs-service' | 'unsupported';
 
 export type VoiceModelState = {
   status:
@@ -161,7 +193,7 @@ export type VoiceModelState = {
   totalBytes: number;
   /** Files owned by this package, excluding the pronunciation data shared by other voices. */
   hasLocalFiles: boolean;
-  failure?: 'download' | 'verification' | 'storage' | 'load';
+  failure?: VoiceModelFailure;
 };
 
 /** One optional offline voice package. Its transfer outlives settings navigation. */
@@ -181,6 +213,7 @@ export type VoiceModelPackage = {
   readonly id: string;
   readonly name: string;
   readonly purpose: ModelDefinition['purpose'];
+  readonly voiceCount?: number;
   readonly model: VoiceModelModule;
   status(signal: AbortSignal): Promise<VoiceEngineStatus>;
 };
@@ -318,7 +351,7 @@ export type VoiceErrorCode =
   | 'recognition-not-configured'
   | 'offline-recognition-unavailable'
   | 'model-not-downloaded'
-  | 'model-load-failed'
+  | VoiceModelFailure
   | 'permission-denied'
   | 'permission-blocked'
   | 'invalid-voice'
@@ -331,13 +364,17 @@ export type VoiceErrorCode =
   | 'failed';
 
 export class VoiceError extends Error {
+  readonly provider?: ReturnType<typeof voiceProvider>;
+
   constructor(
     readonly code: VoiceErrorCode,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; engine?: VoiceEngineId },
   ) {
     super(message, options);
     this.name = 'VoiceError';
+    if (code === 'service-not-configured' && options?.engine)
+      this.provider = voiceProvider(options.engine);
   }
 }
 

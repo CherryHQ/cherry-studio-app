@@ -3,7 +3,7 @@ import {
   isDeepseekConfigured,
   resolveDeepseekConnection,
 } from '@/backend/services/providers/deepseekConnection';
-import { VOICE_ENGINE_DEFINITIONS, VoiceError } from '@/shared/contracts/voice';
+import { isSpeechVoiceId, VOICE_ENGINE_DEFINITIONS, VoiceError } from '@/shared/contracts/voice';
 
 import type { SpeechEngine } from './engines';
 import { splitSpeechText } from './speechText';
@@ -27,7 +27,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
       if (chunks.length === 0) return;
       const selectedId = voiceId ?? (await voice());
       signal.throwIfAborted();
-      if (!voices.some(({ id }) => id === selectedId))
+      if (!isSpeechVoiceId('deepseek', selectedId))
         throw new VoiceError('invalid-voice', 'The selected DeepSeek voice is unavailable.');
       const connection = await resolveDeepseekConnection(signal);
       signal.throwIfAborted();

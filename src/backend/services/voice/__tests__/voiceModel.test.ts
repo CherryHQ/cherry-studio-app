@@ -32,7 +32,7 @@ test.each(['CN', 'GLOBAL'] as const)(
   'partial model installs are never ready and %s assets keep pinned integrity',
   async (region) => {
     const model = createVoiceModel(async () => region);
-    await expect(model.isReady(new AbortController().signal)).resolves.toBe(false);
+    await expect(model.status(new AbortController().signal)).resolves.toBe('needs-model');
     await model.module.download();
     expect(model.module.getState()).toMatchObject({
       status: 'ready',
@@ -72,9 +72,11 @@ test('a corrupt cached model cannot be admitted after restarting the app', async
   }));
   jest.mocked(hashLocalFile).mockResolvedValue('bad-checksum');
   const model = createVoiceModel(async () => 'CN');
-  await expect(model.isReady(new AbortController().signal)).resolves.toBe(false);
+  await expect(model.status(new AbortController().signal)).resolves.toBe(
+    'model-verification-failed',
+  );
   await expect(model.acquire(new AbortController().signal)).rejects.toMatchObject({
-    code: 'model-not-downloaded',
+    code: 'model-verification-failed',
   });
 });
 
@@ -82,8 +84,13 @@ test('download failures remain visible until retry and cannot become ready throu
   jest.mocked(downloadFile).mockRejectedValue(new FileDownloadError('verification'));
   const model = createVoiceModel(async () => 'CN');
   await expect(model.module.download()).rejects.toMatchObject({ code: 'verification' });
-  await expect(model.isReady(new AbortController().signal)).resolves.toBe(false);
-  expect(model.module.getState()).toMatchObject({ status: 'failed', failure: 'verification' });
+  await expect(model.status(new AbortController().signal)).resolves.toBe(
+    'model-verification-failed',
+  );
+  expect(model.module.getState()).toMatchObject({
+    status: 'failed',
+    failure: 'model-verification-failed',
+  });
   jest.mocked(downloadFile).mockImplementation(async ({ destination }) => destination);
   await model.module.download();
   expect(model.module.getState().status).toBe('ready');
