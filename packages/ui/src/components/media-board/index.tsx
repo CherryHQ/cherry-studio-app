@@ -4,7 +4,7 @@ import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { EdgeScrim } from '@ui/materials/edge-scrim';
 import { useThemeColor } from '@ui/utils/use-theme-color';
-import { useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
@@ -14,7 +14,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Image } from '../image';
 import { ImageGenerationLoader } from '../loading/image-generation-loader';
 import { Typography } from '../typography';
-import { layoutMediaBoard, type MediaGraph } from './layout-media-board';
+import { layoutMediaBoard, type MediaBoardLayout, type MediaGraph } from './layout-media-board';
 import { useCanvasCamera } from './use-canvas-camera';
 
 export type MediaBoardCard = {
@@ -69,8 +69,79 @@ const MAX_SCALE = 2;
 const HEADER_SPACE = 64;
 const HEADER_FADE = 72;
 const COMPOSER_SPACE = 120;
+const EDGE_STROKE_PAD = 2;
+// Android `react-native-svg` rasterizes each `<Svg>` into a full-bounds ARGB_8888 Bitmap on the
+// UI thread, and RecordingCanvas throws above 100 MiB. Keep every edge bitmap far below both that
+// limit and common GPU texture limits.
+const MAX_EDGE_SVG_SIDE_PX = 2048;
+const MAX_EDGE_SVG_BYTES = 8 * 1024 * 1024;
 
 type Dimensions = { height: number; width: number };
+type NodeFrame = Dimensions & { footerHeight: number; pending: boolean; totalHeight: number };
+type ResolvedEdge = {
+  isLive: boolean;
+  key: string;
+  x1: number;
+  x2: number;
+  y1: number;
+  y2: number;
+};
+
+function buildEdgePath(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  originX: number,
+  originY: number,
+): string {
+  const localX1 = x1 - originX;
+  const localY1 = y1 - originY;
+  const localX2 = x2 - originX;
+  const localY2 = y2 - originY;
+  const localMiddle = (localX1 + localX2) / 2;
+  return `M${localX1},${localY1} C${localMiddle},${localY1} ${localMiddle},${localY2} ${localX2},${localY2}`;
+}
+
+function fitEdgeBitmapBox(
+  boxWidth: number,
+  boxHeight: number,
+  density: number,
+): { height: number; scaledX: boolean; scaledY: boolean; width: number } {
+  const maxSideDp = MAX_EDGE_SVG_SIDE_PX / density;
+  const sideOverX = Math.ceil(boxWidth * density) > MAX_EDGE_SVG_SIDE_PX;
+  const sideOverY = Math.ceil(boxHeight * density) > MAX_EDGE_SVG_SIDE_PX;
+  const w0 = sideOverX ? maxSideDp : boxWidth;
+  const h0 = sideOverY ? maxSideDp : boxHeight;
+  const cappedPixelWidth = Math.min(MAX_EDGE_SVG_SIDE_PX, Math.ceil(w0 * density));
+  const cappedPixelHeight = Math.min(MAX_EDGE_SVG_SIDE_PX, Math.ceil(h0 * density));
+  const cappedBytes = cappedPixelWidth * cappedPixelHeight * 4;
+  const areaScale =
+    cappedBytes > MAX_EDGE_SVG_BYTES ? Math.sqrt(MAX_EDGE_SVG_BYTES / cappedBytes) : 1;
+  const scaledX = sideOverX || areaScale < 1;
+  const scaledY = sideOverY || areaScale < 1;
+  let width = scaledX ? Math.max(1, Math.floor(w0 * areaScale)) : boxWidth;
+  let height = scaledY ? Math.max(1, Math.floor(h0 * areaScale)) : boxHeight;
+  if (scaledX && width > 1 && Math.ceil(width * density) > MAX_EDGE_SVG_SIDE_PX) {
+    width -= 1;
+  }
+  if (scaledY && height > 1 && Math.ceil(height * density) > MAX_EDGE_SVG_SIDE_PX) {
+    height -= 1;
+  }
+  if (scaledX && scaledY) {
+    while (
+      (width > 1 || height > 1) &&
+      Math.ceil(width * density) * Math.ceil(height * density) * 4 > MAX_EDGE_SVG_BYTES
+    ) {
+      if (width >= height) {
+        width -= 1;
+      } else {
+        height -= 1;
+      }
+    }
+  }
+  return { height, scaledX: width < boxWidth, scaledY: height < boxHeight, width };
+}
 
 function cardImageSize(aspectRatio: number): Dimensions {
   const safeRatio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
@@ -94,10 +165,16 @@ export function MediaBoard({
   selectedId,
   testID,
 }: MediaBoardProps) {
-  const { fontScale, height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const {
+    fontScale,
+    height: screenHeight,
+    scale: displayScale = 1,
+    width: screenWidth,
+  } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [pixelSizes, setPixelSizes] = useState<Record<string, Dimensions>>({});
   const scaledFont = Math.max(1, fontScale);
+  const density = Number.isFinite(displayScale) && displayScale > 0 ? displayScale : 1;
   const labelHeight = LABEL_HEIGHT * scaledFont;
   const captionPreviewHeight = Math.ceil(CAPTION_PREVIEW_HEIGHT * scaledFont);
 
@@ -112,10 +189,7 @@ export function MediaBoard({
   }, []);
 
   const nodeFrames = useMemo(() => {
-    const frames = new Map<
-      string,
-      Dimensions & { footerHeight: number; totalHeight: number; pending: boolean }
-    >();
+    const frames = new Map<string, NodeFrame>();
     for (const ref of graph.nodes) {
       const node = ref.card;
       if (!node) continue;
@@ -148,7 +222,6 @@ export function MediaBoard({
       }),
     [graph, labelHeight, nodeFrames, captionPreviewHeight],
   );
-  const edgeColor = useThemeColor('foreground');
   const selected = selectedId ? layout.nodes.get(selectedId) : undefined;
   const top = insets.top + HEADER_SPACE;
   const available = Math.max(120, screenHeight - top - insets.bottom - COMPOSER_SPACE);
@@ -208,26 +281,6 @@ export function MediaBoard({
     [canvasHeight, layout.width],
   );
 
-  const edges = graph.edges.flatMap((edge) => {
-    const from = layout.nodes.get(edge.from);
-    const to = layout.nodes.get(edge.to);
-    if (!from || !to) return [];
-    const fromImageHeight = nodeFrames.get(edge.from)?.height ?? DEFAULT_IMAGE_HEIGHT;
-    const toImageHeight = nodeFrames.get(edge.to)?.height ?? DEFAULT_IMAGE_HEIGHT;
-    const x1 = from.x + from.width + 4;
-    const y1 = from.y + labelHeight + fromImageHeight / 2;
-    const x2 = to.x - 4;
-    const y2 = to.y + labelHeight + toImageHeight / 2;
-    const middle = (x1 + x2) / 2;
-    return [
-      {
-        d: `M${x1},${y1} C${middle},${y1} ${middle},${y2} ${x2},${y2}`,
-        isLive: nodeFrames.get(edge.to)?.pending,
-        key: `${edge.from}>${edge.to}`,
-      },
-    ];
-  });
-
   return (
     <GestureDetector gesture={gesture}>
       <View className="flex-1 overflow-hidden bg-background">
@@ -243,24 +296,15 @@ export function MediaBoard({
           pointerEvents="box-none"
           style={[styles.canvasLayer, canvasFrameStyle, contentStyle]}
         >
-          <Svg
-            height={canvasHeight}
-            pointerEvents="none"
-            style={{ left: 0, position: 'absolute', top: 0 }}
-            width={layout.width}
-          >
-            {edges.map((edge) => (
-              <Path
-                d={edge.d}
-                fill="none"
-                key={edge.key}
-                stroke={edgeColor}
-                strokeDasharray={edge.isLive ? '4 4' : undefined}
-                strokeOpacity={edge.isLive ? 0.55 : 0.28}
-                strokeWidth={1.25}
-              />
-            ))}
-          </Svg>
+          {graph.edges.length > 0 ? (
+            <MediaBoardEdges
+              density={density}
+              edges={graph.edges}
+              labelHeight={labelHeight}
+              layoutNodes={layout.nodes}
+              nodeFrames={nodeFrames}
+            />
+          ) : null}
           {graph.nodes.map((ref) => {
             const node = ref.card;
             const position = layout.nodes.get(ref.id);
@@ -323,6 +367,138 @@ export function MediaBoard({
     </GestureDetector>
   );
 }
+
+const MediaBoardEdges = memo(function MediaBoardEdges({
+  density,
+  edges,
+  labelHeight,
+  layoutNodes,
+  nodeFrames,
+}: {
+  density: number;
+  edges: MediaGraph['edges'];
+  labelHeight: number;
+  layoutNodes: MediaBoardLayout['nodes'];
+  nodeFrames: ReadonlyMap<string, NodeFrame>;
+}) {
+  const edgeColor = useThemeColor('foreground');
+  const segments: ResolvedEdge[] = [];
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+
+  for (const edge of edges) {
+    const from = layoutNodes.get(edge.from);
+    const to = layoutNodes.get(edge.to);
+    if (!from || !to) continue;
+    const fromImageHeight = nodeFrames.get(edge.from)?.height ?? DEFAULT_IMAGE_HEIGHT;
+    const toImageHeight = nodeFrames.get(edge.to)?.height ?? DEFAULT_IMAGE_HEIGHT;
+    const x1 = from.x + from.width + 4;
+    const y1 = from.y + labelHeight + fromImageHeight / 2;
+    const x2 = to.x - 4;
+    const y2 = to.y + labelHeight + toImageHeight / 2;
+    if (x1 < minX) minX = x1;
+    if (x2 < minX) minX = x2;
+    if (x1 > maxX) maxX = x1;
+    if (x2 > maxX) maxX = x2;
+    if (y1 < minY) minY = y1;
+    if (y2 < minY) minY = y2;
+    if (y1 > maxY) maxY = y1;
+    if (y2 > maxY) maxY = y2;
+    segments.push({
+      isLive: Boolean(nodeFrames.get(edge.to)?.pending),
+      key: `${edge.from}>${edge.to}`,
+      x1,
+      x2,
+      y1,
+      y2,
+    });
+  }
+
+  if (segments.length === 0) return null;
+
+  const combinedLeft = minX - EDGE_STROKE_PAD;
+  const combinedTop = minY - EDGE_STROKE_PAD;
+  // `react-native-svg`'s `<Svg>` runs `parseInt(width/height, 10)` when setting Yoga styles, so
+  // keep every `<Svg>` dimension an integer to avoid truncating padding or drifting `viewBox`.
+  const combinedWidth = Math.ceil(maxX - minX + EDGE_STROKE_PAD * 2);
+  const combinedHeight = Math.ceil(maxY - minY + EDGE_STROKE_PAD * 2);
+  const combinedPixelWidth = Math.ceil(combinedWidth * density);
+  const combinedPixelHeight = Math.ceil(combinedHeight * density);
+
+  if (
+    combinedPixelWidth <= MAX_EDGE_SVG_SIDE_PX &&
+    combinedPixelHeight <= MAX_EDGE_SVG_SIDE_PX &&
+    combinedPixelWidth * combinedPixelHeight * 4 <= MAX_EDGE_SVG_BYTES
+  ) {
+    return (
+      <Svg
+        height={combinedHeight}
+        pointerEvents="none"
+        style={{ left: combinedLeft, position: 'absolute', top: combinedTop }}
+        width={combinedWidth}
+      >
+        {segments.map((edge) => (
+          <Path
+            d={buildEdgePath(edge.x1, edge.y1, edge.x2, edge.y2, combinedLeft, combinedTop)}
+            fill="none"
+            key={edge.key}
+            stroke={edgeColor}
+            strokeDasharray={edge.isLive ? '4 4' : undefined}
+            strokeOpacity={edge.isLive ? 0.55 : 0.28}
+            strokeWidth={1.25}
+          />
+        ))}
+      </Svg>
+    );
+  }
+
+  return (
+    <>
+      {segments.map((edge) => {
+        const left = Math.min(edge.x1, edge.x2) - EDGE_STROKE_PAD;
+        const top = Math.min(edge.y1, edge.y2) - EDGE_STROKE_PAD;
+        const boxWidth = Math.ceil(Math.abs(edge.x2 - edge.x1) + EDGE_STROKE_PAD * 2);
+        const boxHeight = Math.ceil(Math.abs(edge.y2 - edge.y1) + EDGE_STROKE_PAD * 2);
+        const { height, scaledX, scaledY, width } = fitEdgeBitmapBox(boxWidth, boxHeight, density);
+        const scaled = scaledX || scaledY;
+        const style = scaled
+          ? {
+              left: left + (boxWidth - width) / 2,
+              position: 'absolute' as const,
+              top: top + (boxHeight - height) / 2,
+              transform: [
+                { scaleX: scaledX ? boxWidth / width : 1 },
+                { scaleY: scaledY ? boxHeight / height : 1 },
+              ],
+            }
+          : { left, position: 'absolute' as const, top };
+
+        return (
+          <Svg
+            height={height}
+            key={edge.key}
+            pointerEvents="none"
+            preserveAspectRatio={scaled ? 'none' : undefined}
+            style={style}
+            viewBox={scaled ? `0 0 ${boxWidth} ${boxHeight}` : undefined}
+            width={width}
+          >
+            <Path
+              d={buildEdgePath(edge.x1, edge.y1, edge.x2, edge.y2, left, top)}
+              fill="none"
+              stroke={edgeColor}
+              strokeDasharray={edge.isLive ? '4 4' : undefined}
+              strokeOpacity={edge.isLive ? 0.55 : 0.28}
+              strokeWidth={1.25}
+            />
+          </Svg>
+        );
+      })}
+    </>
+  );
+});
 
 function BoardNodeCard({
   active,
