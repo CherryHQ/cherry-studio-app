@@ -1,4 +1,9 @@
-import { classifyAiFailureReason, createModelPullFailure } from '../aiFailure';
+import {
+  classifyAiFailure,
+  classifyAiFailureReason,
+  createModelPullFailure,
+  readAiFailureClassificationSignal,
+} from '../aiFailure';
 import { createAiFailure } from '../createAiFailure';
 
 describe('classifyAiFailureReason', () => {
@@ -177,4 +182,97 @@ describe('shared model request failure contract', () => {
       expect(createModelPullFailure(error)).toEqual({ reasonCode });
     },
   );
+});
+
+describe('classifyAiFailure', () => {
+  test('distinguishes explicit quota codes from HTTP 402 and keyword matches', () => {
+    expect(
+      classifyAiFailure({
+        code: 'insufficient_user_quota',
+        message: 'Request failed',
+        statusCode: 403,
+      }),
+    ).toEqual({ reason: 'quota', signal: 'code' });
+
+    expect(
+      classifyAiFailure({
+        code: 'provider_error',
+        message: 'Request failed',
+        statusCode: 403,
+        responseBody: JSON.stringify({
+          error: { code: 'insufficient_user_quota', type: 'new_api_error' },
+        }),
+      }),
+    ).toEqual({ reason: 'quota', signal: 'provider_code' });
+
+    expect(
+      classifyAiFailure({
+        code: 'provider_error',
+        message: 'Payment required',
+        statusCode: 402,
+      }),
+    ).toEqual({ reason: 'quota', signal: 'status_code' });
+
+    expect(
+      classifyAiFailure({
+        code: 'provider_error',
+        message: 'upstream rejected',
+        statusCode: 403,
+        responseBody: JSON.stringify({
+          error: { code: '403', type: 'upstream_error', message: 'model quota exceeded' },
+        }),
+      }),
+    ).toEqual({ reason: 'quota', signal: 'keyword' });
+
+    expect(
+      classifyAiFailure({
+        code: 'rate_limit_exceeded',
+        message: 'Too many requests',
+        statusCode: 429,
+        responseBody: JSON.stringify({
+          error: { type: 'rate_limit_exceeded', message: 'minute quota reached' },
+        }),
+      }),
+    ).toEqual({ reason: 'quota', signal: 'keyword' });
+  });
+
+  test('reports closed signals across remaining branches', () => {
+    expect(classifyAiFailure({ message: 'HTTP 429', statusCode: 429 })).toEqual({
+      reason: 'rate_limit',
+      signal: 'rate_limit',
+    });
+    expect(classifyAiFailure({ message: 'Forbidden', statusCode: 403 })).toEqual({
+      reason: 'permission',
+      signal: 'status_code',
+    });
+    expect(classifyAiFailure({ message: 'blocked', finishReason: 'content_filter' })).toEqual({
+      reason: 'content_filter',
+      signal: 'finish_reason',
+    });
+    expect(classifyAiFailure({ name: 'AI_JSONParseError', message: 'bad' })).toEqual({
+      reason: 'parse',
+      signal: 'error_name',
+    });
+    expect(
+      classifyAiFailure({
+        message: 'Bad request',
+        statusCode: 400,
+        responseBody: JSON.stringify({ error: { param: 'max_tokens', message: 'invalid' } }),
+      }),
+    ).toEqual({ reason: 'invalid_input', signal: 'provider_param' });
+    expect(classifyAiFailure({ code: 'stream_disconnected', message: 'dropped' })).toEqual({
+      reason: 'network',
+      signal: 'fallback_code',
+    });
+    expect(classifyAiFailure({ message: 'unclassified' })).toEqual({
+      reason: 'unknown',
+      signal: 'unknown',
+    });
+  });
+
+  test('accepts only closed classification signals', () => {
+    expect(readAiFailureClassificationSignal('keyword')).toBe('keyword');
+    expect(readAiFailureClassificationSignal('Bearer secret')).toBeUndefined();
+    expect(readAiFailureClassificationSignal(42)).toBeUndefined();
+  });
 });
