@@ -86,6 +86,9 @@ function setup({
         transcription: systemTranscription,
       },
       sensevoice: { dictation: dictation.sensevoice, transcription },
+      mili: { speech: speech.mili },
+      chibi: { speech: speech.chibi },
+      kitten: { speech: speech.kitten },
       deepseek: {
         dictation: dictation.deepseek,
         speech: speech.deepseek,
@@ -326,11 +329,27 @@ test('publishes transcription progress for its file and caller without reviving 
 });
 
 describe('engine choice', () => {
-  test('a missing system voice never opts the user into a cloud service', async () => {
-    const system = speechEngine('unsupported');
+  test('only system speech can be selected automatically, even with a downloaded voice', async () => {
+    const system = speechEngine();
+    const mili = speechEngine();
+    const chibi = speechEngine();
+    const kitten = speechEngine();
     const cloud = speechEngine();
-    const runtime = setup({ speech: { system: system.engine, deepseek: cloud.engine } });
+    const runtime = setup({
+      speech: {
+        system: system.engine,
+        mili: mili.engine,
+        chibi: chibi.engine,
+        kitten: kitten.engine,
+        deepseek: cloud.engine,
+      },
+    });
+    await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBe('system');
+    jest.mocked(system.engine.status).mockResolvedValue('unsupported');
     await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBeNull();
+    expect(mili.engine.status).not.toHaveBeenCalled();
+    expect(chibi.engine.status).not.toHaveBeenCalled();
+    expect(kitten.engine.status).not.toHaveBeenCalled();
     expect(cloud.engine.status).not.toHaveBeenCalled();
     await runtime.dispose();
   });
@@ -345,6 +364,38 @@ describe('engine choice', () => {
     expect(cloud.engine.speak).not.toHaveBeenCalled();
     await runtime.dispose();
   });
+
+  test.each([
+    ['needs-model', 'model-not-downloaded'],
+    ['model-load-failed', 'model-load-failed'],
+    ['model-verification-failed', 'model-verification-failed'],
+  ] as const)(
+    'a saved voice with status %s blocks reading but allows another installed preview',
+    async (status, code) => {
+      const system = speechEngine();
+      const cloud = speechEngine();
+      const mili = speechEngine();
+      jest
+        .mocked(mili.engine.status)
+        .mockImplementation(async (_signal, voiceId): Promise<VoiceEngineStatus> =>
+          voiceId === 'linxi' ? 'ready' : status,
+        );
+      jest.mocked(mili.engine.speak).mockResolvedValue(undefined);
+      const runtime = setup({
+        speech: { system: system.engine, mili: mili.engine, deepseek: cloud.engine },
+        selected: { speech: 'mili' },
+      });
+      const { module } = runtime;
+      await expect(module.speak('早上好。')).rejects.toMatchObject({ code });
+      await module.speak('你好。', { preview: { engine: 'mili', voiceId: 'linxi' } });
+      expect(mili.engine.speak).toHaveBeenCalledWith(expect.objectContaining({ voiceId: 'linxi' }));
+      await expect(module.speak('再见。')).rejects.toMatchObject({ code });
+      expect(mili.engine.speak).toHaveBeenCalledTimes(1);
+      expect(system.engine.speak).not.toHaveBeenCalled();
+      expect(cloud.engine.speak).not.toHaveBeenCalled();
+      await runtime.dispose();
+    },
+  );
 
   test.each([
     ['needs-model', 'model-not-downloaded'],

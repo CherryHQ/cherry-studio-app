@@ -50,6 +50,13 @@ type VoiceInputModule = {
   requestPlaybackFocus?(id: string): Promise<boolean>;
   updatePlaybackState?(id: string, state: PlaybackState): Promise<void>;
   endPlayback?(id: string): Promise<void>;
+  /** A non-null dictionary selects the Japanese frontend. All paths are verified local files. */
+  openChibiSpeech?(voicePath: string, yomiPath: string, wordsPath: string | null): Promise<void>;
+  synthesizeChibiSpeech?(text: string, voice: string): Promise<Uint8Array>;
+  openKittenSpeech?(modelPath: string): Promise<void>;
+  /** Returns 24 kHz mono PCM16. Both inputs must be independent, zero-offset arrays. */
+  synthesizeKittenSpeech?(tokens: Uint8Array, style: Uint8Array): Promise<Uint8Array>;
+  closeOfflineSpeech?(): Promise<void>;
   /** Persistent model storage excluded from OS backup. */
   modelDirectory(): Promise<string>;
   decodeMediaChunk?(

@@ -3,6 +3,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/hash';
 import type { NetworkRegion } from '@/backend/services/region';
+import type { ConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import {
   VoiceError,
@@ -14,18 +15,33 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
 
-export type VoiceModelManifest = {
-  directory: string;
-  files: readonly { name: string; bytes: number; sha256: string }[];
-  url(name: string, region: NetworkRegion): string;
-};
-
 const logger = loggerService.withContext('VoiceModel');
 
-/** One app generation owns download, verification and deletion. No startup work until requested. */
-export function createVoiceModel(
-  manifest: VoiceModelManifest,
+type VoiceFile = { name: string; bytes: number; sha256: string };
+type VoiceSource = {
+  url: string;
+  /** Optional alternatives in the same priority order for every file in a package. */
+  mirrors?: readonly string[];
+};
+
+export type VoiceAsset = VoiceFile & VoiceSource;
+export type VoiceModelManifest<T extends VoiceFile = VoiceFile> = {
+  directory: string;
+  files: readonly T[];
+  source(file: T, region: NetworkRegion): VoiceSource;
+};
+
+export type SharedVoiceFiles = {
+  writes: ConcurrencySlots;
+  file: string;
+  removeIfUnused(root: string): Promise<void>;
+};
+
+/** A package can share a directory and immutable files with sibling voices. */
+export function createVoiceModel<T extends VoiceFile>(
+  manifest: VoiceModelManifest<T>,
   getRegion: () => Promise<NetworkRegion>,
+  shared?: SharedVoiceFiles,
 ) {
   const totalBytes = manifest.files.reduce((sum, file) => sum + file.bytes, 0);
   let state: VoiceModelState = {
@@ -80,10 +96,11 @@ export function createVoiceModel(
         return { asset, uri, file: await FileSystem.getInfoAsync(uri) };
       }),
     );
+    const owned = shared ? files.filter(({ asset }) => asset.name === shared.file) : files;
+    let hasLocalFiles = owned.some(({ file }) => file.exists);
     // A killed transfer can leave a .part file without a single usable asset.
-    let hasLocalFiles = files.some(({ file }) => file.exists);
     if (!hasLocalFiles) {
-      for (const { uri } of files) {
+      for (const { uri } of owned) {
         if ((await FileSystem.getInfoAsync(uri + '.part')).exists) {
           hasLocalFiles = true;
           break;
@@ -112,7 +129,7 @@ export function createVoiceModel(
     }
     signal.throwIfAborted();
     verified = received === totalBytes;
-    if (corrupt) return publish('failed', received, 'model-verification-failed');
+    if (corrupt && hasLocalFiles) return publish('failed', received, 'model-verification-failed');
     publish(verified ? 'ready' : 'not-downloaded', received);
   }
 
@@ -129,7 +146,18 @@ export function createVoiceModel(
     const previous = state;
     publish(status);
     const promise = Promise.resolve()
-      .then(() => operation(controller.signal))
+      .then(async () => {
+        const { signal } = controller;
+        // Only sibling mutations serialize. A confirmed voice remains readable during another download.
+        const release =
+          shared && status !== 'checking' ? await shared.writes.acquire(signal) : undefined;
+        try {
+          signal.throwIfAborted();
+          await operation(signal);
+        } finally {
+          release?.();
+        }
+      })
       .catch(async (error: unknown) => {
         // Progress includes temporary bytes that the downloader may already have removed.
         const hasLocalFiles =
@@ -140,18 +168,27 @@ export function createVoiceModel(
               )
             : state.hasLocalFiles;
         if (controller.signal.aborted) {
-          publish(previous.status, previous.receivedBytes, previous.failure, hasLocalFiles);
+          // Completed files remain reusable. A later refresh reconciles them before use.
+          publish(
+            previous.status === 'ready' ? 'ready' : 'not-downloaded',
+            previous.receivedBytes,
+            undefined,
+            hasLocalFiles,
+          );
           return;
         }
         verified = false;
         logger.warn('Offline model operation failed', { error });
-        const failure =
-          !(error instanceof FileDownloadError) || error.reason === 'disk-space'
-            ? 'model-storage-failed'
-            : error.code === 'verification'
+        publish(
+          'failed',
+          state.receivedBytes,
+          error instanceof FileDownloadError
+            ? error.code === 'verification'
               ? 'model-verification-failed'
-              : 'model-download-failed';
-        publish('failed', previous.receivedBytes, failure, hasLocalFiles);
+              : 'model-download-failed'
+            : 'model-storage-failed',
+          hasLocalFiles,
+        );
         throw error;
       })
       .finally(() => {
@@ -159,6 +196,52 @@ export function createVoiceModel(
       });
     active = { status, controller, promise };
     return promise;
+  }
+
+  async function downloadAssets(root: string, region: NetworkRegion, signal: AbortSignal) {
+    // Skip a failed mirror for the rest of this download, including the selected voice after yomi.
+    let mirrorIndex = 0;
+    let completed = 0;
+    for (const asset of manifest.files) {
+      const { url, mirrors } = manifest.source(asset, region);
+      while (true) {
+        signal.throwIfAborted();
+        const mirror = mirrors?.[mirrorIndex];
+        publish('downloading', completed);
+        try {
+          await downloadFile({
+            url: mirror ?? url,
+            destination: root + asset.name,
+            sha256: asset.sha256,
+            bytes: asset.bytes,
+            maxBytes: asset.bytes,
+            // Bound a stalled mirror for small voice files. Keep the original source budget.
+            timeoutMs: mirror ? 60_000 : 30 * 60_000,
+            signal,
+            onProgress(progress) {
+              publish(
+                progress.status,
+                completed +
+                  (progress.status === 'downloading' ? progress.receivedBytes : asset.bytes),
+              );
+            },
+          });
+          break;
+        } catch (error) {
+          signal.throwIfAborted();
+          if (
+            !mirror ||
+            !(error instanceof FileDownloadError) ||
+            error.code !== 'download' ||
+            error.reason
+          )
+            throw error;
+          mirrorIndex++;
+        }
+      }
+      completed += asset.bytes;
+    }
+    signal.throwIfAborted();
   }
 
   const module: VoiceModelModule = {
@@ -171,33 +254,19 @@ export function createVoiceModel(
     },
     download() {
       if (leases) return Promise.reject(new VoiceError('busy', 'The offline model is in use.'));
+      // Recheck installed files locally. Only missing or corrupt assets need another transfer.
+      if (state.failure === 'model-load-failed') return run('checking', inspect);
       return run('downloading', async (signal) => {
         const root = await directory();
         signal.throwIfAborted();
         const region = await raceAbort(getRegion(), signal);
-        let completed = 0;
-        for (const asset of manifest.files) {
-          signal.throwIfAborted();
-          publish('downloading', completed);
-          await downloadFile({
-            url: manifest.url(asset.name, region),
-            destination: `${root}${asset.name}`,
-            sha256: asset.sha256,
-            bytes: asset.bytes,
-            maxBytes: asset.bytes,
-            timeoutMs: 30 * 60_000,
-            signal,
-            onProgress(progress) {
-              publish(
-                progress.status,
-                completed +
-                  (progress.status === 'downloading' ? progress.receivedBytes : asset.bytes),
-              );
-            },
-          });
-          completed += asset.bytes;
+        try {
+          await downloadAssets(root, region, signal);
+        } catch (error) {
+          // Do not leave a shared frontend without a single voice after cancellation or failure.
+          if (shared) await shared.removeIfUnused(root).catch(() => {});
+          throw error;
         }
-        signal.throwIfAborted();
         verified = true;
         publish('ready', totalBytes, undefined, true);
       });
@@ -214,7 +283,13 @@ export function createVoiceModel(
         const root = await directory();
         signal.throwIfAborted();
         verified = false;
-        await FileSystem.deleteAsync(root, { idempotent: true });
+        if (shared) {
+          await FileSystem.deleteAsync(root + shared.file, { idempotent: true });
+          await FileSystem.deleteAsync(root + shared.file + '.part', { idempotent: true });
+          await shared.removeIfUnused(root);
+        } else {
+          await FileSystem.deleteAsync(root, { idempotent: true });
+        }
         publish('not-downloaded', 0, undefined, false);
       });
     },
@@ -229,6 +304,7 @@ export function createVoiceModel(
       try {
         if (!leases) await run('checking', inspect);
       } catch {
+        // A storage failure belongs to this package. Sibling voices can still be used.
         signal.throwIfAborted();
         return 'model-storage-failed';
       }
@@ -248,6 +324,10 @@ export function createVoiceModel(
         signal.throwIfAborted();
         return {
           directory: root,
+          markLoadFailure() {
+            verified = false;
+            publish('failed', state.receivedBytes, 'model-load-failed');
+          },
           release: () => {
             leases--;
           },

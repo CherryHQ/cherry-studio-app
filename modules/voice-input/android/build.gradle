@@ -8,7 +8,17 @@ version = '1.0.0'
 
 android {
   namespace 'expo.modules.voiceinput'
+  sourceSets { main.assets.srcDir '../licenses' }
+  externalNativeBuild {
+    cmake { path "CMakeLists.txt" }
+  }
   defaultConfig {
+    def architectures = project.findProperty("reactNativeArchitectures")
+    externalNativeBuild {
+      cmake {
+        if (architectures) abiFilters(*architectures.split(","))
+      }
+    }
     versionCode 1
     versionName '1.0.0'
   }

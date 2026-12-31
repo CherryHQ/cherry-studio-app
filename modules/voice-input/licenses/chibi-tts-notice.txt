@@ -1,0 +1,17 @@
+chibi_tts_flutter
+Copyright 2026 chibi_tts_flutter Contributors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This package includes vendored components from upstream open-source projects:
+
+1. chibi-runtime (chibi-core, chibi-yomi, and chibi-tts)
+   Copyright 2026 Sakasegawa
+   Licensed under the Apache License, Version 2.0 (see LICENSE).
+   Modifications in vendored crates:
+   - rust/crates/core/src/memory.rs: gated #[global_allocator] behind
+     #[cfg(target_arch = "wasm32")] for native staticlib and cdylib portability.
+   - rust/crates/yomi/Cargo.toml: scoped serde_json to wasm32 targets and built
+     as rlib only inside the chibi_tts_ffi workspace (omitted example binaries).
+   - rust/crates/tts/Cargo.toml: built as rlib only inside the chibi_tts_ffi
+     workspace (omitted example binaries).

@@ -1,0 +1,18 @@
+Optional offline reading models
+
+chibi-tts and chibi-yomi by simulacra-inc
+https://huggingface.co/simulacra-inc/chibi-tts/tree/f1d97065f3bd87586e2af41aef24e9acc8569c95
+https://huggingface.co/simulacra-inc/chibi-yomi/tree/d76d99c3c193db5bdd3086cb1723e80fb70749fd
+Japanese model weights and words.tsv, Apache License 2.0.
+See mili-apache-2.0.txt and chibi-tts-notice.txt.
+
+Kitten TTS 2 Pico by KittenML
+https://huggingface.co/KittenML/kitten-tts-2-pico/tree/a5632deac7d92f6178db814d933eba746a97f2dc
+English INT8 model, voice embeddings, vocabulary and pronunciation data, Apache License 2.0.
+See mili-apache-2.0.txt.
+The English pronunciation data includes a CMUdict-derived lexicon.
+See cmudict-license.txt for the Carnegie Mellon University notice.
+
+ONNX Runtime by Microsoft
+https://github.com/microsoft/onnxruntime
+See onnxruntime-license.txt.

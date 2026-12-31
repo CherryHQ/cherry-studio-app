@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import dalvik.system.BaseDexClassLoader
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -41,6 +42,7 @@ class PlaybackRequest : Record {
 }
 
 class VoiceInputModule : Module() {
+  private val speech = OfflineSpeech()
   private var playbackId: String? = null
   private var transcription: SystemAudioTranscription? = null
   @Volatile private var capture: VoiceCapture? = null
@@ -82,6 +84,25 @@ class VoiceInputModule : Module() {
       SpeechPlaybackService.end(id, promise)
       if (playbackId == id) playbackId = null
     }.runOnQueue(Queues.MAIN)
+
+    val speechQueue = appContext.backgroundCoroutineScope + Dispatchers.Default.limitedParallelism(1)
+    AsyncFunction("openChibiSpeech") { voice: String, yomi: String, words: String? ->
+      speech.openChibi(voice, yomi, words)
+    }.runOnQueue(speechQueue)
+    AsyncFunction("synthesizeChibiSpeech") { text: String, voice: String ->
+      speech.synthesizeChibi(text, voice)
+    }.runOnQueue(speechQueue)
+    // The existing runtime omits 32-bit x86. Check the installed ABI without loading weights.
+    val loader = OfflineSpeech::class.java.classLoader as? BaseDexClassLoader
+    if (loader?.findLibrary("onnxruntime") != null) {
+      AsyncFunction("openKittenSpeech") { model: String ->
+        speech.openKitten(model)
+      }.runOnQueue(speechQueue)
+      AsyncFunction("synthesizeKittenSpeech") { tokens: ByteArray, style: ByteArray ->
+        speech.synthesizeKitten(tokens, style)
+      }.runOnQueue(speechQueue)
+    }
+    AsyncFunction("closeOfflineSpeech") { speech.close() }.runOnQueue(speechQueue)
 
     AsyncFunction("modelDirectory") {
       val context = requireNotNull(appContext.reactContext)
@@ -168,6 +189,7 @@ class VoiceInputModule : Module() {
     OnDestroy {
       backgrounded = true
       capture?.interrupt(cancel = true)
+      Dispatchers.Default.asExecutor().execute { speech.dispose() }
       Handler(Looper.getMainLooper()).post {
         playbackId?.let { SpeechPlaybackService.end(it) }
         transcription?.cancel()

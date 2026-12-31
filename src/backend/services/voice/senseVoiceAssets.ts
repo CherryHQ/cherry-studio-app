@@ -21,7 +21,7 @@ export const SENSE_VOICE_MANIFEST = {
     },
   ],
   // Both mirrors serve the same pinned bytes, so changing regions preserves the installation.
-  url(name, region) {
-    return `${region === 'CN' ? MODEL_ORIGIN : GLOBAL_MODEL_ORIGIN}/${name}`;
+  source({ name }, region) {
+    return { url: `${region === 'CN' ? MODEL_ORIGIN : GLOBAL_MODEL_ORIGIN}/${name}` };
   },
 } as const satisfies VoiceModelManifest;

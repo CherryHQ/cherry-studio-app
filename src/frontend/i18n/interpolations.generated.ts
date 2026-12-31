@@ -346,6 +346,7 @@ export type Interpolations = {
   'settings.provider.sharedCredentials': 'provider';
   'settings.voice.model.delete': 'name';
   'settings.voice.model.size': 'size';
+  'settings.voice.model.withVoices': 'count' | 'purpose';
   'settings.voice.preview.playVoice': 'name';
   'settings.voice.preview.stopVoice': 'name';
   'sharing.messageCount': 'count';

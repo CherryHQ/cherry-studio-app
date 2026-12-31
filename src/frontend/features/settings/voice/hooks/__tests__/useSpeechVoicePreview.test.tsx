@@ -2,16 +2,20 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
-import { VoiceError, type SpeakOptions } from '@/shared/contracts/voice';
+import { VOICE_ENGINE_DEFINITIONS, VoiceError, type SpeakOptions } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../useSpeechVoicePreview';
 
 const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>();
 const mockVoice = { speak: mockSpeak };
 const mockShow = jest.fn();
+const mockInvalidate = jest.fn();
 let mockFocused = true;
 
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => mockVoice }));
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
+}));
 jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockShow } }),
 }));
@@ -30,7 +34,7 @@ function Control(_props: ReturnType<typeof useSpeechVoicePreview>) {
   return null;
 }
 
-function Harness({ engine = 'system' }: { engine?: 'system' | 'deepseek' }) {
+function Harness({ engine = 'system' }: { engine?: 'system' | 'deepseek' | 'mili' }) {
   return <Control {...useSpeechVoicePreview(engine)} />;
 }
 
@@ -145,7 +149,28 @@ describe('useSpeechVoicePreview', () => {
     expect(controls().activeVoice).toBeNull();
   });
 
+  test('a failed model open refreshes the available voices in the open picker', async () => {
+    act(() => renderer.update(<Harness engine="mili" />));
+    mockSpeak.mockRejectedValueOnce(new VoiceError('model-load-failed', 'Cannot open voice'));
+    await act(async () => controls().toggle('suqing'));
+    expect(mockInvalidate).toHaveBeenCalledTimes(1);
+    expect(mockShow).toHaveBeenCalledWith({
+      label: 'settings.voice.model.loadFailed',
+      variant: 'danger',
+    });
+  });
+
   test.each([
+    {
+      error: new VoiceError('service-not-configured', 'Missing credentials', {
+        engine: 'deepseek',
+      }),
+      label: VOICE_ENGINE_DEFINITIONS.deepseek.provider.setupMessage,
+    },
+    {
+      error: new VoiceError('service-not-configured', 'Unknown provider'),
+      label: 'voice.error.serviceNotConfigured',
+    },
     {
       error: new VoiceError('unsupported', 'Native engine unavailable'),
       label: 'voice.error.unsupported',

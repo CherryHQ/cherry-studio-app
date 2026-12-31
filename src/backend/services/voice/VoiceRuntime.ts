@@ -248,7 +248,11 @@ export function createVoiceRuntime({
     applyResume(owner);
   }
 
-  async function effectiveEngine<C extends VoiceCapability>(capability: C, signal: AbortSignal) {
+  async function effectiveEngine<C extends VoiceCapability>(
+    capability: C,
+    signal: AbortSignal,
+    voiceId?: string,
+  ) {
     const stored = await preference.get(VOICE_ENGINE_PREFERENCE[capability]);
     signal.throwIfAborted();
     const selected = VOICE_ENGINES.find((engine) => engine === stored);
@@ -257,7 +261,10 @@ export function createVoiceRuntime({
       selected ??
       (capability === 'transcription' ? DEFAULT_TRANSCRIPTION_ENGINE : DEFAULT_SPEECH_ENGINE);
     const adapter = engines[id]?.[capability];
-    const status = (await adapter?.status(signal)) ?? 'unsupported';
+    const status =
+      (await (capability === 'speech' && voiceId !== undefined
+        ? engines[id]?.speech?.status(signal, voiceId)
+        : adapter?.status(signal))) ?? 'unsupported';
     signal.throwIfAborted();
     if (!selected && capability === 'speech' && status === 'unsupported') return null;
     return { id, status, adapter };
@@ -267,8 +274,9 @@ export function createVoiceRuntime({
     capability: C,
     signal: AbortSignal,
     expectedEngine?: VoiceEngineId,
+    voiceId?: string,
   ) {
-    const effective = await effectiveEngine(capability, signal);
+    const effective = await effectiveEngine(capability, signal, voiceId);
     if (expectedEngine && effective?.id !== expectedEngine)
       throw new VoiceError(
         'failed',
@@ -488,7 +496,12 @@ export function createVoiceRuntime({
           }
         }
         const engine = await track(
-          resolve('speech', activity.signal, preview?.engine ?? options?.expectedEngine),
+          resolve(
+            'speech',
+            activity.signal,
+            preview?.engine ?? options?.expectedEngine,
+            preview?.voiceId,
+          ),
         );
         await track(
           engine.speak({

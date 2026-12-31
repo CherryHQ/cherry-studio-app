@@ -58,6 +58,7 @@ function OfflineModelRow({ item }: { item: VoiceModelPackage }) {
       : 0;
   const downloadLabel =
     state.status === 'failed' ? t('common.retry') : t('settings.voice.model.download');
+  const purpose = t(item.purpose);
   const description = unavailable
     ? t('settings.voice.engine.unavailable')
     : state.status === 'failed'
@@ -96,7 +97,10 @@ function OfflineModelRow({ item }: { item: VoiceModelPackage }) {
           <ContentStack gap="tight" size="remaining">
             <Typography.Body emphasis="medium">{name}</Typography.Body>
             <Typography.Caption>
-              {t(item.purpose)} · {description}
+              {item.voiceCount && item.voiceCount > 1
+                ? t('settings.voice.model.withVoices', { purpose, count: item.voiceCount })
+                : purpose}{' '}
+              · {description}
             </Typography.Caption>
           </ContentStack>
           <ContentStack size="accessory" gap="tight">

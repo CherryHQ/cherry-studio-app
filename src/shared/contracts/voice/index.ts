@@ -5,6 +5,7 @@ export type SpeechVoice = {
   id: string;
   name: string;
   language?: string;
+  modelStatus?: VoiceModelStatus;
 };
 
 type VoiceEngineDefinition = {
@@ -43,6 +44,40 @@ export const VOICE_ENGINE_DEFINITIONS = {
       purpose: 'settings.voice.model.recognition',
     },
   },
+  mili: {
+    capabilities: ['speech'],
+    setup: 'model',
+    model: { id: 'voice-model-mili', name: 'mili-tts', purpose: 'settings.voice.model.speech' },
+    voices: [
+      { id: 'suqing', name: '苏晴', language: 'zh-CN' },
+      { id: 'linxi', name: '林溪', language: 'zh-CN' },
+      { id: 'luchuan', name: '陆川', language: 'zh-CN' },
+    ],
+  },
+  chibi: {
+    capabilities: ['speech'],
+    setup: 'model',
+    model: { id: 'voice-model-chibi', name: 'chibi-tts', purpose: 'settings.voice.model.japanese' },
+    voices: [
+      { id: 'yamato', name: 'Yamato', language: 'ja-JP' },
+      { id: 'mio', name: 'Mio', language: 'ja-JP' },
+    ],
+  },
+  kitten: {
+    capabilities: ['speech'],
+    setup: 'model',
+    model: {
+      id: 'voice-model-kitten',
+      name: 'KittenTTS 2 Pico',
+      purpose: 'settings.voice.model.english',
+    },
+    voices: [
+      { id: 'eleanor', name: 'Eleanor', language: 'en-US' },
+      { id: 'edith', name: 'Edith', language: 'en-US' },
+      { id: 'otis', name: 'Otis', language: 'en-US' },
+      { id: 'frank', name: 'Frank', language: 'en-US' },
+    ],
+  },
   deepseek: {
     capabilities: ['dictation', 'transcription', 'speech'],
     setup: 'provider',
@@ -67,6 +102,7 @@ type VoiceEngineFor<C extends VoiceCapability> = {
   [E in VoiceEngineId]: C extends VoiceEngineCapabilities<E> ? E : never;
 }[VoiceEngineId];
 export type SpeechEngineId = VoiceEngineFor<'speech'>;
+export type OfflineSpeechEngine = Extract<SpeechEngineId, ModelEngineId>;
 export type SpeechVoicePreference<E extends SpeechEngineId = SpeechEngineId> =
   `feature.voice.${E}_voice`;
 export const VOICE_ENGINES = Object.keys(VOICE_ENGINE_DEFINITIONS) as readonly VoiceEngineId[];
@@ -80,6 +116,9 @@ export function voiceEnginesForCapability<C extends VoiceCapability>(capability:
 }
 
 export const SPEECH_ENGINES = voiceEnginesForCapability('speech');
+export const OFFLINE_SPEECH_ENGINES = SPEECH_ENGINES.filter(
+  (id): id is OfflineSpeechEngine => VOICE_ENGINE_DEFINITIONS[id].setup === 'model',
+);
 
 export function isSpeechEngine(engine: VoiceEngineId): engine is SpeechEngineId {
   return SPEECH_ENGINES.some((id) => id === engine);
@@ -122,6 +161,7 @@ const MODEL_FAILURES = [
   'model-download-failed',
   'model-verification-failed',
   'model-storage-failed',
+  'model-load-failed',
 ] as const;
 type VoiceModelFailure = (typeof MODEL_FAILURES)[number];
 export type VoiceModelStatus = 'ready' | 'needs-model' | VoiceModelFailure;
@@ -166,7 +206,12 @@ export const MODEL_ENGINES = VOICE_ENGINES.filter(
   (id): id is ModelEngineId => VOICE_ENGINE_DEFINITIONS[id].setup === 'model',
 );
 
-export type VoiceModelPackage = Definitions[ModelEngineId]['model'] & {
+/** A model can expose separate downloads for individual voices. */
+export type VoiceModelPackage = {
+  readonly id: string;
+  readonly name: string;
+  readonly purpose: Definitions[ModelEngineId]['model']['purpose'];
+  readonly voiceCount?: number;
   readonly model: VoiceModelModule;
   status(signal: AbortSignal): Promise<VoiceEngineStatus>;
 };
