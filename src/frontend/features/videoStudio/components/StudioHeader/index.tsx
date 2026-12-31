@@ -1,0 +1,76 @@
+import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+
+import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
+import { useI18n } from '@/frontend/i18n';
+
+import type { useStudioDocument } from '../../hooks/useStudioDocument';
+import type { useStudioNavigation } from '../../hooks/useStudioNavigation';
+
+export function StudioHeader({
+  nav,
+  document,
+  onSave,
+  actions,
+}: {
+  nav: ReturnType<typeof useStudioNavigation>;
+  document: ReturnType<typeof useStudioDocument>;
+  onSave(copy?: boolean): void;
+  actions?: HeaderToolbarAction[];
+}) {
+  const { t } = useI18n();
+  const { page } = nav;
+  const { board, busy, dirty, rename } = document;
+  const titles = {
+    home: t('settings.provider.models.classification.videoGeneration'),
+    canvas: board.title + (dirty ? ' •' : ''),
+    assets: t('videoStudio.assets'),
+    preview: t('filePreview.openWith'),
+    nodes: t('videoStudio.nodes'),
+    add: t('videoStudio.add'),
+    text: t('videoStudio.text'),
+    video: t('videoStudio.addVideo'),
+    port: t('videoStudio.links'),
+    connect: t('videoStudio.links'),
+  };
+  const right: HeaderToolbarAction[] = actions?.slice() ?? [];
+  if (page.kind === 'canvas' || page.kind === 'home') {
+    if (page.kind === 'canvas' || dirty)
+      right.push({
+        key: 'save',
+        type: 'label',
+        label: t(busy ? 'common.saving' : 'common.save'),
+        disabled: busy,
+        onPress: () => onSave(),
+        testID: 'video-save',
+      });
+    if (page.kind === 'canvas')
+      right.push({
+        key: 'more',
+        type: 'menu',
+        accessibilityLabel: t('common.more'),
+        icon: EllipsisIcon,
+        nativeIcon: require('@/assets/header-toolbar/ellipsis.png'),
+        items: [
+          {
+            id: 'nodes',
+            label: t('videoStudio.nodes'),
+            onPress: () => nav.push({ kind: 'nodes' }),
+          },
+          { id: 'rename', label: t('common.rename'), onPress: rename },
+          {
+            id: 'copy',
+            label: t('videoStudio.saveCopy'),
+            disabled: busy,
+            onPress: () => onSave(true),
+          },
+        ],
+      });
+  }
+  return (
+    <RouteHeader
+      title={titles[page.kind]}
+      onBack={nav.local ? nav.back : undefined}
+      rightActions={right}
+    />
+  );
+}

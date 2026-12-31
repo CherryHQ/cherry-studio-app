@@ -91,6 +91,15 @@ function DrawingsScreenBody() {
       <RouteHeader
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
         title={t('navigation.paintings')}
+        rightActions={[
+          {
+            key: 'video-studio',
+            type: 'label',
+            label: t('settings.provider.models.classification.videoGeneration'),
+            onPress: () => router.push(destinations.videoStudio()),
+            testID: 'drawings-video',
+          },
+        ]}
       />
       <SideSafeFrame>
         <ProgressiveBlur.Scope>

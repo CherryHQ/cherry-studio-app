@@ -26,7 +26,7 @@ const recipeSchema = VideoRequestSchema.extend({
   prompt: z.string(),
   textId: z.uuid().optional(),
   inputs: z.array(source),
-  shots: z.array(z.strictObject({ prompt: z.string(), seconds: z.int().positive() })),
+  shots: z.array(z.strictObject({ id: z.uuid(), prompt: z.string(), seconds: z.int().positive() })),
 });
 export type VideoRecipe = z.infer<typeof recipeSchema>;
 
@@ -84,11 +84,18 @@ export const VideoBoardSchema = z
       if (node.kind !== 'video') continue;
       const { recipe } = node;
       if (recipe.textId && nodes.get(recipe.textId)?.kind !== 'text') invalid('Unknown text node');
+      if (new Set(recipe.shots.map((shot) => shot.id)).size !== recipe.shots.length)
+        invalid('Duplicate shot');
       const roles = new Set<string>();
+      const references = new Set<string>();
       for (const input of recipe.inputs) {
         if (input.role !== 'referenceImage' && roles.has(input.role))
           invalid('Duplicate input role');
         roles.add(input.role);
+        if (input.role === 'referenceImage') {
+          if (references.has(input.fileId)) invalid('Duplicate reference image');
+          references.add(input.fileId);
+        }
         if (!input.nodeId) continue;
         const origin = nodes.get(input.nodeId);
         const file =
