@@ -10,14 +10,14 @@ import type { AgentMode } from '@/shared/data/types/agent';
 import type { Model } from '@/shared/data/types/model';
 
 /** Product-selectable model families currently shipped on mobile. */
-export type ModelTypeFilter = 'all' | 'text' | 'image';
+export type ModelTypeFilter = 'all' | 'chat' | 'text' | 'image' | 'video';
 
 export function getChatModelPurpose(mode: AgentMode) {
   return mode === 'standard' ? 'chat' : 'textChat';
 }
 
 // Callers choose the operation. Its model family and cloud entitlement travel together.
-const chat = { modelType: 'all', cloudUse: 'agent' } as const;
+const chat = { modelType: 'chat', cloudUse: 'agent' } as const;
 const textChat = { modelType: 'text', cloudUse: 'agent' } as const;
 const generalText = { modelType: 'text', cloudUse: 'general' } as const;
 
@@ -27,7 +27,8 @@ export const MODEL_SELECTIONS = {
   default: textChat,
   connectionTest: textChat,
   diagnosis: textChat,
-  usage: chat,
+  usage: { modelType: 'all', cloudUse: 'agent' },
+  video: { modelType: 'video', cloudUse: 'agent' },
   painting: { modelType: 'image', cloudUse: 'agent' },
   translate: generalText,
   naming: generalText,
@@ -55,8 +56,12 @@ export function matchesModelTypeFilter(model: Model, filter: ModelTypeFilter): b
       return isTextGenerationModel(model);
     case 'image':
       return isImageGenerationModel(model);
-    default:
+    case 'all':
       return true;
+    case 'video':
+      return isVideoGenerationModel(model);
+    case 'chat':
+      return isTextGenerationModel(model) || isImageGenerationModel(model);
   }
 }
 

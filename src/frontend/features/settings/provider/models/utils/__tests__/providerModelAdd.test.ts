@@ -14,6 +14,7 @@ import {
   getProviderChatEndpointTypes,
   getProviderModelAddCapabilities,
   getProviderModelAddEndpointOptions,
+  getProviderModelPrimaryType,
   type ProviderModelAddFormState,
 } from '../providerModelAdd';
 import { buildModelEditSettingsPatch, createModelEditSettings } from '../providerModelEdit';
@@ -51,6 +52,34 @@ function catalogModel(id: string, overrides: Partial<Model> = {}): Model {
 }
 
 describe('provider model add helpers', () => {
+  test('treats generation as a primary output without turning on video recognition', () => {
+    const initial = createInitialProviderModelAddFormState();
+    const video = changeProviderModelPrimaryType(initial, 'videoGeneration', openaiProvider);
+    const result = build({ ...video, modelId: 'grok-imagine-video', contextWindow: 'invalid' });
+    expect(result.input).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.VIDEO_GENERATION],
+      outputModalities: [MODALITY.VIDEO],
+    });
+    expect(result.input).not.toHaveProperty('inputModalities');
+    expect(result.input).not.toHaveProperty('contextWindow');
+    expect(changeProviderModelPrimaryType(video, 'text', openaiProvider)).toEqual(initial);
+    const baseline = catalogModel('grok-imagine-video', {
+      capabilities: [MODEL_CAPABILITY.VIDEO_GENERATION, MODEL_CAPABILITY.VIDEO_RECOGNITION],
+      inputModalities: [MODALITY.TEXT, MODALITY.VIDEO],
+      outputModalities: [MODALITY.VIDEO],
+    });
+    const flags = getProviderModelAddCapabilities(initial, baseline);
+    expect(flags.video).toBe(true);
+    expect(getProviderModelPrimaryType(flags, baseline)).toBe('videoGeneration');
+    expect(build({}, baseline).input).not.toHaveProperty('capabilities');
+    const text = changeProviderModelPrimaryType(initial, 'text', openaiProvider, baseline);
+    expect(build({ ...text, modelId: baseline.modelId }, baseline).input).toMatchObject({
+      capabilities: [MODEL_CAPABILITY.VIDEO_RECOGNITION],
+      inputModalities: baseline.inputModalities,
+      outputModalities: [MODALITY.TEXT],
+    });
+  });
+
   test('derives existing group defaults', () => {
     expect(getDefaultProviderModelGroupName('Qwen/Qwen3-32B')).toBe('qwen');
     expect(getDefaultProviderModelGroupName('gpt-3.5-turbo')).toBe('gpt-3.5');

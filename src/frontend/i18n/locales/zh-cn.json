@@ -3308,6 +3308,7 @@
   "settings.provider.models.classification.textEndpointRequired": "文本模型需要选择已配置的聊天接口。",
   "settings.provider.models.classification.type": "模型类型",
   "settings.provider.models.classification.video": "视频",
+  "settings.provider.models.classification.videoGeneration": "视频生成",
   "settings.provider.models.classification.vision": "图片",
   "settings.provider.models.completeSetup": "完成配置",
   "settings.provider.models.detail.advanced": "高级设置",

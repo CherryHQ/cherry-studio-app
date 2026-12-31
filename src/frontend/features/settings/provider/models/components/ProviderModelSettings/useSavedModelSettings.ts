@@ -64,6 +64,8 @@ export function useSavedModelSettings(
     ),
   };
 
+  const primaryType = getProviderModelPrimaryType(capabilities, model);
+
   /** Queues a change; `build` runs once earlier changes are written, against the latest model. */
   function write(
     build: (latest: Model) => { error?: string; patch?: UpdateModelDto },
@@ -198,17 +200,18 @@ export function useSavedModelSettings(
       value: baseSettings.endpointType,
     },
     group: { value: initial.group },
-    limits: capabilities.drawing
-      ? undefined
-      : {
-          contextWindow: limitSetting('contextWindow'),
-          maxInputTokens: limitSetting('maxInputTokens'),
-          maxOutputTokens: limitSetting('maxOutputTokens'),
-        },
+    limits:
+      capabilities.drawing || primaryType === 'videoGeneration'
+        ? undefined
+        : {
+            contextWindow: limitSetting('contextWindow'),
+            maxInputTokens: limitSetting('maxInputTokens'),
+            maxOutputTokens: limitSetting('maxOutputTokens'),
+          },
     modelId: model.modelId,
     name: { required: true, value: initial.name },
     notes: { value: initial.notes },
-    primaryType: getProviderModelPrimaryType(capabilities, model),
+    primaryType,
     pricing: createModelPricingDraft(model.pricing),
     requiresImageInput: Boolean(model.endpointTypes?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT)),
     supportsStreaming: switching.supportsStreaming?.value ?? model.supportsStreaming,

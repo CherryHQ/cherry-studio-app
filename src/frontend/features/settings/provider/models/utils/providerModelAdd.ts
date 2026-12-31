@@ -36,7 +36,12 @@ export const providerModelCapabilityValues = {
 } as const;
 export type ProviderModelAddCapability = keyof typeof providerModelCapabilityValues;
 export type ProviderModelCapabilities = Record<ProviderModelAddCapability, boolean>;
-export type ProviderModelPrimaryType = 'text' | 'image' | 'embedding' | 'rerank';
+export type ProviderModelPrimaryType =
+  | 'text'
+  | 'image'
+  | 'videoGeneration'
+  | 'embedding'
+  | 'rerank';
 export type ProviderModelAddEndpoint = 'auto' | EndpointType;
 export type ProviderModelAddFormState = {
   capabilities: Partial<Record<ProviderModelAddCapability, boolean>>;
@@ -209,11 +214,11 @@ export function getProviderModelPrimaryType(
   if (capabilities.rerank) return 'rerank';
   if (capabilities.embedding) return 'embedding';
   if (capabilities.drawing) return 'image';
+  if (baseline?.capabilities.includes(MODEL_CAPABILITY.VIDEO_GENERATION)) return 'videoGeneration';
   if (
     baseline?.capabilities.some(
       (capability) =>
         capability === MODEL_CAPABILITY.AUDIO_GENERATION ||
-        capability === MODEL_CAPABILITY.VIDEO_GENERATION ||
         capability === MODEL_CAPABILITY.AUDIO_TRANSCRIPT,
     )
   )
@@ -316,7 +321,7 @@ export function buildProviderModelAddInput({
     return { errors: { modelId: 'settings.provider.models.addDuplicate' } };
   }
 
-  const { fields, endpointError, drawing } = buildProviderModelCapabilityFields(
+  const { fields, endpointError, drawing, video } = buildProviderModelCapabilityFields(
     formState,
     provider,
     baseline,
@@ -337,7 +342,7 @@ export function buildProviderModelAddInput({
     input.name ??= modelId;
     input.group ??= getDefaultProviderModelGroupName(modelId, provider.id);
   }
-  if (!drawing) {
+  if (!drawing && !video) {
     for (const field of ['contextWindow', 'maxInputTokens', 'maxOutputTokens'] as const) {
       const value = formState[field].trim();
       if (!value) continue;
@@ -388,7 +393,10 @@ export function buildProviderModelCapabilityFields(
   const endpoints = explicitEndpoint ? [explicitEndpoint] : baseline?.endpointTypes;
   const imageEndpoint = endpoints?.some(isProviderModelImageEndpoint) ?? false;
   const drawing = imageEndpoint || (drawingOverride ?? inheritedDrawing);
-  const vision = getProviderModelAddCapabilities(form, baseline).vision;
+  const selected = getProviderModelAddCapabilities(form, baseline);
+  const { vision } = selected;
+  const video =
+    (form.primaryType ?? getProviderModelPrimaryType(selected, baseline)) === 'videoGeneration';
   let endpointError: TextKey | undefined;
 
   if (explicitEndpoint) fields.endpointTypes = [explicitEndpoint];
@@ -428,6 +436,7 @@ export function buildProviderModelCapabilityFields(
       MODEL_CAPABILITY.AUDIO_TRANSCRIPT,
     ])
       capabilities.delete(capability);
+    if (video) capabilities.add(MODEL_CAPABILITY.VIDEO_GENERATION);
   }
   for (const key of [
     'reasoning',
@@ -524,7 +533,8 @@ export function buildProviderModelCapabilityFields(
     ];
     fields.outputModalities = drawing ? [MODALITY.IMAGE] : [MODALITY.TEXT];
   }
-  return { fields, drawing, endpointError };
+  if (form.primaryType === 'videoGeneration') fields.outputModalities = [MODALITY.VIDEO];
+  return { fields, drawing, video, endpointError };
 }
 
 export {

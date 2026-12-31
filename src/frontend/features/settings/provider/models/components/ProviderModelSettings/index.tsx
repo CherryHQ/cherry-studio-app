@@ -163,41 +163,45 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           onChange={actions.setPrimaryType}
           value={value.primaryType}
         />
-        <PolicySelectItem
-          accessibilityLabel={`${t('settings.provider.models.addEndpointTypeLabel')}, ${value.endpoint.label}`}
-          description={
-            value.endpoint.error ? (
-              <Typography.Compact tone="error">{value.endpoint.error}</Typography.Compact>
-            ) : undefined
-          }
-          disabled={disabled || value.endpoint.disabled}
-          field="model"
-          label={t('settings.provider.models.addEndpointTypeLabel')}
-          onPress={() => {
-            Keyboard.dismiss();
-            setIsEndpointOpen(true);
-          }}
-          value={value.endpoint.label}
-        />
+        {value.primaryType !== 'videoGeneration' ? (
+          <PolicySelectItem
+            accessibilityLabel={`${t('settings.provider.models.addEndpointTypeLabel')}, ${value.endpoint.label}`}
+            description={
+              value.endpoint.error ? (
+                <Typography.Compact tone="error">{value.endpoint.error}</Typography.Compact>
+              ) : undefined
+            }
+            disabled={disabled || value.endpoint.disabled}
+            field="model"
+            label={t('settings.provider.models.addEndpointTypeLabel')}
+            onPress={() => {
+              Keyboard.dismiss();
+              setIsEndpointOpen(true);
+            }}
+            value={value.endpoint.label}
+          />
+        ) : null}
       </Section>
 
-      <Section title={t('settings.provider.models.classification.capabilities')}>
-        {(['reasoning', 'functionCall'] as const).map((capability) => (
+      {value.primaryType !== 'videoGeneration' ? (
+        <Section title={t('settings.provider.models.classification.capabilities')}>
+          {(['reasoning', 'functionCall'] as const).map((capability) => (
+            <Section.SwitchItem
+              disabled={disabled}
+              key={capability}
+              label={t(`settings.provider.models.classification.${capability}`)}
+              onValueChange={(selected) => actions.setCapability(capability, selected)}
+              value={capabilities[capability]}
+            />
+          ))}
           <Section.SwitchItem
             disabled={disabled}
-            key={capability}
-            label={t(`settings.provider.models.classification.${capability}`)}
-            onValueChange={(selected) => actions.setCapability(capability, selected)}
-            value={capabilities[capability]}
+            label={t('settings.provider.models.supportsStreaming')}
+            onValueChange={actions.setSupportsStreaming}
+            value={value.supportsStreaming}
           />
-        ))}
-        <Section.SwitchItem
-          disabled={disabled}
-          label={t('settings.provider.models.supportsStreaming')}
-          onValueChange={actions.setSupportsStreaming}
-          value={value.supportsStreaming}
-        />
-      </Section>
+        </Section>
+      ) : null}
 
       <Section title={t('settings.provider.models.classification.inputModalities')}>
         {(['vision', 'audio', 'video'] as const).map((capability) => {

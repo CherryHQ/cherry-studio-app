@@ -37,10 +37,18 @@ const singleFrameModes = ['t2v', 'i2v'] as const;
 // The shipped registry declares video output but has no per-mode parameter catalog yet.
 // Only advertise modes that the account's transport can actually serialize and retrieve.
 export function getVideoCapabilities(provider: Provider, model: Model): VideoCapabilities | null {
+  return provider.isEnabled && model.isEnabled && !model.isHidden
+    ? videoCapabilitiesForModel(provider, model)
+    : null;
+}
+
+// Activation and catalog discovery run before accounts and models can be enabled.
+export function videoCapabilitiesForModel(
+  provider: Provider,
+  model: Model,
+): VideoCapabilities | null {
   if (
-    !provider.isEnabled ||
     provider.authType !== 'api-key' ||
-    !model.isEnabled ||
     provider.id !== model.providerId ||
     !isVideoGenerationModel(model)
   )

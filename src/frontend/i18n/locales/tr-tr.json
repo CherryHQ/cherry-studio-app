@@ -3337,6 +3337,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Metin modeli için yapılandırılmış bir sohbet uç noktası seçin.",
   "settings.provider.models.classification.type": "Model türü",
   "settings.provider.models.classification.video": "Video",
+  "settings.provider.models.classification.videoGeneration": "Video oluşturma",
   "settings.provider.models.classification.vision": "Görsel",
   "settings.provider.models.completeSetup": "Kurulumu bitir",
   "settings.provider.models.detail.advanced": "Gelişmiş ayarlar",

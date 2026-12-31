@@ -3337,6 +3337,7 @@
   "settings.provider.models.classification.textEndpointRequired": "Wählen Sie einen konfigurierten Chat-Endpunkt für ein Textmodell.",
   "settings.provider.models.classification.type": "Modelltyp",
   "settings.provider.models.classification.video": "Video",
+  "settings.provider.models.classification.videoGeneration": "Videogenerierung",
   "settings.provider.models.classification.vision": "Bild",
   "settings.provider.models.completeSetup": "Beenden Sie die Einrichtung",
   "settings.provider.models.detail.advanced": "Erweiterte Einstellungen",

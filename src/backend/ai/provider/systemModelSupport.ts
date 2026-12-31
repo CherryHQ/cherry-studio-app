@@ -18,6 +18,7 @@ import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
 import type { Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
+import { videoCapabilitiesForModel } from '@/shared/utils/videoCapabilities';
 
 /**
  * Conversation-serving support as answered by the bound Agent Runtime. The
@@ -38,8 +39,7 @@ export interface SystemModelSupport {
   /**
    * Whether one configured model can be executed by at least one product
    * feature currently shipped on mobile. Conversation support is owned by the
-   * bound Runtime; image generation remains an independent AI SDK capability,
-   * so either path is sufficient to admit the model.
+   * bound Runtime. Image and video transports are checked independently.
    */
   isModelSupportedBySystem(provider: Provider, model: Model): boolean;
   filterModelsSupportedBySystem(models: readonly Model[], providers: readonly Provider[]): Model[];
@@ -52,6 +52,7 @@ export interface SystemModelSupport {
 
 export function createSystemModelSupport(language: LanguageServingSupport): SystemModelSupport {
   const isModelSupportedBySystem = (provider: Provider, model: Model): boolean => {
+    if (videoCapabilitiesForModel(provider, model)) return true;
     if (isImageGenerationModel(model) && isImageGenerationSupported(provider, model)) {
       return true;
     }

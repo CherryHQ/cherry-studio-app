@@ -3308,6 +3308,7 @@
   "settings.provider.models.classification.textEndpointRequired": "テキスト モデル用に構成されたチャット エンドポイントを選択します。",
   "settings.provider.models.classification.type": "モデルタイプ",
   "settings.provider.models.classification.video": "ビデオ",
+  "settings.provider.models.classification.videoGeneration": "動画生成",
   "settings.provider.models.classification.vision": "画像",
   "settings.provider.models.completeSetup": "セットアップを完了する",
   "settings.provider.models.detail.advanced": "詳細設定",
