@@ -2,6 +2,7 @@ import { File } from 'expo-file-system';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { FileEntryService } from '@/backend/data/services/fileEntry';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 import { readAiContentText } from '@/shared/utils/aiContentText';
 
@@ -18,6 +19,7 @@ import {
   resolveFileEntry,
   rewriteInternalTextEntry,
 } from '../storage';
+import { openWorkspaceFiles } from '../workspace';
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000001'),
@@ -187,6 +189,80 @@ describe('fileStorage', () => {
     unsubscribe();
     jest.restoreAllMocks();
   });
+
+  test('opens a metadata-only tree and imports only staged bytes, preserving case and extensions', async () => {
+    const signal = new AbortController().signal;
+    const original = {
+      id: '00000000-0000-7000-8000-000000000002',
+      filename: 'before.bin',
+      mediaType: 'application/octet-stream',
+      size: 10000000,
+      updatedAt: 41,
+    };
+    const tree = {
+      workspaceId: 'p',
+      folders: new Map([
+        ['nested/dir', 'd'],
+        ['', 'p'],
+        ['nested', 'n'],
+      ]),
+      files: new Map([['nested/dir/big', original]]),
+    };
+    jest.spyOn(fileLibraryService, 'workspaceTree').mockResolvedValue(tree);
+    const commit = jest.spyOn(fileLibraryService, 'publishWorkspace').mockResolvedValue([]);
+    const mount = await openWorkspaceFiles('p', signal);
+    expect(mount.entries).toEqual([
+      { path: 'nested' },
+      { path: 'nested/dir' },
+      { path: 'nested/dir/big', size: original.size, revision: 41 },
+    ]);
+    expect(mount.sources).toEqual(['', '', expect.stringContaining(original.id + '.bin')]);
+    expect(testState.copies).toHaveLength(0);
+    const uri = 'file:///scratch/7';
+    const bytes = Uint8Array.of(0, 255, 128, 1);
+    testState.files.set(uri, bytes.length);
+    testState.contents.set(uri, bytes);
+    await mount.publish(['out'], [{ path: 'out/Icon.PNG', uri, size: bytes.length }]);
+    expect(commit).toHaveBeenCalledWith(
+      tree,
+      ['out'],
+      [
+        {
+          path: 'out/Icon.PNG',
+          entry: expect.objectContaining({
+            filename: 'Icon.PNG',
+            mediaType: 'image/png',
+            size: 4,
+            provenance: 'generated',
+          }),
+        },
+      ],
+      signal,
+    );
+    expect(testState.copies).toHaveLength(1);
+    expect(testState.contents.get(testState.copies[0].destination)).toEqual(bytes);
+    expect(testState.writes).toHaveLength(0);
+  });
+
+  test.each(['short', 'conflict'])(
+    'discards unpublished blobs on a %s project write',
+    async (failure) => {
+      jest
+        .spyOn(fileLibraryService, 'workspaceTree')
+        .mockResolvedValue({ workspaceId: 'p', folders: new Map(), files: new Map() });
+      const publish = jest
+        .spyOn(fileLibraryService, 'publishWorkspace')
+        .mockRejectedValue(new Error('conflict'));
+      const mount = await openWorkspaceFiles('p', new AbortController().signal);
+      const uri = 'file:///scratch/7';
+      testState.files.set(uri, 1);
+      await expect(
+        mount.publish([], [{ path: 'a.bin', uri, size: failure === 'short' ? 3 : 1 }]),
+      ).rejects.toThrow(failure === 'short' ? 'Incomplete' : 'conflict');
+      expect(publish).toHaveBeenCalledTimes(failure === 'short' ? 0 : 1);
+      expect([...testState.files.keys()]).toEqual([uri]);
+    },
+  );
 
   test('copies files with a normalized extension and records their actual size', async () => {
     testState.files.set('file:///picker/brief.PDF', 42);

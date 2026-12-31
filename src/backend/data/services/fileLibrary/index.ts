@@ -73,6 +73,28 @@ function folderTree(id: string, activeOnly: boolean) {
   )`;
 }
 
+type WorkspaceSource = Pick<FileEntry, 'id' | 'filename' | 'size' | 'mediaType' | 'updatedAt'>;
+
+export type WorkspaceTree = {
+  workspaceId: string;
+  folders: ReadonlyMap<string, string>;
+  files: ReadonlyMap<string, WorkspaceSource>;
+};
+
+type WorkspaceWrite = {
+  path: string;
+  entry: Pick<FileEntry, 'id' | 'filename' | 'mediaType' | 'size' | 'provenance'>;
+};
+
+async function insertFolder(tx: Database, parentId: string | null, name: string) {
+  const [row] = await tx
+    .insert(fileFolderTable)
+    .values({ parentId, name, nameKey: fileNameKey(name) })
+    .returning();
+  if (!row) throw new Error('Insert did not return a FileFolder');
+  return folderView(row);
+}
+
 export class FileLibraryService {
   constructor(private readonly hostDbService?: DbService) {}
 
@@ -241,12 +263,7 @@ export class FileLibraryService {
     const folder = await this.mutate(async (tx) => {
       await requireWorkspaceDestination(tx, parentId, workspaceFolderId);
       const name = await availableLibraryName(tx, parentId, requestedName);
-      const [row] = await tx
-        .insert(fileFolderTable)
-        .values({ parentId, name, nameKey: fileNameKey(name) })
-        .returning();
-      if (!row) throw new Error('Insert did not return a FileFolder');
-      return folderView(row);
+      return insertFolder(tx, parentId, name);
     }, signal);
     publishDataApiChanges(['/files/folders']);
     return folder;
@@ -456,6 +473,109 @@ export class FileLibraryService {
       this.descendants(sqlite, folderId, true),
     );
     return descendants.includes(file.folderId);
+  }
+
+  /** One SQLite snapshot of active paths and current versions. No history, previews or content. */
+  async workspaceTree(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceTree> {
+    await this.dbService.withReadDb((db) => requireActiveFolder(db, workspaceId));
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<
+        { path: string; id: string; filename: null } | ({ path: string } & WorkspaceSource)
+      >(
+        sqlite,
+        sql`WITH RECURSIVE tree(id,path) AS (
+      SELECT id, '' FROM file_folder WHERE id = ${workspaceId} AND deleted_at IS NULL
+      UNION ALL
+      SELECT f.id, t.path || f.name || '/' FROM file_folder f JOIN tree t ON f.parent_id = t.id
+      WHERE f.deleted_at IS NULL
+    )
+    SELECT path, id, NULL AS filename, NULL AS size, NULL AS updatedAt, NULL AS mediaType FROM tree
+    UNION ALL
+    SELECT t.path || f.name, e.id, e.filename, e.size, e.updated_at, e.media_type
+    FROM tree t JOIN library_file f ON f.folder_id = t.id
+    JOIN file_entry e ON f.current_entry_id = e.id
+    WHERE f.deleted_at IS NULL AND e.deleted_at IS NULL`,
+        signal,
+      ),
+    );
+    const folders = new Map<string, string>();
+    const files = new Map<string, WorkspaceSource>();
+    for (const row of rows) {
+      if (row.filename === null) folders.set(row.path.slice(0, -1), row.id);
+      else files.set(row.path, row);
+    }
+    if (!folders.has('')) throw DataApiErrorFactory.notFound('FileFolder', workspaceId);
+    return { workspaceId, folders, files };
+  }
+
+  /** Commit the complete change set or none. Re-resolve destinations under the writer lock. */
+  async publishWorkspace(
+    tree: WorkspaceTree,
+    directories: readonly string[],
+    writes: readonly WorkspaceWrite[],
+    signal?: AbortSignal,
+  ) {
+    const { workspaceId } = tree;
+    const saved = await this.mutate(async (tx) => {
+      await requireActiveFolder(tx, workspaceId);
+      const parents = new Map([['', workspaceId]]);
+      const destination = async (path: string) => {
+        const parts = workspacePathSegments(path);
+        if (
+          !parts.length ||
+          parts.join('/') !== path ||
+          path !== path.normalize('NFC') ||
+          parts.some((part) => part.trim() !== part)
+        )
+          throw DataApiErrorFactory.invalidOperation(
+            'workspace path',
+            'Expected a canonical project path.',
+          );
+        const name = parts.pop()!;
+        const parent = parts.join('/');
+        let folderId = parents.get(parent);
+        if (!folderId) {
+          const folder = await this.resolveDirectoryWithDb(tx, workspaceId, parent);
+          if (tree.folders.get(parent) !== folder.id)
+            throw DataApiErrorFactory.conflict('Project folder changed.');
+          folderId = folder.id;
+          parents.set(parent, folderId);
+        }
+        return { folderId, name };
+      };
+      for (const path of [...directories].sort((a, b) => a.length - b.length)) {
+        const { folderId, name } = await destination(path);
+        await availableLibraryName(tx, folderId, name);
+        const folder = await insertFolder(tx, folderId, name);
+        parents.set(path, folder.id);
+      }
+      const entries = new FileEntryService(this.dbService);
+      const results: FileEntry[] = [];
+      for (const { path, entry } of writes) {
+        signal?.throwIfAborted();
+        const { folderId, name } = await destination(path);
+        if (entry.filename !== name)
+          throw DataApiErrorFactory.invalidOperation('workspace filename');
+        const base = tree.files.get(path);
+        results.push(
+          await entries.createTx(tx, {
+            ...entry,
+            folderId,
+            workspaceFolderId: workspaceId,
+            conflictIfExists: true,
+            baseFileEntryId: base?.id,
+            baseUpdatedAt: base?.updatedAt,
+            expectedName: name,
+          }),
+        );
+      }
+      return results;
+    }, signal);
+    publishFileEntryChanges(
+      saved.map((entry) => entry.id),
+      directories.length ? ['/files/folders', '/files/workspace'] : [],
+    );
+    return saved;
   }
 
   async resolveDirectory(workspaceId: string, path: string): Promise<FileFolder> {
