@@ -5,6 +5,8 @@ import com.caoccao.javet.enums.V8AwaitMode;
 import com.caoccao.javet.interop.V8Host;
 import com.caoccao.javet.interop.V8Runtime;
 import com.caoccao.javet.interop.options.V8RuntimeOptions;
+import com.caoccao.javet.values.V8Value;
+import com.caoccao.javet.values.primitive.V8ValueBoolean;
 import com.caoccao.javet.values.reference.V8ValueArrayBuffer;
 import com.caoccao.javet.values.reference.V8ValueGlobalObject;
 
@@ -15,40 +17,78 @@ import java.nio.channels.SocketChannel;
 import java.util.HashMap;
 import java.util.Map;
 
-public final class WorkspaceV8 {
+public final class WorkspaceV8 implements AutoCloseable {
+  // The serial worker owns the realm. Only cancellation can arrive from another thread.
   private V8Runtime current;
+  private Bridge bridge;
+  private String host;
 
   public synchronized void cancel() {
     if (current != null) current.terminateExecution();
   }
 
-  public String run(String source, String request, WorkspaceFiles files, boolean online) throws Exception {
-    V8RuntimeOptions.V8_FLAGS.setMemorySaverMode(true);
-    try (V8Runtime runtime = V8Host.getV8Instance().createV8Runtime();
-         Bridge bridge = new Bridge(runtime, files, online)) {
-      synchronized (this) { current = runtime; }
-      try {
-        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-        V8ValueGlobalObject global = runtime.getGlobalObject();
-        global.bind(bridge);
-        runtime.getExecutor(source).executeVoid();
-        global.invokeVoid("workspaceStart", request);
-        while (!Thread.currentThread().isInterrupted()) {
-          String value = global.invokeString("workspaceTick");
-          if (!value.isEmpty()) return value;
-          runtime.await(V8AwaitMode.RunNoWait);
-          Thread.sleep(1);
+  public String run(String hostDigest, String request, WorkspaceFiles files, boolean online,
+                              boolean reuse) throws Exception {
+    try {
+      if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+      if (reuse && current != null && hostDigest.equals(host)) {
+        bridge.files = files;
+        try (V8Value reply = current.getGlobalObject().invoke("workspaceResume", request)) {
+          if (!(reply instanceof V8ValueBoolean)) throw new IOException("Invalid resume result");
+          if (((V8ValueBoolean) reply).asBoolean()) return waitForResult(current);
         }
-        throw new InterruptedException();
-      } finally {
-        synchronized (this) { current = null; }
       }
+      close();
+      V8RuntimeOptions.V8_FLAGS.setMemorySaverMode(true);
+      V8Runtime runtime = V8Host.getV8Instance().createV8Runtime();
+      synchronized (this) { current = runtime; }
+      if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+      host = hostDigest;
+      bridge = new Bridge(runtime, files, online);
+      V8ValueGlobalObject global = runtime.getGlobalObject();
+      global.bind(bridge);
+      runtime.getExecutor(files.hostSource()).executeVoid();
+      global.invokeVoid("workspaceStart", request);
+      return waitForResult(runtime);
+    } finally {
+      if (bridge != null) bridge.files = null;
+    }
+  }
+
+  private static String waitForResult(V8Runtime runtime) throws Exception {
+    V8ValueGlobalObject global = runtime.getGlobalObject();
+    while (!Thread.currentThread().isInterrupted()) {
+      String value = global.invokeString("workspaceTick");
+      if (value == null) throw new IOException("Missing workspace response");
+      if (!value.isEmpty()) return value;
+      runtime.await(V8AwaitMode.RunNoWait);
+      Thread.sleep(1);
+    }
+    throw new InterruptedException();
+  }
+
+  @Override public void close() throws Exception {
+    V8Runtime runtime;
+    synchronized (this) {
+      runtime = current;
+      current = null;
+    }
+    if (runtime == null) return;
+    try {
+      if (bridge != null) {
+        bridge.close();
+        runtime.getGlobalObject().unbind(bridge);
+      }
+    } finally {
+      bridge = null;
+      host = null;
+      runtime.close();
     }
   }
 
   public static final class Bridge implements AutoCloseable {
     private final V8Runtime runtime;
-    private final WorkspaceFiles files;
+    private WorkspaceFiles files;
     private final boolean online;
     private final Map<Integer, SocketChannel> sockets = new HashMap<>();
     private final ByteBuffer input = ByteBuffer.allocate(65536);
@@ -73,15 +113,16 @@ public final class WorkspaceV8 {
     }
 
     @V8Function public V8ValueArrayBuffer workspaceRead(String name, double offset, int length) throws Exception {
+      if (files == null) throw new IOException("Idle workspace");
       return copy(ByteBuffer.wrap(files.read(name, offset, length)));
     }
 
     @V8Function public boolean workspaceWrite(double offset, V8ValueArrayBuffer bytes) throws IOException {
-      return files.write(offset, view(bytes));
+      return files != null && files.write(offset, view(bytes));
     }
 
     @V8Function public int workspaceOpen(String host) {
-      if (!online) return 0;
+      if (!online || files == null) return 0;
       int id = ++sequence;
       try {
         SocketChannel client = SocketChannel.open();
