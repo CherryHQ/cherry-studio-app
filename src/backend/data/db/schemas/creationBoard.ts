@@ -5,9 +5,9 @@ import { createUpdateTimestamps, uuidPrimaryKey } from './_columnHelpers';
 /**
  * Creation board — the long-lived canvas that threads generations together.
  *
- * Each creation row belongs to exactly one board. Edges between generations
- * are derived rather than stored: within a board, a creation whose input file
- * is another creation's output was made from it. `focusCreationId` remembers
+ * Each painting node belongs to exactly one board. Edges between generations
+ * are derived rather than stored: within a board, a node whose input file
+ * is another node's output was made from it. `focusCreationId` remembers
  * the node the user last looked at so reopening the board lands there; it is a
  * plain id rather than a foreign key because deleting that node must not
  * cascade.

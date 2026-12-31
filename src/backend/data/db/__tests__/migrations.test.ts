@@ -6,6 +6,82 @@ type MigrationJournal = {
 };
 
 describe('bundled SQLite migrations', () => {
+  test('separates completed receipts from pending, malformed and orphaned board nodes', () => {
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec('PRAGMA foreign_keys = ON');
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0030_creation_receipts',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(db, sql);
+      db.exec(`
+        INSERT INTO creation_board (id,title,focus_creation_id,created_at,updated_at) VALUES ('b','Trip','done',1,8);
+        INSERT INTO file_entry(id,filename,media_type,size,created_at,updated_at)
+          VALUES ('in','input.jpg','image/jpeg',10,1,1),('out','shot.mp4','video/mp4',20,1,1);
+        INSERT INTO creation(id,board_id,kind,provider_id,model_id,prompt,order_key,created_at,updated_at,status,files)
+          VALUES ('done','b','video','p','p::v','move','a0',1,2,'succeeded',
+             '{"input":["in","in"],"output":["out"],"slots":{"firstFrame":"in"}}'),
+          ('active','b','image','p','p::i','paint','a1',1,3,NULL,'{"input":["in"],"output":[]}'),
+          ('broken','b','image','p',NULL,'keep','a2',1,4,'failed','{'),
+          ('missing','b','image','p',NULL,'old','a3',1,5,'succeeded','{"input":["deleted"],"output":["out"]}'),
+          ('invalid','b','image','p',NULL,'bad','a4',1,6,'succeeded','{"input":[],"output":[null]}');
+      `);
+      applyMigrationSql(db, files[index]!);
+      expect(db.prepare('SELECT * FROM creation').all()).toEqual([
+        {
+          id: 'done',
+          kind: 'video',
+          provider_id: 'p',
+          model_id: 'p::v',
+          prompt: 'move',
+          order_key: 'a0',
+          created_at: 1,
+          updated_at: 2,
+        },
+      ]);
+      expect(
+        db
+          .prepare('SELECT source_id, file_entry_id, role FROM creation_file_ref ORDER BY role')
+          .all(),
+      ).toEqual([
+        { source_id: 'done', file_entry_id: 'in', role: 'input' },
+        { source_id: 'done', file_entry_id: 'out', role: 'output' },
+      ]);
+      expect(
+        db.prepare('SELECT id,files,updated_at FROM painting_node ORDER BY updated_at').all(),
+      ).toEqual([
+        {
+          id: 'done',
+          files: '{"input":["in","in"],"output":["out"],"slots":{"firstFrame":"in"}}',
+          updated_at: 2,
+        },
+        { id: 'active', files: '{"input":["in"],"output":[]}', updated_at: 3 },
+        { id: 'broken', files: '{', updated_at: 4 },
+        { id: 'missing', files: '{"input":["deleted"],"output":["out"]}', updated_at: 5 },
+        { id: 'invalid', files: '{"input":[],"output":[null]}', updated_at: 6 },
+      ]);
+      expect(db.prepare('SELECT focus_creation_id FROM creation_board').get()).toEqual({
+        focus_creation_id: 'done',
+      });
+      expect(() =>
+        db.exec("INSERT INTO creation_file_ref VALUES ('r1','in','done','input',1,1)"),
+      ).toThrow(/unique/i);
+      expect(() =>
+        db.exec("INSERT INTO creation_file_ref VALUES ('r2','in','done','firstFrame',1,1)"),
+      ).toThrow(/check/i);
+      db.exec("DELETE FROM file_entry WHERE id = 'in'");
+      expect(db.prepare('SELECT role FROM creation_file_ref').all()).toEqual([{ role: 'output' }]);
+      db.exec("DELETE FROM creation WHERE id = 'done'");
+      expect(db.prepare('SELECT * FROM creation_file_ref').all()).toEqual([]);
+      expect(db.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'out' }]);
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   test('preserves existing chats and keeps private sessions until their parent is deleted', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -489,7 +565,7 @@ describe('bundled SQLite migrations', () => {
           ('p-done', 'board-1', 'openai', 'openai::gpt-image-1', 'Full prompt', 'Brief', 'a0', 101, 201, '{"input":["in-1"],"output":["out-1"]}'),
           ('p-empty', 'board-1', 'openai', NULL, 'Retry prompt', NULL, 'a1', 102, 202, '{"input":[],"output":[]}');
       `);
-      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      applyMigrationSql(database, files[index]!);
 
       expect(database.prepare('SELECT * FROM creation_board ORDER BY id').all()).toEqual([
         {
@@ -1108,6 +1184,7 @@ describe('bundled SQLite migrations', () => {
         'app_state',
         'creation',
         'creation_board',
+        'creation_file_ref',
         'desktop_connection',
         'file_entry',
         'file_folder',
@@ -1119,6 +1196,7 @@ describe('bundled SQLite migrations', () => {
         'mini_app_installation',
         'mini_app_record',
         'mini_app_storage',
+        'painting_node',
         'plugin_authorization',
         'preference',
         'user_model',
@@ -1184,6 +1262,24 @@ describe('bundled SQLite migrations', () => {
         'trashed_with',
       ]);
       expect(columnNames(database, 'creation')).toEqual([
+        'id',
+        'kind',
+        'provider_id',
+        'model_id',
+        'prompt',
+        'order_key',
+        'created_at',
+        'updated_at',
+      ]);
+      expect(columnNames(database, 'creation_file_ref')).toEqual([
+        'id',
+        'file_entry_id',
+        'source_id',
+        'role',
+        'created_at',
+        'updated_at',
+      ]);
+      expect(columnNames(database, 'painting_node')).toEqual([
         'id',
         'board_id',
         'kind',
@@ -1325,11 +1421,15 @@ describe('bundled SQLite migrations', () => {
       expect(indexNames(database, 'agent_session')).toEqual(
         expect.arrayContaining(['agent_session_deleted_at_idx', 'agent_session_trashed_with_idx']),
       );
-      expect(indexNames(database, 'creation')).toEqual(
+      expect(indexNames(database, 'creation')).toContain('creation_order_key_idx');
+      expect(indexNames(database, 'creation_file_ref')).toEqual(
+        expect.arrayContaining(['crfr_entry_id_idx', 'crfr_source_id_idx', 'crfr_unique_idx']),
+      );
+      expect(indexNames(database, 'painting_node')).toEqual(
         expect.arrayContaining([
-          'creation_order_key_idx',
-          'creation_board_id_idx',
-          'creation_board_kind_idx',
+          'painting_node_order_key_idx',
+          'painting_node_board_id_idx',
+          'painting_node_board_kind_idx',
         ]),
       );
       expect(indexNames(database, 'agent_tool_binding')).toEqual(
@@ -1346,11 +1446,25 @@ describe('bundled SQLite migrations', () => {
       // external-path / cleanup-policy / content-hash invariants have nothing
       // left to constrain.
       expect(fileEntryTableSql).not.toContain('CHECK');
-      // No association table remains: a painting owns its file ids in `files`,
-      // so deleting a file cannot rewrite the receipt that points at it. Its only
-      // reference is the board that owns it, and deleting the board removes it.
+      expect(getForeignKeys(database, 'creation')).toEqual([]);
+      expect(getForeignKeys(database, 'creation_file_ref')).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            from: 'file_entry_id',
+            on_delete: 'CASCADE',
+            table: 'file_entry',
+            to: 'id',
+          }),
+          expect.objectContaining({
+            from: 'source_id',
+            on_delete: 'CASCADE',
+            table: 'creation',
+            to: 'id',
+          }),
+        ]),
+      );
       expect(
-        getForeignKeys(database, 'creation').map(({ from, on_delete, table, to }) => ({
+        getForeignKeys(database, 'painting_node').map(({ from, on_delete, table, to }) => ({
           from,
           on_delete,
           table,
@@ -1552,24 +1666,27 @@ describe('bundled SQLite migrations', () => {
       database.exec(`
         INSERT INTO creation_board (id, title, created_at, updated_at)
         VALUES ('board-1', 'Board', 1, 1);
-        INSERT INTO creation (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at)
+        INSERT INTO painting_node (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at)
         VALUES ('painting-1', 'board-1', 'provider', 'provider::model', 'prompt', 'a0', 1, 1);
         INSERT INTO file_entry (id, filename, media_type, size, created_at, updated_at, deleted_at)
         VALUES ('file-1', 'input.png', 'image/png', 4, 1, 1, NULL);
       `);
-      // The receipt keeps its own file list, and deleting the file leaves that
-      // list untouched — the surface renders a placeholder instead.
-      expect(database.prepare(`SELECT files FROM creation WHERE id = 'painting-1'`).get()).toEqual({
+      // An unfinished painting still owns its input draft and missing-file placeholders.
+      expect(
+        database.prepare(`SELECT files FROM painting_node WHERE id = 'painting-1'`).get(),
+      ).toEqual({
         files: '{"input":[],"output":[]}',
       });
       database.exec(`
-        UPDATE creation SET files = '{"input":["file-1"],"output":[]}' WHERE id = 'painting-1';
+        UPDATE painting_node SET files = '{"input":["file-1"],"output":[]}' WHERE id = 'painting-1';
         DELETE FROM file_entry WHERE id = 'file-1';
       `);
-      expect(database.prepare(`SELECT files FROM creation WHERE id = 'painting-1'`).get()).toEqual({
+      expect(
+        database.prepare(`SELECT files FROM painting_node WHERE id = 'painting-1'`).get(),
+      ).toEqual({
         files: '{"input":["file-1"],"output":[]}',
       });
-      database.exec("DELETE FROM creation WHERE id = 'painting-1'");
+      database.exec("DELETE FROM painting_node WHERE id = 'painting-1'");
 
       expect(() =>
         database.exec(`

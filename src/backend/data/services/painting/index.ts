@@ -1,20 +1,20 @@
-import { and, eq, getTableColumns, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, lt, or, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application';
 import type { Database } from '@/backend/data/db/DbService';
 import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
+  creationFileRefTable as refs,
+  creationTable,
   type CreationBoardRow,
   creationBoardTable,
-  type CreationRow,
-  creationTable,
-  fileEntryTable,
+  type PaintingNodeRow,
+  paintingNodeTable,
   monotonicUpdateTimestamp,
 } from '@/backend/data/db/schemas';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
 import type { FileEntryId } from '@/shared/data/types/file';
-import { createUniqueModelId, isUniqueModelId } from '@/shared/data/types/model';
 import {
   type CreationAnnotationSnapshot,
   CreationAnnotationSnapshotSchema,
@@ -28,6 +28,7 @@ import {
   type UpdatePaintingBoardDto,
 } from '@/shared/data/types/painting';
 
+import { assertCreationFilesTx, creationService, normalizeCreationModelId } from '../creation';
 import { computeNewOrderKey, insertWithOrderKey } from '../utils/orderKey';
 import { timestampToISO } from '../utils/rowMappers';
 
@@ -36,19 +37,35 @@ const maxLimit = 100;
 const boardTitleLength = 40;
 
 type BoardCursor = { id: string; updatedAt: number };
-type RawCreationRow = Omit<CreationRow, 'annotations' | 'files' | 'params'> & {
+type RawPaintingNodeRow = Omit<PaintingNodeRow, 'annotations' | 'files' | 'params'> & {
   annotations: CreationAnnotationSnapshot | string | null;
   files: PaintingFiles | string | null;
   params: Record<string, unknown> | string | null;
 };
 
 const boardSelection = sqliteSelection(getTableColumns(creationBoardTable));
-const creationSelection = sqliteSelection(getTableColumns(creationTable));
+// Failed drafts and unresolvable pre-migration nodes keep their original
+// snapshot. For a completed node, only the receipt determines membership.
+const hasReceipt = sql`EXISTS (SELECT 1 FROM ${creationTable} WHERE ${creationTable.id} = ${paintingNodeTable.id})`;
+// Keep the correlated predicates nested. Single-table selections strip qualifiers from direct columns.
+const inputRefs = sql`${refs.sourceId} = ${paintingNodeTable.id} AND ${refs.role} = 'input'`;
+const outputRefs = sql`${refs.sourceId} = ${paintingNodeTable.id} AND ${refs.role} = 'output'`;
+const currentPaintingFiles = sql<string>`CASE WHEN ${hasReceipt} THEN json_set(${paintingNodeTable.files},
+    '$.inputOrder', json_extract(${paintingNodeTable.files}, '$.input'),
+    '$.outputOrder', json_extract(${paintingNodeTable.files}, '$.output'),
+    '$.input', json((SELECT json_group_array(${refs.fileEntryId}) FROM ${refs}
+        WHERE ${inputRefs})),
+    '$.output', json((SELECT json_group_array(${refs.fileEntryId}) FROM ${refs} WHERE ${outputRefs})))
+    ELSE ${paintingNodeTable.files} END`;
+const creationSelection = sqliteSelection({
+  ...getTableColumns(paintingNodeTable),
+  files: currentPaintingFiles,
+});
 const creationColumns = sql.join(
-  Object.keys(getTableColumns(creationTable)).map((key) => sql.identifier(key)),
+  Object.keys(getTableColumns(paintingNodeTable)).map((key) => sql.identifier(key)),
   sql`, `,
 );
-const validCreationOutputsSql = sql`json_valid(${creationTable.files}) AND json_type(${creationTable.files}, '$.output') = 'array'`;
+const validCreationOutputsSql = sql`CASE WHEN json_valid(${paintingNodeTable.files}) THEN json_type(${paintingNodeTable.files}, '$.output') = 'array' ELSE 0 END`;
 
 export interface CreatePaintingInput {
   annotations?: CreationAnnotationSnapshot | null;
@@ -122,31 +139,32 @@ export class PaintingService {
           readSqliteRows<{ boardId: string; images: number; paintings: number }>(
             sqlite,
             sql`SELECT
-                  ${creationTable.boardId} AS boardId,
+                  ${paintingNodeTable.boardId} AS boardId,
                   coalesce(sum(
                     CASE
+                      WHEN ${hasReceipt} THEN (SELECT count(*) FROM ${refs} WHERE ${outputRefs})
                       WHEN ${validCreationOutputsSql}
-                      THEN json_array_length(${creationTable.files}, '$.output')
+                      THEN json_array_length(${paintingNodeTable.files}, '$.output')
                       ELSE 0
                     END
                   ), 0) AS images,
                   count(*) AS paintings
-                FROM ${creationTable}
-                WHERE ${inArray(creationTable.boardId, boardIds)}
-                GROUP BY ${creationTable.boardId}`,
+                FROM ${paintingNodeTable}
+                WHERE ${inArray(paintingNodeTable.boardId, boardIds)}
+                GROUP BY ${paintingNodeTable.boardId}`,
           ),
-          readSqliteRows<RawCreationRow>(
+          readSqliteRows<RawPaintingNodeRow>(
             sqlite,
             sql`SELECT ${creationColumns}
                 FROM (
                   SELECT
                     ${creationSelection},
                     row_number() OVER (
-                      PARTITION BY ${creationTable.boardId}
-                      ORDER BY ${creationTable.createdAt} DESC, ${creationTable.id} DESC
+                      PARTITION BY ${paintingNodeTable.boardId}
+                      ORDER BY ${paintingNodeTable.createdAt} DESC, ${paintingNodeTable.id} DESC
                     ) AS rank
-                  FROM ${creationTable}
-                  WHERE ${inArray(creationTable.boardId, boardIds)}
+                  FROM ${paintingNodeTable}
+                  WHERE ${inArray(paintingNodeTable.boardId, boardIds)}
                 )
                 WHERE rank <= ${PAINTING_BOARD_RECENT_LIMIT}
                 ORDER BY boardId ASC, rank ASC`,
@@ -183,10 +201,10 @@ export class PaintingService {
 
   async getById(id: string): Promise<Painting> {
     const [row] = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<RawCreationRow>(
+      readSqliteRows<RawPaintingNodeRow>(
         sqlite,
-        sql`SELECT ${creationSelection} FROM ${creationTable}
-            WHERE ${eq(creationTable.id, id)}
+        sql`SELECT ${creationSelection} FROM ${paintingNodeTable}
+            WHERE ${eq(paintingNodeTable.id, id)}
             LIMIT 1`,
       ),
     );
@@ -202,7 +220,7 @@ export class PaintingService {
   }
 
   /**
-   * Writes the receipt onto its board (creating the board for a first
+   * Writes the submitted node onto its board (creating the board for a first
    * generation) and makes it the board's focus, since the screen follows the
    * new node. Rides the caller's write transaction (`withWriteTx` is not reentrant).
    */
@@ -228,7 +246,7 @@ export class PaintingService {
     }
     const inserted = (await insertWithOrderKey(
       tx,
-      creationTable,
+      paintingNodeTable,
       {
         annotations: input.annotations ?? null,
         boardId,
@@ -240,14 +258,14 @@ export class PaintingService {
         groupId: input.groupId ?? null,
         kind: input.kind ?? 'image',
         mode: input.mode ?? null,
-        modelId: normalizeModelId(input.providerId, input.modelId),
+        modelId: normalizeCreationModelId(input.providerId, input.modelId),
         params: input.params ?? {},
         prompt: input.prompt,
         providerId: input.providerId,
         status: null,
       },
-      { pkColumn: creationTable.id, position: 'first' },
-    )) as CreationRow;
+      { pkColumn: paintingNodeTable.id, position: 'first' },
+    )) as PaintingNodeRow;
     await tx
       .update(creationBoardTable)
       .set({ focusCreationId: inserted.id, updatedAt: Date.now() })
@@ -267,18 +285,19 @@ export class PaintingService {
   async resetForRetryTx(tx: Database, id: string, input: CreatePaintingInput): Promise<Painting> {
     const [row] = await tx
       .select({
-        boardId: creationTable.boardId,
-        files: creationTable.files,
-        id: creationTable.id,
+        boardId: paintingNodeTable.boardId,
+        files: paintingNodeTable.files,
+        id: paintingNodeTable.id,
+        status: paintingNodeTable.status,
       })
-      .from(creationTable)
-      .where(eq(creationTable.id, id))
+      .from(paintingNodeTable)
+      .where(eq(paintingNodeTable.id, id))
       .limit(1);
     if (!row) {
       throw DataApiErrorFactory.notFound('Painting', id);
     }
 
-    if (parsePaintingFiles(row.files).output.length > 0) {
+    if (row.status === 'succeeded' || parsePaintingFiles(row.files).output.length > 0) {
       // Reuse would drop finished images on the floor. Callers are meant to
       // gate on the interrupted state (zero outputs); getting here means the
       // caller mistook a finished painting for one worth retrying.
@@ -295,35 +314,35 @@ export class PaintingService {
     );
     const orderKey = await computeNewOrderKey(
       tx,
-      creationTable,
+      paintingNodeTable,
       { position: 'first' },
-      { excludePkValue: id, pkColumn: creationTable.id },
+      { excludePkValue: id, pkColumn: paintingNodeTable.id },
     );
     const now = Date.now();
     const [updated] = await tx
-      .update(creationTable)
+      .update(paintingNodeTable)
       .set({
         annotations: input.annotations ?? null,
         brief: normalizeBrief(input.brief, input.prompt),
         files: { input: inputFileIds, output: [], ...(slots ? { slots } : {}) },
         ...(input.kind !== undefined ? { kind: input.kind } : {}),
         mode: input.mode ?? null,
-        modelId: normalizeModelId(input.providerId, input.modelId),
+        modelId: normalizeCreationModelId(input.providerId, input.modelId),
         orderKey,
         params: input.params ?? {},
         prompt: input.prompt,
         providerId: input.providerId,
         status: null,
-        updatedAt: monotonicUpdateTimestamp(creationTable.updatedAt),
+        updatedAt: monotonicUpdateTimestamp(paintingNodeTable.updatedAt),
       })
-      .where(eq(creationTable.id, id))
+      .where(eq(paintingNodeTable.id, id))
       .returning();
     await tx
       .update(creationBoardTable)
       .set({ updatedAt: now })
       .where(eq(creationBoardTable.id, row.boardId));
 
-    return rowToPainting(updated as CreationRow);
+    return rowToPainting(updated as PaintingNodeRow);
   }
 
   async replaceOutputs(
@@ -336,12 +355,16 @@ export class PaintingService {
       signal?.throwIfAborted();
       const [painting] = await tx
         .select({
-          files: creationTable.files,
-          id: creationTable.id,
-          updatedAt: creationTable.updatedAt,
+          files: currentPaintingFiles,
+          kind: paintingNodeTable.kind,
+          providerId: paintingNodeTable.providerId,
+          modelId: paintingNodeTable.modelId,
+          prompt: paintingNodeTable.prompt,
+          id: paintingNodeTable.id,
+          updatedAt: paintingNodeTable.updatedAt,
         })
-        .from(creationTable)
-        .where(eq(creationTable.id, id))
+        .from(paintingNodeTable)
+        .where(eq(paintingNodeTable.id, id))
         .limit(1);
       if (!painting) {
         throw DataApiErrorFactory.notFound('Painting', id);
@@ -356,26 +379,39 @@ export class PaintingService {
         }
       }
 
-      const outputs = await assertFileEntriesExistTx(tx, outputFileIds);
-      if (outputs.length === 0) {
-        throw DataApiErrorFactory.validation(
-          { outputFileIds: ['At least one output file is required'] },
-          `Painting ${id} requires at least one output file`,
-        );
+      const kind: string = painting.kind;
+      if (kind !== 'image' && kind !== 'video') {
+        throw DataApiErrorFactory.validation({ kind: ['Unsupported creation kind'] });
       }
+      const { input, slots } = parsePaintingFiles(painting.files);
+      const receipt = await creationService.createTx(tx, {
+        id,
+        kind,
+        providerId: painting.providerId,
+        modelId: painting.modelId,
+        prompt: painting.prompt,
+        files: { input, output: [...outputFileIds] },
+      });
       signal?.throwIfAborted();
       const [updated] = await tx
-        .update(creationTable)
+        .update(paintingNodeTable)
         .set({
-          files: { ...parsePaintingFiles(painting.files), output: outputs },
+          files: {
+            input: receipt.files.input.length > 1 ? receipt.files.input : [],
+            output: receipt.files.output.length > 1 ? receipt.files.output : [],
+            ...(slots ? { slots } : {}),
+          },
           status: 'succeeded',
-          updatedAt: monotonicUpdateTimestamp(creationTable.updatedAt),
+          updatedAt: monotonicUpdateTimestamp(paintingNodeTable.updatedAt),
         })
-        .where(eq(creationTable.id, id))
+        .where(eq(paintingNodeTable.id, id))
         .returning();
       // Roll back if cancellation arrived while SQLite was writing the references.
       signal?.throwIfAborted();
-      return rowToPainting(updated as CreationRow);
+      return rowToPainting({
+        ...updated,
+        files: { ...receipt.files, ...(slots ? { slots } : {}) },
+      });
     });
   }
 
@@ -395,14 +431,15 @@ export class PaintingService {
     }
     await this.dbService.withWriteTx(async (tx) => {
       await tx
-        .update(creationTable)
-        .set({ status, updatedAt: monotonicUpdateTimestamp(creationTable.updatedAt) })
+        .update(paintingNodeTable)
+        .set({ status, updatedAt: monotonicUpdateTimestamp(paintingNodeTable.updatedAt) })
         .where(
           and(
-            eq(creationTable.id, id),
-            sql`CASE WHEN ${validCreationOutputsSql} THEN json_array_length(${creationTable.files}, '$.output') ELSE 0 END = 0`,
+            eq(paintingNodeTable.id, id),
+            sql`NOT ${hasReceipt}`,
+            sql`CASE WHEN ${validCreationOutputsSql} THEN json_array_length(${paintingNodeTable.files}, '$.output') ELSE 0 END = 0`,
             ...(expectedUpdatedAtMs !== undefined
-              ? [eq(creationTable.updatedAt, expectedUpdatedAtMs)]
+              ? [eq(paintingNodeTable.updatedAt, expectedUpdatedAtMs)]
               : []),
           ),
         );
@@ -421,38 +458,38 @@ export class PaintingService {
 
     await this.dbService.withWriteTx(async (tx) => {
       const deleted = await tx
-        .delete(creationTable)
-        .where(inArray(creationTable.id, uniqueIds))
-        .returning({ boardId: creationTable.boardId, id: creationTable.id });
+        .delete(paintingNodeTable)
+        .where(inArray(paintingNodeTable.id, uniqueIds))
+        .returning({ boardId: paintingNodeTable.boardId, id: paintingNodeTable.id });
       if (deleted.length !== uniqueIds.length) {
         throw DataApiErrorFactory.notFound(
           'Painting',
           uniqueIds.length === 1 ? uniqueIds[0] : 'one or more selected paintings',
         );
       }
+      await tx.delete(creationTable).where(inArray(creationTable.id, uniqueIds));
       // A board exists to hold creations; one left without any is unreachable.
       await tx
         .delete(creationBoardTable)
         .where(
           and(
             inArray(creationBoardTable.id, [...new Set(deleted.map((row) => row.boardId))]),
-            sql`NOT EXISTS (SELECT 1 FROM ${creationTable} WHERE ${creationTable.boardId} = ${creationBoardTable.id})`,
+            sql`NOT EXISTS (SELECT 1 FROM ${paintingNodeTable} WHERE ${paintingNodeTable.boardId} = ${creationBoardTable.id})`,
           ),
         );
     });
   }
 
-  /** The creation whose outputs include this file; null when none produced it. */
+  /** Prefer indexed output membership. Legacy boards can contain missing-file placeholders. */
   async findByOutputFile(fileEntryId: string): Promise<Painting | null> {
     const [row] = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<RawCreationRow>(
+      readSqliteRows<RawPaintingNodeRow>(
         sqlite,
-        sql`SELECT ${creationSelection} FROM ${creationTable}
-            WHERE ${validCreationOutputsSql}
-              AND EXISTS (
-                SELECT 1 FROM json_each(${creationTable.files}, '$.output')
-                WHERE value = ${fileEntryId}
-              )
+        sql`SELECT ${creationSelection} FROM ${paintingNodeTable}
+            WHERE EXISTS (SELECT 1 FROM ${refs} WHERE ${outputRefs} AND ${refs.fileEntryId} = ${fileEntryId})
+              OR CASE WHEN NOT ${hasReceipt} AND ${validCreationOutputsSql} THEN EXISTS (
+                SELECT 1 FROM json_each(${paintingNodeTable.files}, '$.output') WHERE value = ${fileEntryId}
+              ) ELSE 0 END
             LIMIT 1`,
       ),
     );
@@ -477,11 +514,11 @@ export class PaintingService {
   /** Oldest first: generation order is the board's reading order. */
   async listByBoard(boardId: string): Promise<Painting[]> {
     const rows = await this.dbService.withRead((sqlite) =>
-      readSqliteRows<RawCreationRow>(
+      readSqliteRows<RawPaintingNodeRow>(
         sqlite,
-        sql`SELECT ${creationSelection} FROM ${creationTable}
-            WHERE ${eq(creationTable.boardId, boardId)}
-            ORDER BY ${creationTable.createdAt} ASC, ${creationTable.id} ASC`,
+        sql`SELECT ${creationSelection} FROM ${paintingNodeTable}
+            WHERE ${eq(paintingNodeTable.boardId, boardId)}
+            ORDER BY ${paintingNodeTable.createdAt} ASC, ${paintingNodeTable.id} ASC`,
       ),
     );
     return rows.map(rowToPainting);
@@ -513,9 +550,20 @@ export class PaintingService {
     });
   }
 
-  /** Deleting the board cascades to its creations; their image files stay in the library. */
+  /** Remove the board’s receipts before its nodes cascade. Keep their files in the library. */
   async deleteBoard(id: string): Promise<void> {
     await this.dbService.withWriteTx(async (tx) => {
+      await tx
+        .delete(creationTable)
+        .where(
+          inArray(
+            creationTable.id,
+            tx
+              .select({ id: paintingNodeTable.id })
+              .from(paintingNodeTable)
+              .where(eq(paintingNodeTable.boardId, id)),
+          ),
+        );
       const deleted = await tx
         .delete(creationBoardTable)
         .where(eq(creationBoardTable.id, id))
@@ -579,36 +627,8 @@ async function validateFilesAndSlotsTx(
   const slotFileIds = [slots?.firstFrame, slots?.lastFrame].filter(
     (id): id is FileEntryId => id !== undefined,
   );
-  await assertFileEntriesExistTx(tx, [...inputFileIds, ...slotFileIds]);
+  await assertCreationFilesTx(tx, [...inputFileIds, ...slotFileIds]);
   return { inputFileIds, ...(slots ? { slots } : {}) };
-}
-
-/** Deduplicates the ids and fails the write if any of them has no active `file_entry` row. */
-async function assertFileEntriesExistTx(
-  tx: Database,
-  fileEntryIds: readonly FileEntryId[],
-): Promise<FileEntryId[]> {
-  const uniqueIds = [...new Set(fileEntryIds)];
-  if (uniqueIds.length === 0) {
-    return [];
-  }
-
-  const existing = await tx
-    .select({ id: fileEntryTable.id })
-    .from(fileEntryTable)
-    .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt)));
-  if (existing.length !== uniqueIds.length) {
-    throw DataApiErrorFactory.notFound('FileEntry', 'one or more painting files');
-  }
-
-  return uniqueIds;
-}
-
-function normalizeModelId(providerId: string, modelId: string | null | undefined): string | null {
-  if (!modelId) {
-    return null;
-  }
-  return isUniqueModelId(modelId) ? modelId : createUniqueModelId(providerId, modelId);
 }
 
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {
@@ -626,11 +646,18 @@ function parseJsonObject(raw: unknown): Record<string, unknown> | null {
   return parsed as Record<string, unknown>;
 }
 
-function parseFileIdList(value: unknown): FileEntryId[] {
+function parseFileIdList(value: unknown, order?: unknown): FileEntryId[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.filter((item): item is FileEntryId => typeof item === 'string');
+  const files = value.filter((item): item is FileEntryId => typeof item === 'string');
+  if (!Array.isArray(order) || order.length < 2) return files;
+  // Neither an old position nor a repeated ID can bring a deleted reference back into a board.
+  const remaining = new Set(files);
+  const ordered = order.filter(
+    (id): id is string => typeof id === 'string' && remaining.delete(id),
+  );
+  return [...ordered, ...remaining];
 }
 
 function parsePaintingFiles(raw: PaintingFiles | string | null | undefined): PaintingFiles {
@@ -640,8 +667,8 @@ function parsePaintingFiles(raw: PaintingFiles | string | null | undefined): Pai
   }
   const slots = normalizeMediaSlots(candidate.slots as CreationMediaSlots | undefined);
   return {
-    input: parseFileIdList(candidate.input),
-    output: parseFileIdList(candidate.output),
+    input: parseFileIdList(candidate.input, candidate.inputOrder),
+    output: parseFileIdList(candidate.output, candidate.outputOrder),
     ...(slots ? { slots } : {}),
   };
 }
@@ -673,7 +700,7 @@ function rowToBoard(row: CreationBoardRow): PaintingBoard {
   };
 }
 
-function rowToPainting(row: RawCreationRow): Painting {
+function rowToPainting(row: RawPaintingNodeRow): Painting {
   return {
     annotations: parseCreationAnnotations(row.annotations),
     boardId: row.boardId,

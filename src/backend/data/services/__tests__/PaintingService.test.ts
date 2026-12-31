@@ -12,7 +12,7 @@ import type { PaintingFiles } from '@/shared/data/types/painting';
 import { PaintingService } from '../painting';
 
 jest.mock('uuid', () => ({
-  v4: jest.fn(() => '00000000-0000-4000-8000-000000000001'),
+  v4: () => jest.requireActual('node:crypto').randomUUID(),
   v7: jest.fn(() => '00000000-0000-7000-8000-000000000001'),
 }));
 
@@ -148,7 +148,7 @@ describe('PaintingService integration', () => {
       .run();
     sqlite
       .prepare(
-        `INSERT INTO creation
+        `INSERT INTO painting_node
          (id, board_id, kind, provider_id, model_id, mode, prompt, params, annotations, order_key, created_at, updated_at, files)
          VALUES
            ('p-corrupt', 'board-corrupt', 'image', 'provider', 'provider::model', NULL, 'p', 'not-json', '["bad"]', 'a0', 1, 1, 'not-valid-json'),
@@ -213,6 +213,7 @@ describe('PaintingService integration', () => {
     });
     const regeneratedFileId = '00000000-0000-7000-8000-000000000002';
     insertFile(sqlite, regeneratedFileId, 2);
+    insertFile(sqlite, 'regenerated-input', 1);
 
     const regenerated = await service.replaceOutputs('painting-regenerated', [regeneratedFileId]);
 
@@ -249,7 +250,7 @@ describe('PaintingService integration', () => {
     });
   });
 
-  it('rejects trashed file entries in assertFileEntriesExistTx on output and receipt writes', async () => {
+  it('rejects trashed file entries in assertCreationFilesTx on output and receipt writes', async () => {
     insertPainting(sqlite, 'painting-trashed-ref', 'a0', 1);
     insertFile(sqlite, 'trashed-file', 1);
     sqlite.prepare('UPDATE file_entry SET deleted_at = 50 WHERE id = ?').run('trashed-file');
@@ -328,7 +329,7 @@ describe('PaintingService integration', () => {
     }
   });
 
-  it('keeps a receipt pointing at a file entry that was deleted', async () => {
+  it('keeps missing file slots on a legacy board without a normalized receipt', async () => {
     insertPainting(sqlite, 'painting-orphaned', 'a0', 1, {
       input: ['kept-input'],
       output: ['removed-output'],
@@ -338,8 +339,7 @@ describe('PaintingService integration', () => {
 
     sqlite.prepare('DELETE FROM file_entry WHERE id = ?').run('removed-output');
 
-    // The receipt is frozen: losing the bytes must not rewrite it, so the
-    // gallery still has a slot to render the unavailable placeholder in.
+    // Unresolvable legacy snapshots have no receipt and retain missing-file placeholders.
     await expect(service.getById('painting-orphaned')).resolves.toMatchObject({
       files: { input: ['kept-input'], output: ['removed-output'] },
     });
@@ -398,7 +398,7 @@ describe('PaintingService integration', () => {
 
     await service.deleteBoard('board-gone');
 
-    expect(sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'painting-kept' }]);
+    expect(sqlite.prepare('SELECT id FROM painting_node').all()).toEqual([{ id: 'painting-kept' }]);
     expect(sqlite.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'a-output' }]);
     await expect(service.deleteBoard('board-gone')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
@@ -437,7 +437,9 @@ describe('PaintingService integration', () => {
 
     await service.delete('painting-delete');
 
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM creation').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM painting_node').get()).toEqual({
+      count: 0,
+    });
     expect(sqlite.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'delete-output' }]);
   });
 
@@ -454,7 +456,7 @@ describe('PaintingService integration', () => {
 
     await service.deleteMany(['painting-a', 'painting-b', 'painting-a']);
 
-    expect(sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'painting-kept' }]);
+    expect(sqlite.prepare('SELECT id FROM painting_node').all()).toEqual([{ id: 'painting-kept' }]);
     expect(readPaintingFiles(sqlite, 'painting-kept')).toEqual({
       input: [],
       output: ['kept-output'],
@@ -482,12 +484,14 @@ describe('PaintingService integration', () => {
 
     await service.deleteMany([]);
 
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM creation').get()).toEqual({ count: 1 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM painting_node').get()).toEqual({
+      count: 1,
+    });
   });
 
   it('reuses an interrupted receipt: keeps its id, swaps inputs and recipe, moves it to the head', async () => {
     insertPainting(sqlite, 'painting-retry', 'a5', 1, { input: ['stale-input'], output: [] });
-    sqlite.prepare(`UPDATE creation SET status = 'failed' WHERE id = 'painting-retry'`).run();
+    sqlite.prepare(`UPDATE painting_node SET status = 'failed' WHERE id = 'painting-retry'`).run();
     insertFile(sqlite, 'fresh-input', 2);
 
     const retried = await service.resetForRetryTx(database, 'painting-retry', {
@@ -663,7 +667,7 @@ function insertPainting(
     .run(boardId, timestamp, timestamp);
   database
     .prepare(
-      `INSERT INTO creation
+      `INSERT INTO painting_node
        (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at, files)
        VALUES (?, ?, 'provider', 'provider::model', 'prompt', ?, ?, ?, ?)`,
     )
@@ -685,7 +689,7 @@ function boardIds(database: DatabaseSync) {
  * rather than whatever the service hands back.
  */
 function readPaintingFiles(database: DatabaseSync, id: string): PaintingFiles | undefined {
-  const row = database.prepare('SELECT files FROM creation WHERE id = ?').get(id) as
+  const row = database.prepare('SELECT files FROM painting_node WHERE id = ?').get(id) as
     | { files: string }
     | undefined;
   return row ? (JSON.parse(row.files) as PaintingFiles) : undefined;

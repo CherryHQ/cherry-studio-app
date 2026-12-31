@@ -14,7 +14,7 @@ import {
   DEFAULT_PREFERENCE_SCOPE,
   INITIAL_AGENT_RETIRED_KEY,
   creationBoardTable,
-  creationTable,
+  paintingNodeTable,
   desktopConnectionTable,
   fileEntryTable,
   mcpServerTable,
@@ -187,7 +187,7 @@ test('still adopts on existing installations when agent.default_model_id and the
   });
   const boardId = mockRandomUUID();
   await db.database.insert(creationBoardTable).values({ id: boardId, title: 'Board' });
-  await db.database.insert(creationTable).values({
+  await db.database.insert(paintingNodeTable).values({
     id: mockRandomUUID(),
     boardId,
     providerId: 'openai',
