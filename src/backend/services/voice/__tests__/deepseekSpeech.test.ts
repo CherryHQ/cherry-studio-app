@@ -74,6 +74,10 @@ test('auditions the requested DeepSeek voice and uses the saved voice for later 
 
   const preview = engine.speak({ ...request, voiceId: 'tide' });
   await previewStarted.promise;
+  expect(File).toHaveBeenCalledWith(
+    'file:///cache',
+    expect.stringMatching(/^speech-playback-[a-f0-9-]+\.wav$/i),
+  );
   expect(mockPlayer.setPlaybackRate).toHaveBeenLastCalledWith(1);
   updatePlayback({ didJustFinish: true });
   await preview;

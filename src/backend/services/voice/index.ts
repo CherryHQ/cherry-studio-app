@@ -28,6 +28,7 @@ import { SENSE_VOICE_MANIFEST } from './senseVoiceAssets';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { getSenseVoiceStatus } from './senseVoiceRecognition';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
+import { createSpeechModels } from './speechModels';
 import { createSystemDictationEngine } from './systemDictation';
 import { createSystemSpeechEngine } from './systemSpeech';
 import { createSystemTranscription } from './systemTranscription';
@@ -93,6 +94,7 @@ export function createVoice({
   });
   const senseVoice = createVoiceModel(SENSE_VOICE_MANIFEST, getRegion);
   const engines = {
+    ...createSpeechModels(getRegion, (id) => preference.get(speechVoicePreference(id))),
     system: {
       dictation: bindDictation(createSystemDictationEngine({ permissions })),
       transcription: bindTranscription(
@@ -103,8 +105,14 @@ export function createVoice({
       }),
     },
     sensevoice: {
-      model: senseVoice,
-      modelStatus: (signal) => getSenseVoiceStatus(senseVoice, signal),
+      modelPackages: [
+        {
+          ...VOICE_ENGINE_DEFINITIONS.sensevoice.model,
+          model: senseVoice.module,
+          status: (signal) => getSenseVoiceStatus(senseVoice, signal),
+        },
+      ],
+      dispose: senseVoice.dispose,
       dictation: bindDictation(createSenseVoiceDictationEngine(senseVoice, permissions)),
       transcription: bindTranscription(createSenseVoiceTranscription(senseVoice)),
     },
@@ -222,20 +230,13 @@ export function createVoice({
   return {
     module: {
       ...runtime.module,
-      modelPackages: MODEL_ENGINES.map((id) => ({
-        ...VOICE_ENGINE_DEFINITIONS[id].model,
-        model: engines[id].model.module,
-        status: engines[id].modelStatus,
-      })),
+      modelPackages: MODEL_ENGINES.flatMap((id) => engines[id].modelPackages),
     } satisfies VoiceModule,
     transcribePrivate: runtime.transcribePrivate,
     async dispose() {
       unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
-      await Promise.all([
-        runtime.dispose(),
-        ...MODEL_ENGINES.map((id) => engines[id].model.dispose()),
-      ]);
+      await Promise.all([runtime.dispose(), ...MODEL_ENGINES.map((id) => engines[id].dispose())]);
     },
   };
 }

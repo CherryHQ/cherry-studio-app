@@ -8,13 +8,12 @@ import type {
   SpeechProgress,
   SpeechVoice,
   ModelEngineId,
+  VoiceModelPackage,
   VoiceEngineCapabilities,
   VoiceEngineId,
   VoiceEngineStatus,
 } from '@/shared/contracts/voice';
 import type { AppLanguage } from '@/shared/utils/languages';
-
-import type { VoiceModel } from './voiceModel';
 
 export type DictationStart = {
   language: AppLanguage;
@@ -64,7 +63,7 @@ export type SpeechRequest = {
 
 /** One way of reading text aloud. */
 export interface SpeechEngine {
-  status(signal: AbortSignal): Promise<VoiceEngineStatus>;
+  status(signal: AbortSignal, voiceId?: string): Promise<VoiceEngineStatus>;
   listVoices(language: AppLanguage, signal: AbortSignal): Promise<SpeechVoice[]>;
   /** Resolves when the whole text has been read. */
   speak(input: SpeechRequest): Promise<void>;
@@ -88,11 +87,11 @@ type EngineByCapability = {
   transcription: TranscriptionEngine;
 };
 
-/** Each engine binds its declared capabilities and owns its optional download. */
+/** Each engine binds its declared capabilities and owns its optional downloads. */
 export type RegisteredVoiceEngines = {
   [E in VoiceEngineId]: Pick<EngineByCapability, VoiceEngineCapabilities<E>> &
     (E extends ModelEngineId
-      ? { model: VoiceModel; modelStatus(signal: AbortSignal): Promise<VoiceEngineStatus> }
+      ? { modelPackages: readonly VoiceModelPackage[]; dispose(): Promise<void> }
       : unknown);
 };
 

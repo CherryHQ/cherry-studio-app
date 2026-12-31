@@ -1,11 +1,14 @@
 import { BottomSheet, Section, useToast, Picker } from '@cherrystudio/ui/components';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { queryKeys, useBackendModule, usePreference } from '@/frontend/data';
+import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useI18n } from '@/frontend/i18n';
+import { voiceErrorCodeLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import {
   isSpeechVoiceId,
+  isVoiceModelFailure,
   speechVoicePreference,
   VOICE_ENGINE_DEFINITIONS,
   type SpeechEngineId,
@@ -19,6 +22,7 @@ export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
   const { t, locale } = useI18n();
   const { toast } = useToast();
   const voice = useBackendModule('voice');
+  const queryClient = useQueryClient();
   const definition = VOICE_ENGINE_DEFINITIONS[engine];
   const [selected, setVoice] = usePreference(speechVoicePreference(engine));
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -37,7 +41,7 @@ export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
     networkMode: 'always',
     queryKey: queryKeys.voice.voices(engine, locale),
     queryFn: ({ signal }) => voice.listVoices(engine, { signal }),
-    enabled: status.data === 'ready',
+    enabled: !!status.data && !unavailable,
   });
   const available = voices.data ?? [];
   const options = speechVoiceOptions(
@@ -53,6 +57,7 @@ export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
     }
     try {
       await setVoice(value);
+      if (definition.setup === 'model') await refreshVoiceQueries(queryClient);
     } catch {
       toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
     }
@@ -68,6 +73,8 @@ export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
       );
     if (status.isError || voices.isError) return t('settings.voice.loadVoicesFailed');
     if (selected && voices.data && !selectedOption) return t('voice.error.invalidVoice');
+    if (isVoiceModelFailure(status.data)) return t(voiceErrorCodeLabelKey(status.data));
+    if (status.data === 'needs-model') return t('settings.voice.model.required');
     return undefined;
   };
   return (
@@ -91,13 +98,19 @@ export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
         title={t('settings.voice.voice')}
       >
         <Picker.AudioOptions
-          options={options.map(({ value, label, description, language }) => {
+          options={options.map(({ value, label, description, language, modelStatus }) => {
             const isPreviewing = activeVoice === value;
-            const name = description ? `${label}, ${description}` : label;
+            const detail =
+              modelStatus === 'needs-model'
+                ? t('settings.voice.model.notDownloaded')
+                : isVoiceModelFailure(modelStatus)
+                  ? t(voiceErrorCodeLabelKey(modelStatus))
+                  : description;
+            const name = detail ? `${label}, ${detail}` : label;
             return {
               id: value,
               label,
-              description,
+              description: detail,
               accessibilityLabel: name,
               previewLabel: t(
                 isPreviewing
@@ -107,7 +120,7 @@ export function SpeechVoiceSetting({ engine }: { engine: SpeechEngineId }) {
               ),
               isPreviewing,
               selected: selected === value,
-              previewDisabled: !isPreviewing && status.data !== 'ready',
+              previewDisabled: !isPreviewing && (modelStatus ?? status.data) !== 'ready',
               onPreview: () => void toggle(value, language),
               previewTestID: `settings-voice-preview-${value || 'default'}`,
               onSelect: () => {

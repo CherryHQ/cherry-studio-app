@@ -64,6 +64,9 @@ test('clears only owned directories and exact temporary names when the profile c
     `other-deepseek-asr-${id}.wav`,
     `deepseek-asr-${'a'.repeat(36)}.wav`,
     'deepseek-speech-recording.wav',
+    'mili-speech-recording.wav',
+    'speech-playback-recording.wav',
+    `unregistered-speech-${id}.wav`,
   ];
   const keepDirectories = [
     ...unrelated,
@@ -78,6 +81,10 @@ test('clears only owned directories and exact temporary names when the profile c
   mockFiles.add('mcp-00000000-0000-0000-0000-000000000001');
   mockFiles.add(`deepseek-asr-${id}.wav`);
   mockFiles.add(`deepseek-speech-${id.toUpperCase()}.wav`);
+  mockFiles.add(`mili-speech-${id}.wav`);
+  mockFiles.add(`speech-playback-${id}.wav`);
+  mockFiles.add(`chibi-speech-${id}.wav`);
+  mockFiles.add(`kitten-speech-${id}.wav`);
 
   resetProfileCaches();
 
