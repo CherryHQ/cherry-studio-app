@@ -34,6 +34,7 @@ export type RuntimePluginEngine = {
     operation: WorkspaceOperation,
     signal: AbortSignal,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
+  releaseWorkspace?(): void;
   target: RuntimeTarget;
   /** Bound to the OS, app, engine and capability probe revision. */
   fingerprint: string;
@@ -130,6 +131,7 @@ export function getRuntimeDevice() {
   const engine: RuntimePluginEngine = {
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
+    releaseWorkspace: () => native.releaseWorkspace?.(),
     execute: (installation, operation, signal) =>
       invoke(signal, (id) => native.execute(id, toNative(scope, installation), operation)),
     prepare: (installation, signal) =>

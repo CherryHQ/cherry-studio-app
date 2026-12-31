@@ -38,6 +38,8 @@ export interface NativeWorkspaceRunner {
   ): Promise<{ exitCode: number | null; stdout: string; stderr: string }>;
   /** Must interrupt both pending and running work independently of the engine thread. */
   cancel(id: string): void;
+  /** Older clients always tear down after each call. */
+  releaseWorkspace?(): void;
 }
 
 export function getWorkspaceRunner(): NativeWorkspaceRunner | null {

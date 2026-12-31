@@ -5,7 +5,7 @@ import { executeProject } from './project.js';
  * Entry point of the separately built Linux plugin. The channel supplies the unkernel SDK,
  * its matching sparse seed and a network adapter. Only a dependency job gets a network.
  */
-export async function runGuest(sdk, seed, network, handles, request, signal) {
+export async function runGuest(sdk, seed, network, handles, request, signal, session) {
   const { mode, installation, operation, systemLength, projectLength } = request;
   const { key, rootfs, packages, checks } = installation;
   function read(name, offset = 0, length = 0) {
@@ -37,28 +37,33 @@ export async function runGuest(sdk, seed, network, handles, request, signal) {
       },
     },
   };
-  const { result, length } = await withWorkspace(sdk, options, async (vm) => {
-    signal.throwIfAborted();
-    if (installing) {
-      await installTools(
-        vm,
-        packages.map((asset) => ({ ...asset, read: (o, n) => read(asset.sha256, o, n) })),
-        signal,
-      );
-      return null;
-    }
-    if (mode === 'probe') {
-      const statuses = [];
-      for (const [program, ...args] of checks) {
-        const result = await vm.exec(program, args, { user: 'user', signal, maxBuffer: 131072 });
-        statuses.push(result.exitCode ?? -1);
+  const response = await withWorkspace(
+    sdk,
+    options,
+    async (vm) => {
+      signal.throwIfAborted();
+      if (installing) {
+        await installTools(
+          vm,
+          packages.map((asset) => ({ ...asset, read: (o, n) => read(asset.sha256, o, n) })),
+          signal,
+        );
+        return null;
       }
-      return statuses;
-    }
-    if (mode !== 'execute') throw new Error('Unknown operation');
-    const { stdout, stderr, exitCode } = await executeProject(vm, operation, signal);
-    return { stdout, stderr, exitCode };
-  });
+      if (mode === 'probe') {
+        const statuses = [];
+        for (const [program, ...args] of checks) {
+          const result = await vm.exec(program, args, { user: 'user', signal, maxBuffer: 131072 });
+          statuses.push(result.exitCode ?? -1);
+        }
+        return statuses;
+      }
+      if (mode !== 'execute') throw new Error('Unknown operation');
+      const { stdout, stderr, exitCode } = await executeProject(vm, operation, signal);
+      return { stdout, stderr, exitCode };
+    },
+    session,
+  );
   signal.throwIfAborted();
-  return { result, length };
+  return response;
 }
