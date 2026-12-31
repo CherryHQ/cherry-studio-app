@@ -6,6 +6,7 @@ import {
   type ComponentProps,
   type RefObject,
   createContext,
+  memo,
   use,
   useCallback,
   useMemo,
@@ -143,7 +144,7 @@ const HeaderContext = createContext<{
   prepareControls?: RemoteConversationSnapshot['actions']['prepareControls'];
   sessionId?: string;
 } | null>(null);
-function RemoteHeader(props: {
+const RemoteHeader = memo(function RemoteHeader(props: {
   agentActivity?: CherryIpState;
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
@@ -186,12 +187,13 @@ function RemoteHeader(props: {
         onAgentPress={agent || navigation ? headerController.handleAgentPress : undefined}
         onAgentSwitch={showAgentSwitch ? headerController.handleAgentSwitch : undefined}
       />
-      {agent ? (
+      {agent && headerController.detailMounted ? (
         <RemoteAgentDetailSheet
           agent={agent}
           agentAvatarUri={remoteAvatarUri ?? agent.avatarUri ?? undefined}
           isPreparingControls={headerController.isPreparingControls}
           onClose={headerController.closeDetail}
+          onClosed={headerController.handleDetailClosed}
           onPrepareControls={prepareControls ? headerController.handlePrepareControls : undefined}
           open={headerController.detailOpen}
           sessionId={sessionId}
@@ -210,7 +212,7 @@ function RemoteHeader(props: {
       ) : null}
     </>
   );
-}
+});
 function RemoteChatRoute({ target }: { target: RemoteChatTarget }) {
   const source = useRemoteConversationSource();
   const navigation = useRemoteChatNavigation(target, source);

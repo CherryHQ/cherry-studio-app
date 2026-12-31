@@ -11,7 +11,11 @@ surfaces.
   [`create`](./create/index.tsx) (the animated auto-create wizard with a header Manual fallback into
   `AgentEditor`). The chat header uses its sheet presentation.
 - When an authenticated enterprise Team context is available, `AgentListScreen` exposes a Team
-  Agents pill tab alongside My Agents; selecting a Team Agent opens `/team` for that Agent.
+  Agents pill tab alongside My Agents; selecting a Team Agent opens `/team` for that Agent. When
+  the active chat environment is a paired desktop, `AgentListScreen` switches to
+  `RemoteAgentListSection` (sharing `ExternalAgentDirectoryList` and `RemoteAgentDetailSheet` with
+  Team and remote chat), keeping local `/agents` queries disabled while an external directory is
+  active.
 - The list header's plus action opens the create-Agent route.
 - Blank creation starts with an animated sprout. Creation and editing share one avatar
   button. Tapping it opens the character and palette controls, with emoji, camera and

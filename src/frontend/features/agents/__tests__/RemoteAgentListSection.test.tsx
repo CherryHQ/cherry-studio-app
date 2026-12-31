@@ -147,7 +147,8 @@ jest.mock('@/frontend/appShell/conversation/remote', () => {
     RemoteAgentDetailSheet: (props: Record<string, unknown>) =>
       createElement('RemoteAgentDetailSheet', props),
     useRemoteAgentAvatarUri: () => 'file:///cached-remote-avatar.png',
-    useRemoteCatalogSync: (enabled: boolean) => mockCatalogSync(enabled),
+    useRemoteCatalogSync: (enabled: boolean, options?: { syncAttention?: boolean }) =>
+      mockCatalogSync(enabled, options),
   };
 });
 
@@ -224,7 +225,7 @@ describe('RemoteAgentListSection', () => {
       );
     });
 
-    expect(mockCatalogSync).toHaveBeenCalledWith(true);
+    expect(mockCatalogSync).toHaveBeenCalledWith(true, { syncAttention: false });
     const boundary = renderer!.root.findByType('ConversationSourceBoundary' as never);
     expect(boundary.props.source).toEqual({ kind: 'desktop', connectionId: 'conn-1' });
 
@@ -247,7 +248,7 @@ describe('RemoteAgentListSection', () => {
     expect(detailSheet.props.agent.id).toBe('agent-1');
     expect(detailSheet.props.agentAvatarUri).toBe('file:///cached-remote-avatar.png');
 
-    // Filtering narrows the list by runtime/model/name
+    // Filtering supports multi-keyword matching across name and model fields
     await act(async () => {
       renderer!.update(
         <RemoteAgentListSection
@@ -255,7 +256,7 @@ describe('RemoteAgentListSection', () => {
           connectionId="conn-1"
           isFiltering
           onSelectAgent={onSelectAgent}
-          query="codex"
+          query="codex gpt"
         />,
       );
     });
@@ -284,7 +285,7 @@ describe('RemoteAgentListSection', () => {
     expect(status.props.placement).toBe('page');
     status.props.onReconnect();
     expect(mockReconnect).toHaveBeenCalledWith('conn-1');
-    expect(mockCatalogSync).toHaveBeenCalledWith(false);
+    expect(mockCatalogSync).toHaveBeenCalledWith(false, { syncAttention: false });
   });
 
   it('pauses catalog sync when unfocused and avoids infinite loading or empty flash when offline without cached data', async () => {
@@ -301,7 +302,7 @@ describe('RemoteAgentListSection', () => {
         />,
       );
     });
-    expect(mockCatalogSync).toHaveBeenLastCalledWith(false);
+    expect(mockCatalogSync).toHaveBeenLastCalledWith(false, { syncAttention: false });
 
     mockIsFocused = true;
     mockAvailability = { state: 'disabled', reason: 'disconnected' };
@@ -313,9 +314,9 @@ describe('RemoteAgentListSection', () => {
         <RemoteAgentListSection
           bottomInset={0}
           connectionId="conn-1"
-          isFiltering={false}
+          isFiltering
           onSelectAgent={jest.fn()}
-          query=""
+          query="claude"
         />,
       );
     });

@@ -108,18 +108,8 @@ export type RemoteFollowupActions = {
     { followupId: string; expectedRevision: string; expectedExecutionId: string },
     void
   >;
-  edit: ConversationAction<
-    {
-      followupId: string;
-      expectedRevision: string;
-      text: string;
-      retainAttachmentIds?: readonly string[];
-    },
-    void
-  >;
   reorder: ConversationAction<{ expectedOrder: readonly string[]; order: readonly string[] }, void>;
   withdraw: ConversationAction<{ followupId: string; expectedRevision?: string }, void>;
-  setPaused: ConversationAction<{ paused: boolean; expectedQueueRevision?: string }, void>;
 };
 
 export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'> & {
@@ -241,7 +231,12 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
   supportsAttention?(): boolean;
   /** Lists pending interactions and active executions across desktop sessions. */
   listAttention?(
-    input: { agent?: AgentRef; kinds?: readonly RemoteAttentionKind[] },
+    input: {
+      agent?: AgentRef;
+      kinds?: readonly RemoteAttentionKind[];
+      /** Whether a complete unfiltered first page should immediately reconcile cached row statuses. Defaults to `true`. */
+      reconcile?: boolean;
+    },
     cursor: CatalogCursor | undefined,
     signal: AbortSignal,
   ): Promise<Omit<RemoteAttentionPage, 'next'> & { next?: CatalogCursor }>;
@@ -254,10 +249,10 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
   ): Promise<RemoteCatalogSyncResult>;
   /** Propagates `agent.catalog.sync` changed domains into subscribed catalog queries. */
   notifyCatalogChanged?(domains: readonly RemoteCatalogDomain[]): void;
+  /** Updates whether foreground incremental catalog sync is active so session lists can drop fallback polling. */
+  setIncrementalSyncActive?(active: boolean): void;
   /** Whether the connected desktop is confirmed to support session lifecycle/organization RPCs (`#30709`). */
   supportsSessionManagement?(): boolean;
-  /** Restores a soft-deleted remote Session from Desktop's Recycle Bin. */
-  restoreSession?(ref: ConversationRef): Promise<void>;
   /** Lists queued follow-ups for an active remote Session (`#30711`). */
   listFollowups?(
     sessionId: string,
@@ -275,6 +270,8 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
     agent: AgentRef,
     patch: Omit<RemoteAgentControlsPatch, 'agentId'>,
   ): Promise<RemoteAgentDetail>;
+  /** Reactive indicator for whether an Agent-level controls update is currently in flight for `agent`. */
+  observeAgentControlsUpdating?(agent: AgentRef): Readable<boolean>;
   /** Models the desktop lets this Agent's new Sessions select. */
   listModels(
     agent: AgentRef,

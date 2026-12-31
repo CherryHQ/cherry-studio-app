@@ -58,6 +58,7 @@ function Queue({
 
 function Item({
   detail,
+  disabled = false,
   loading,
   position,
   preview,
@@ -66,6 +67,7 @@ function Item({
   title,
 }: {
   detail?: string;
+  disabled?: boolean;
   loading?: 'submit' | 'remove';
   position: number;
   preview: QueueAction;
@@ -73,8 +75,9 @@ function Item({
   remove: QueueAction;
   title: string;
 }) {
-  const pending = loading !== undefined;
+  const pending = disabled || loading !== undefined;
   const steering = loading === 'submit';
+  const removing = loading === 'remove';
   return (
     <View className="min-h-10 flex-row items-center gap-2">
       {/* Sending order: the first row is the next to run. */}
@@ -109,7 +112,7 @@ function Item({
         accessibilityLabel={remove.label}
         disabled={pending}
         icon={<Glyph icon={XIcon} size="inherit" tone="muted" />}
-        loading={pending && !steering}
+        loading={removing}
         onPress={remove.onPress}
         shape="pill"
         size="xs"
