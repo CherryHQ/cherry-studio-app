@@ -1,6 +1,7 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import {
   automaticVoiceEnginesForCapability,
+  DEFAULT_TRANSCRIPTION_ENGINE,
   isSameSpeechSource,
   isVoiceModelFailure,
   VOICE_ENGINE_PREFERENCE,
@@ -260,22 +261,15 @@ export function createVoiceRuntime({
   }
 
   /** Dictation is opt-in; transcription defaults to SenseVoice; speech finds a supported engine. */
-  async function effectiveEngine(
-    capability: VoiceCapability,
-    signal: AbortSignal,
-    voiceId?: string,
-  ) {
+  async function effectiveEngine(capability: VoiceCapability, signal: AbortSignal) {
     const stored = await preference.get(VOICE_ENGINE_PREFERENCE[capability]);
     signal.throwIfAborted();
     const selected =
       VOICE_ENGINES.find((engine) => engine === stored) ??
-      (capability === 'transcription' ? 'sensevoice' : undefined);
+      (capability === 'transcription' ? DEFAULT_TRANSCRIPTION_ENGINE : undefined);
     if (capability === 'dictation' && !selected) return null;
     for (const id of selected ? [selected] : automaticVoiceEnginesForCapability(capability)) {
-      const status =
-        (await (capability === 'speech' && voiceId !== undefined
-          ? engines.speech[id]?.status(signal, voiceId)
-          : registry(capability)[id]?.status(signal))) ?? 'unsupported';
+      const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
       signal.throwIfAborted();
       if (status !== 'unsupported' || selected) return { id, status };
     }
@@ -286,9 +280,8 @@ export function createVoiceRuntime({
     capability: VoiceCapability,
     signal: AbortSignal,
     expectedEngine?: VoiceEngineId,
-    voiceId?: string,
   ): Promise<T> {
-    const effective = await effectiveEngine(capability, signal, voiceId);
+    const effective = await effectiveEngine(capability, signal);
     if (expectedEngine && effective?.id !== expectedEngine)
       throw new VoiceError(
         'failed',
@@ -514,7 +507,6 @@ export function createVoiceRuntime({
             'speech',
             activity.signal,
             preview?.engine ?? options?.expectedEngine,
-            preview?.voiceId,
           ),
         );
         await track(

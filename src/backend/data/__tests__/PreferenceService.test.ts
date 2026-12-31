@@ -672,9 +672,6 @@ describe('writeInTx and optimistic set concurrency', () => {
       { key: 'ui.theme_mode', value: 'neon' },
       { key: 'ui.sidebar.recent_view_mode', value: 'unknown' },
       { key: 'feature.voice.deepseek_voice', value: 'other' },
-      { key: 'feature.voice.mili_voice', value: '../unknown' },
-      { key: 'feature.voice.chibi_voice', value: 'frank' },
-      { key: 'feature.voice.kitten_voice', value: 'mio' },
       { key: 'app.feedback.shake_hint_decision', value: 'maybe' },
       { key: 'chat.web_search.compression.method', value: 'gzip' },
     ]);
@@ -687,9 +684,6 @@ describe('writeInTx and optimistic set concurrency', () => {
     expect(service.getAll()['ui.theme_mode']).toBe('system');
     expect(service.readCached('ui.sidebar.recent_view_mode')).toBe('sessions');
     expect(service.readCached('feature.voice.deepseek_voice')).toBe('stella');
-    expect(service.readCached('feature.voice.mili_voice')).toBe('suqing');
-    expect(service.readCached('feature.voice.chibi_voice')).toBe('yamato');
-    expect(service.readCached('feature.voice.kitten_voice')).toBe('eleanor');
     expect(service.readCached('app.feedback.shake_hint_decision')).toBe('unseen');
     expect(service.readCached('chat.web_search.compression.method')).toBe('cutoff');
     expect(db.writeCount).toBe(0);

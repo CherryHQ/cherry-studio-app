@@ -5,14 +5,7 @@ export type SpeechVoice = {
   id: string;
   name: string;
   language?: string;
-  modelStatus?: VoiceModelStatus;
 };
-
-const OFFLINE_READING = {
-  capabilities: ['speech'],
-  automaticSelection: false,
-  setup: 'model',
-} as const;
 
 type VoiceEngineDefinition = {
   capabilities: readonly VoiceCapability[];
@@ -21,9 +14,7 @@ type VoiceEngineDefinition = {
   | { setup: 'system' }
   | {
       setup: 'model';
-      name: string;
-      purpose: string;
-      voices?: readonly [SpeechVoice, ...SpeechVoice[]];
+      model: { id: string; name: string; purpose: string };
     }
   | {
       setup: 'provider';
@@ -31,14 +22,14 @@ type VoiceEngineDefinition = {
         id: string;
         name: string;
         setupMessage: string;
-        transcriptionDescription?: string;
+        transcriptionDescription: string;
       };
       voices: readonly [SpeechVoice, ...SpeechVoice[]];
     }
 );
 
 /** Ordered public catalog. Native bindings, files and credentials stay in the backend.
- * The first preset is the default. Downloading a pack never opts the user in. */
+ * The first preset is the default for engines with a fixed list of voices. */
 export const VOICE_ENGINE_DEFINITIONS = {
   system: {
     capabilities: ['dictation', 'transcription', 'speech'],
@@ -49,38 +40,11 @@ export const VOICE_ENGINE_DEFINITIONS = {
     capabilities: ['dictation', 'transcription'],
     automaticSelection: true,
     setup: 'model',
-    name: 'SenseVoiceSmall',
-    purpose: 'settings.voice.model.recognition',
-  },
-  mili: {
-    ...OFFLINE_READING,
-    name: 'mili-tts',
-    purpose: 'settings.voice.model.speech',
-    voices: [
-      { id: 'suqing', name: '苏晴', language: 'zh-CN' },
-      { id: 'linxi', name: '林溪', language: 'zh-CN' },
-      { id: 'luchuan', name: '陆川', language: 'zh-CN' },
-    ],
-  },
-  chibi: {
-    ...OFFLINE_READING,
-    name: 'chibi-tts',
-    purpose: 'settings.voice.model.japanese',
-    voices: [
-      { id: 'yamato', name: 'Yamato', language: 'ja-JP' },
-      { id: 'mio', name: 'Mio', language: 'ja-JP' },
-    ],
-  },
-  kitten: {
-    ...OFFLINE_READING,
-    name: 'KittenTTS 2 Pico',
-    purpose: 'settings.voice.model.english',
-    voices: [
-      { id: 'eleanor', name: 'Eleanor', language: 'en-US' },
-      { id: 'edith', name: 'Edith', language: 'en-US' },
-      { id: 'otis', name: 'Otis', language: 'en-US' },
-      { id: 'frank', name: 'Frank', language: 'en-US' },
-    ],
+    model: {
+      id: 'voice-model',
+      name: 'SenseVoiceSmall',
+      purpose: 'settings.voice.model.recognition',
+    },
   },
   deepseek: {
     capabilities: ['dictation', 'transcription', 'speech'],
@@ -105,9 +69,6 @@ export type VoiceEngineFor<C extends VoiceCapability> = {
   [E in VoiceEngineId]: C extends Definitions[E]['capabilities'][number] ? E : never;
 }[VoiceEngineId];
 export type SpeechEngineId = VoiceEngineFor<'speech'>;
-export type OfflineSpeechEngine = {
-  [E in SpeechEngineId]: Definitions[E]['setup'] extends 'model' ? E : never;
-}[SpeechEngineId];
 export type SpeechVoicePreference<E extends SpeechEngineId = SpeechEngineId> =
   `feature.voice.${E}_voice`;
 export const VOICE_ENGINES = Object.keys(VOICE_ENGINE_DEFINITIONS) as readonly VoiceEngineId[];
@@ -121,9 +82,6 @@ export function voiceEnginesForCapability<C extends VoiceCapability>(capability:
 }
 
 export const SPEECH_ENGINES = voiceEnginesForCapability('speech');
-export const OFFLINE_SPEECH_ENGINES = SPEECH_ENGINES.filter(
-  (id): id is OfflineSpeechEngine => VOICE_ENGINE_DEFINITIONS[id].setup === 'model',
-);
 
 export function isSpeechEngine(engine: VoiceEngineId): engine is SpeechEngineId {
   return SPEECH_ENGINES.some((id) => id === engine);
@@ -146,7 +104,7 @@ export function speechVoicePreference<E extends SpeechEngineId>(
 
 export function voiceProvider(engine: VoiceEngineId) {
   const definition = VOICE_ENGINE_DEFINITIONS[engine];
-  return definition.setup === 'provider' ? definition.provider : undefined;
+  return definition?.setup === 'provider' ? definition.provider : undefined;
 }
 
 export function automaticVoiceEnginesForCapability(
@@ -158,6 +116,7 @@ export function automaticVoiceEnginesForCapability(
 }
 
 /** Dictation is opt-in; speech finds a supported engine; transcription defaults to SenseVoice. */
+export const DEFAULT_TRANSCRIPTION_ENGINE = 'sensevoice' satisfies VoiceEngineFor<'transcription'>;
 export const VOICE_ENGINE_PREFERENCE = {
   dictation: 'feature.voice.dictation_engine',
   speech: 'feature.voice.speech_engine',
@@ -168,7 +127,6 @@ const MODEL_FAILURES = [
   'model-download-failed',
   'model-verification-failed',
   'model-storage-failed',
-  'model-load-failed',
 ] as const;
 type VoiceModelFailure = (typeof MODEL_FAILURES)[number];
 export type VoiceModelStatus = 'ready' | 'needs-model' | VoiceModelFailure;
@@ -191,7 +149,7 @@ export type VoiceModelState = {
     | 'failed';
   receivedBytes: number;
   totalBytes: number;
-  /** Files owned by this package, excluding the pronunciation data shared by other voices. */
+  /** Includes partial downloads and corrupt files that can be removed. */
   hasLocalFiles: boolean;
   failure?: VoiceModelFailure;
 };
@@ -206,14 +164,11 @@ export interface VoiceModelModule {
   remove(): Promise<void>;
 }
 
-type ModelDefinition = Extract<Definitions[VoiceEngineId], { setup: 'model' }>;
+type ModelEngineId = {
+  [E in VoiceEngineId]: Definitions[E]['setup'] extends 'model' ? E : never;
+}[VoiceEngineId];
 
-/** One independently downloadable unit. Voices sharing files may share a package. */
-export type VoiceModelPackage = {
-  readonly id: string;
-  readonly name: string;
-  readonly purpose: ModelDefinition['purpose'];
-  readonly voiceCount?: number;
+export type VoiceModelPackage<E extends ModelEngineId = ModelEngineId> = Definitions[E]['model'] & {
   readonly model: VoiceModelModule;
   status(signal: AbortSignal): Promise<VoiceEngineStatus>;
 };
@@ -384,7 +339,7 @@ export class VoiceError extends Error {
  * One voice operation runs at a time. Backgrounding ends live capture/playback; file work follows its caller's abort signal.
  */
 export interface VoiceModule {
-  readonly modelPackages: readonly VoiceModelPackage[];
+  readonly modelPackages: { readonly [E in ModelEngineId]: VoiceModelPackage<E> };
   getTranscriptionStatus(options?: VoiceRequestOptions): Promise<VoiceEngineStatus>;
   getReadyTranscriptionEngine(options?: VoiceRequestOptions): Promise<VoiceEngineId | null>;
   /** Creates a managed text document; an explicitly selected cloud engine uploads audio windows. */

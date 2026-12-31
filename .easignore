@@ -44,8 +44,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
-/modules/voice-input/android/build/
-/modules/voice-input/android/.cxx/
 /modules/ssh/.cache/
 
 .zed/*

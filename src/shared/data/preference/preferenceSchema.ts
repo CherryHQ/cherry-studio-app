@@ -19,6 +19,7 @@ import {
 import type { ChatBackground, SidebarBackground } from '@/shared/contracts/profile';
 import {
   DEFAULT_SPEECH_PLAYBACK_RATE,
+  DEFAULT_TRANSCRIPTION_ENGINE,
   SPEECH_ENGINES,
   type SpeechEngineId,
   type SpeechVoicePreference,
@@ -211,7 +212,7 @@ export interface PreferenceSchema extends SpeechPreferences {
   'feature.voice.dictation_engine': VoiceEngineId | null;
   /** Null follows the app language. */
   'feature.voice.dictation_language': LanguageVarious | null;
-  /** Null uses system speech. Downloaded voices and cloud speech require an explicit choice. */
+  /** Null uses system speech. Cloud speech requires an explicit choice. */
   'feature.voice.speech_engine': VoiceEngineId | null;
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
@@ -292,7 +293,7 @@ export const PreferenceDefaults = {
   [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
   ...SPEECH_DEFAULTS,
-  'feature.voice.transcription_engine': 'sensevoice',
+  'feature.voice.transcription_engine': DEFAULT_TRANSCRIPTION_ENGINE,
   'feature.voice.transcription_language': null,
 
   'file.document_parser.mode': DEFAULT_DOCUMENT_PARSER_MODE,

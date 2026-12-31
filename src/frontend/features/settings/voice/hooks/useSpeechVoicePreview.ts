@@ -1,18 +1,15 @@
 import { useToast } from '@cherrystudio/ui/components';
-import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
-import { refreshVoiceQueries } from '@/frontend/data/voice/refreshVoiceQueries';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
-import { isVoiceModelFailure, VoiceError, type VoiceEngineId } from '@/shared/contracts/voice';
+import type { VoiceEngineId } from '@/shared/contracts/voice';
 
 export function useSpeechVoicePreview(engine: VoiceEngineId) {
   const voice = useBackendModule('voice');
-  const queryClient = useQueryClient();
   const { t, locale } = useI18n();
   const { toast } = useToast();
   const {
@@ -54,11 +51,6 @@ export function useSpeechVoicePreview(engine: VoiceEngineId) {
       { kind: voiceId },
     );
     if (result.status === 'failed') {
-      if (
-        result.error instanceof VoiceError &&
-        (isVoiceModelFailure(result.error.code) || result.error.code === 'unsupported')
-      )
-        void refreshVoiceQueries(queryClient);
       const labelKey = voiceErrorLabelKey(result.error);
       toast.show({
         label: labelKey === 'voice.error.failed' ? t('settings.voice.preview.failed') : t(labelKey),

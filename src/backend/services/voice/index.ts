@@ -24,8 +24,8 @@ import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine, RegisteredVoiceEngines } from './engines';
 import type { SystemPromptQueue } from './microphoneAccess';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
+import { getSenseVoiceStatus } from './senseVoiceRecognition';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
-import { createSpeechModels } from './speechModels';
 import { createSystemDictationEngine } from './systemDictation';
 import { createSystemSpeechEngine } from './systemSpeech';
 import { createSystemTranscription } from './systemTranscription';
@@ -62,9 +62,6 @@ export function createVoice({
   getRegion(): Promise<NetworkRegion>;
 }) {
   const model = createVoiceModel(getRegion);
-  const speechModels = createSpeechModels(getRegion, (engine) =>
-    preference.get(speechVoicePreference(engine)),
-  );
   const isBackgroundReadingAllowed = () =>
     preference.readCached('feature.voice.background_reading');
 
@@ -93,29 +90,27 @@ export function createVoice({
       }
     },
   });
-  const engines = {
-    transcription: {
-      deepseek: bindTranscription(createDeepseekTranscription()),
-      sensevoice: bindTranscription(createSenseVoiceTranscription(model)),
-      system: bindTranscription(
-        createSystemTranscription({ permissions, language: transcriptionLanguage }),
-      ),
-    },
-    dictation: {
-      deepseek: bindDictation(createDeepseekDictation(permissions)),
-      system: bindDictation(createSystemDictationEngine({ permissions })),
-      sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
-    },
-    speech: {
-      ...speechModels.engines,
-      deepseek: createDeepseekSpeech(() => preference.get(speechVoicePreference('deepseek'))),
-      system: createSystemSpeechEngine({
-        voice: () => preference.get(speechVoicePreference('system')),
-      }),
-    },
-  } satisfies RegisteredVoiceEngines;
   const runtime = createVoiceRuntime({
-    engines,
+    engines: {
+      transcription: {
+        deepseek: bindTranscription(createDeepseekTranscription()),
+        sensevoice: bindTranscription(createSenseVoiceTranscription(model)),
+        system: bindTranscription(
+          createSystemTranscription({ permissions, language: transcriptionLanguage }),
+        ),
+      },
+      dictation: {
+        deepseek: bindDictation(createDeepseekDictation(permissions)),
+        system: bindDictation(createSystemDictationEngine({ permissions })),
+        sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
+      },
+      speech: {
+        deepseek: createDeepseekSpeech(() => preference.get(speechVoicePreference('deepseek'))),
+        system: createSystemSpeechEngine({
+          voice: () => preference.get(speechVoicePreference('system')),
+        }),
+      },
+    } satisfies RegisteredVoiceEngines,
     preference,
     playbackRate: {
       get: () => preference.readCached(SPEECH_PLAYBACK_RATE_PREFERENCE),
@@ -221,22 +216,19 @@ export function createVoice({
   return {
     module: {
       ...runtime.module,
-      modelPackages: [
-        {
-          id: 'voice-model',
-          name: VOICE_ENGINE_DEFINITIONS.sensevoice.name,
-          purpose: VOICE_ENGINE_DEFINITIONS.sensevoice.purpose,
+      modelPackages: {
+        sensevoice: {
+          ...VOICE_ENGINE_DEFINITIONS.sensevoice.model,
           model: model.module,
-          status: engines.dictation.sensevoice.status,
+          status: (signal) => getSenseVoiceStatus(model, signal),
         },
-        ...speechModels.packages,
-      ],
+      },
     } satisfies VoiceModule,
     transcribePrivate: runtime.transcribePrivate,
     async dispose() {
       unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
-      await Promise.all([runtime.dispose(), model.dispose(), speechModels.dispose()]);
+      await Promise.all([runtime.dispose(), model.dispose()]);
     },
   };
 }

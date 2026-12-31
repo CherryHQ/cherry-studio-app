@@ -933,7 +933,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
         'modules/voice-input/android/src/main/res/drawable/ic_voice_stop.xml',
         'modules/voice-input/ios/SpeechPlaybackControls.swift',
         'modules/voice-input/ios/VoiceInputModule.swift',
-        'modules/voice-input/VoiceInput.podspec',
+        'modules/voice-input/ios/VoiceInput.podspec',
       ].includes(filePath),
     tests: ['src/backend/services/voice/__tests__/speechPlaybackNativeContract.test.ts'],
   },

@@ -8,7 +8,6 @@ export function speechVoiceOptions(voices: readonly SpeechVoice[]) {
     value: voice.id,
     label: voice.name,
     language: voice.language,
-    modelStatus: voice.modelStatus,
     description:
       (counts.get(voice.name) ?? 0) > 1
         ? [voice.language, voice.id].filter(Boolean).join(' · ')

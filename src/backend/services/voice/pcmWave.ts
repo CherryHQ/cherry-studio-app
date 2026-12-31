@@ -83,7 +83,7 @@ function readPcmWave(handle: FileHandle): PcmWave {
   return { sampleRate, dataOffset, dataBytes };
 }
 
-export function pcmHeader(outputBytes: number, sampleRate = TARGET_SAMPLE_RATE) {
+export function pcmHeader(outputBytes: number) {
   const output = new Uint8Array(WAV_HEADER_BYTES);
   const wav = view(output);
   wav.setUint32(0, RIFF);
@@ -93,8 +93,8 @@ export function pcmHeader(outputBytes: number, sampleRate = TARGET_SAMPLE_RATE) 
   wav.setUint32(16, 16, true);
   wav.setUint16(20, 1, true);
   wav.setUint16(22, 1, true);
-  wav.setUint32(24, sampleRate, true);
-  wav.setUint32(28, sampleRate * BYTES_PER_SAMPLE, true);
+  wav.setUint32(24, TARGET_SAMPLE_RATE, true);
+  wav.setUint32(28, TARGET_SAMPLE_RATE * BYTES_PER_SAMPLE, true);
   wav.setUint16(32, BYTES_PER_SAMPLE, true);
   wav.setUint16(34, 16, true);
   wav.setUint32(36, DATA);

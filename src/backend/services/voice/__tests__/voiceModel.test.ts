@@ -36,6 +36,7 @@ test.each(['CN', 'GLOBAL'] as const)(
     await model.module.download();
     expect(model.module.getState()).toMatchObject({
       status: 'ready',
+      hasLocalFiles: true,
       receivedBytes: SENSE_VOICE_BYTES,
     });
     for (const asset of SENSE_VOICE_ASSETS)
@@ -62,6 +63,51 @@ test('model deletion is rejected for the entire native-use lease', async () => {
   expect(model.module.getState()).toMatchObject({ status: 'not-downloaded', receivedBytes: 0 });
 });
 
+test('an interrupted file is removable after restart without admitting it for recognition', async () => {
+  const directory = `file:///models/${SENSE_VOICE_DIRECTORY}/`;
+  const partial = directory + SENSE_VOICE_ASSETS[0].name + '.part';
+  jest
+    .mocked(FileSystem.getInfoAsync)
+    .mockImplementation(async (uri) =>
+      uri === partial
+        ? { exists: true, isDirectory: false, uri, size: 150, modificationTime: 0 }
+        : { exists: false, isDirectory: false, uri },
+    );
+  const model = createVoiceModel(async () => 'CN');
+  await expect(model.status(new AbortController().signal)).resolves.toBe('needs-model');
+  expect(model.module.getState()).toMatchObject({ receivedBytes: 0, hasLocalFiles: true });
+  expect(hashLocalFile).not.toHaveBeenCalled();
+  await model.module.remove();
+  expect(FileSystem.deleteAsync).toHaveBeenCalledWith(directory, { idempotent: true });
+  expect(model.module.getState().hasLocalFiles).toBe(false);
+});
+
+test('a failed second transfer leaves the first file removable without a restart', async () => {
+  const first = SENSE_VOICE_ASSETS[0];
+  const model = createVoiceModel(async () => 'CN');
+  jest
+    .mocked(downloadFile)
+    .mockImplementationOnce(async ({ destination }) => {
+      jest
+        .mocked(FileSystem.getInfoAsync)
+        .mockImplementation(async (uri) =>
+          uri === destination
+            ? { exists: true, isDirectory: false, uri, size: first.bytes, modificationTime: 0 }
+            : { exists: false, isDirectory: false, uri },
+        );
+      return destination;
+    })
+    .mockRejectedValueOnce(new FileDownloadError('download', undefined, 'disk-space'));
+  await expect(model.module.download()).rejects.toMatchObject({ reason: 'disk-space' });
+  expect(model.module.getState()).toMatchObject({
+    status: 'failed',
+    failure: 'model-storage-failed',
+    hasLocalFiles: true,
+  });
+  await model.module.remove();
+  expect(model.module.getState().hasLocalFiles).toBe(false);
+});
+
 test('a corrupt cached model cannot be admitted after restarting the app', async () => {
   jest.mocked(FileSystem.getInfoAsync).mockImplementation(async (uri) => ({
     exists: true,
@@ -75,6 +121,7 @@ test('a corrupt cached model cannot be admitted after restarting the app', async
   await expect(model.status(new AbortController().signal)).resolves.toBe(
     'model-verification-failed',
   );
+  expect(model.module.getState().hasLocalFiles).toBe(true);
   await expect(model.acquire(new AbortController().signal)).rejects.toMatchObject({
     code: 'model-verification-failed',
   });
@@ -90,6 +137,7 @@ test('download failures remain visible until retry and cannot become ready throu
   expect(model.module.getState()).toMatchObject({
     status: 'failed',
     failure: 'model-verification-failed',
+    hasLocalFiles: false,
   });
   jest.mocked(downloadFile).mockImplementation(async ({ destination }) => destination);
   await model.module.download();

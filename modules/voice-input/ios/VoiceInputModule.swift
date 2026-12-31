@@ -16,7 +16,6 @@ struct PlaybackRequest: Record {
 public class VoiceInputModule: Module {
   private var capture: VoiceCapture?
   private var transcription: SystemAudioTranscription?
-  private let speech = OfflineSpeech()
   private let playback = SpeechPlaybackControls()
 
   public func definition() -> ModuleDefinition {
@@ -41,26 +40,6 @@ public class VoiceInputModule: Module {
     AsyncFunction("endPlayback") { (id: String) in
       self.playback.end(id: id)
     }.runOnQueue(.main)
-
-    AsyncFunction("openChibiSpeech") { (voice: String, yomi: String, words: String?) in
-      try self.speech.openChibi(voice: voice, yomi: yomi, words: words)
-    }.runOnQueue(speech.queue)
-
-    AsyncFunction("synthesizeChibiSpeech") { (text: String, voice: String) -> Data in
-      try self.speech.synthesizeChibi(text: text, voice: voice)
-    }.runOnQueue(speech.queue)
-
-    AsyncFunction("openKittenSpeech") { (model: String) in
-      try self.speech.openKitten(model: model)
-    }.runOnQueue(speech.queue)
-
-    AsyncFunction("synthesizeKittenSpeech") { (tokens: Data, style: Data) -> Data in
-      try self.speech.synthesizeKitten(tokens: tokens, style: style)
-    }.runOnQueue(speech.queue)
-
-    AsyncFunction("closeOfflineSpeech") {
-      self.speech.close()
-    }.runOnQueue(speech.queue)
 
     AsyncFunction("modelDirectory") { () -> String in
       var directory = try FileManager.default.url(
@@ -132,7 +111,6 @@ public class VoiceInputModule: Module {
     }.runOnQueue(.main)
 
     OnDestroy {
-      self.speech.dispose()
       DispatchQueue.main.async {
         self.playback.endAll()
         self.capture?.cancel()

@@ -11,7 +11,6 @@ const VOICE_ERROR_KEYS = {
   'model-download-failed': 'settings.voice.model.downloadFailed',
   'model-verification-failed': 'settings.voice.model.verificationFailed',
   'model-storage-failed': 'settings.voice.model.storageFailed',
-  'model-load-failed': 'settings.voice.model.loadFailed',
   'permission-denied': 'voice.error.permissionDenied',
   'permission-blocked': 'voice.error.permissionDenied',
   'invalid-voice': 'voice.error.invalidVoice',

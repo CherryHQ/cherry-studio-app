@@ -322,27 +322,11 @@ test('publishes transcription progress for its file and caller without reviving 
 });
 
 describe('engine choice', () => {
-  test('only system speech can be selected automatically, even with a downloaded voice', async () => {
-    const system = speechEngine();
-    const mili = speechEngine();
-    const chibi = speechEngine();
-    const kitten = speechEngine();
+  test('a missing system voice never opts the user into a cloud service', async () => {
+    const system = speechEngine('unsupported');
     const cloud = speechEngine();
-    const runtime = setup({
-      speech: {
-        system: system.engine,
-        mili: mili.engine,
-        chibi: chibi.engine,
-        kitten: kitten.engine,
-        deepseek: cloud.engine,
-      },
-    });
-    await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBe('system');
-    jest.mocked(system.engine.status).mockResolvedValue('unsupported');
+    const runtime = setup({ speech: { system: system.engine, deepseek: cloud.engine } });
     await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBeNull();
-    expect(mili.engine.status).not.toHaveBeenCalled();
-    expect(chibi.engine.status).not.toHaveBeenCalled();
-    expect(kitten.engine.status).not.toHaveBeenCalled();
     expect(cloud.engine.status).not.toHaveBeenCalled();
     await runtime.dispose();
   });
@@ -360,47 +344,24 @@ describe('engine choice', () => {
 
   test.each([
     ['needs-model', 'model-not-downloaded'],
-    ['model-load-failed', 'model-load-failed'],
     ['model-verification-failed', 'model-verification-failed'],
+    ['model-storage-failed', 'model-storage-failed'],
+    ['model-download-failed', 'model-download-failed'],
   ] as const)(
-    'a saved voice with status %s blocks reading but allows another installed preview',
+    'offline dictation reports %s without falling back to a network service',
     async (status, code) => {
-      const system = speechEngine();
-      const cloud = speechEngine();
-      const mili = speechEngine();
-      jest
-        .mocked(mili.engine.status)
-        .mockImplementation(async (_signal, voiceId): Promise<VoiceEngineStatus> =>
-          voiceId === 'linxi' ? 'ready' : status,
-        );
-      jest.mocked(mili.engine.speak).mockResolvedValue(undefined);
-      const runtime = setup({
-        speech: { system: system.engine, mili: mili.engine, deepseek: cloud.engine },
-        selected: { speech: 'mili' },
+      const local = dictationEngine(status);
+      const system = dictationEngine();
+      const { module } = setup({
+        dictation: { system: system.engine, sensevoice: local.engine },
+        selected: { dictation: 'sensevoice' },
       });
-      const { module } = runtime;
-      await expect(module.speak('早上好。')).rejects.toMatchObject({ code });
-      await module.speak('你好。', { preview: { engine: 'mili', voiceId: 'linxi' } });
-      expect(mili.engine.speak).toHaveBeenCalledWith(expect.objectContaining({ voiceId: 'linxi' }));
-      await expect(module.speak('再见。')).rejects.toMatchObject({ code });
-      expect(mili.engine.speak).toHaveBeenCalledTimes(1);
-      expect(system.engine.speak).not.toHaveBeenCalled();
-      expect(cloud.engine.speak).not.toHaveBeenCalled();
-      await runtime.dispose();
+      await expect(module.startDictation()).rejects.toMatchObject({ code });
+      expect(system.engine.start).not.toHaveBeenCalled();
+      expect(local.engine.start).not.toHaveBeenCalled();
     },
   );
 
-  test('offline voice needs a downloaded model and never falls back to a network-capable system service', async () => {
-    const local = dictationEngine('needs-model');
-    const system = dictationEngine();
-    const { module } = setup({
-      dictation: { system: system.engine, sensevoice: local.engine },
-      selected: { dictation: 'sensevoice' },
-    });
-    await expect(module.startDictation()).rejects.toMatchObject({ code: 'model-not-downloaded' });
-    expect(system.engine.start).not.toHaveBeenCalled();
-    expect(local.engine.start).not.toHaveBeenCalled();
-  });
   test('a missing device default preserves the choice and reports actionable setup', async () => {
     const system = dictationEngine('needs-setup');
     const { module } = setup({

@@ -29,6 +29,7 @@ function TranscriptionAvailability() {
     // Voice settings invalidate this family after model downloads/removals.
     queryKey: queryKeys.voice.transcriptionStatus(engine, language, appLanguage),
     queryFn: ({ signal }) => voice.getTranscriptionStatus({ signal }),
+    networkMode: 'always',
     staleTime: 0,
     retry: false,
   });

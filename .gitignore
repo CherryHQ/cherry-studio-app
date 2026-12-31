@@ -45,7 +45,6 @@ yarn-error.*
 /ios
 /android
 /modules/*/android/build/
-/modules/voice-input/android/.cxx/
 /modules/ssh/.cache/
 
 .zed/*

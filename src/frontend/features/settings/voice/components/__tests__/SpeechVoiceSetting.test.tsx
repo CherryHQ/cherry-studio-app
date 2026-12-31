@@ -4,32 +4,22 @@ import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { SpeakOptions, VoiceModelStatus } from '@/shared/contracts/voice';
+import type { SpeakOptions } from '@/shared/contracts/voice';
 
 import { SpeechVoiceSetting } from '../SpeechVoiceSetting';
 
 const mockSetSystemVoice = jest.fn(async () => {});
-const mockSetMiliVoice = jest.fn(async () => {});
-const mockSetChibiVoice = jest.fn(async () => {});
-const mockSetKittenVoice = jest.fn(async () => {});
 const mockSetDeepseekVoice = jest.fn(async () => {});
 const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>(() => new Promise(() => {}));
 const mockVoice = { speak: mockSpeak };
-let mockSavedVoiceStatus: VoiceModelStatus = 'needs-model';
 
 jest.mock('@/frontend/data', () => ({
   queryKeys: jest.requireActual('@/frontend/data/queryKeys').queryKeys,
   useBackendModule: () => mockVoice,
-  usePreference: (key: string) => {
-    const voices: Record<string, [string, typeof mockSetSystemVoice]> = {
-      'feature.voice.system_voice': ['saved', mockSetSystemVoice],
-      'feature.voice.mili_voice': ['suqing', mockSetMiliVoice],
-      'feature.voice.chibi_voice': ['yamato', mockSetChibiVoice],
-      'feature.voice.kitten_voice': ['eleanor', mockSetKittenVoice],
-      'feature.voice.deepseek_voice': ['stella', mockSetDeepseekVoice],
-    };
-    return voices[key];
-  },
+  usePreference: (key: string) =>
+    key === 'feature.voice.system_voice'
+      ? ['saved', mockSetSystemVoice]
+      : ['stella', mockSetDeepseekVoice],
 }));
 jest.mock('uniwind', () => ({
   ...jest.requireActual('uniwind'),
@@ -38,28 +28,15 @@ jest.mock('uniwind', () => ({
 jest.mock('@cherrystudio/app-icons/icons/play', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/square', () => () => null);
 jest.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useQuery: ({ queryKey }: { queryKey: string[] }) => {
-    const { VOICE_ENGINE_DEFINITIONS } = jest.requireActual<
-      typeof import('@/shared/contracts/voice')
-    >('@/shared/contracts/voice');
-    const engine = (['mili', 'chibi', 'kitten'] as const).find((id) => queryKey.includes(id));
-    if (queryKey[1] === 'engine-status')
-      return { data: engine === 'mili' ? mockSavedVoiceStatus : 'ready', refetch: jest.fn() };
-    if (engine)
-      return {
-        data: VOICE_ENGINE_DEFINITIONS[engine].voices.map((voice) => ({
-          ...voice,
-          modelStatus: voice.id === 'suqing' ? mockSavedVoiceStatus : 'ready',
-        })),
-      };
-    return {
-      data: [
-        { id: 'saved', name: 'Saved' },
-        { id: 'candidate', name: 'Candidate' },
-      ],
-    };
-  },
+  useQuery: ({ queryKey }: { queryKey: string[] }) => ({
+    data:
+      queryKey[1] === 'engine-status'
+        ? 'ready'
+        : [
+            { id: 'saved', name: 'Saved' },
+            { id: 'candidate', name: 'Candidate' },
+          ],
+  }),
 }));
 jest.mock('@test/cherry-ui/button', () => jest.requireActual('@test/cherry-ui').forward('Button'));
 jest.mock('@test/cherry-ui/section', () =>
@@ -158,77 +135,3 @@ test('does not overwrite system voice when an unknown DeepSeek voice ID is selec
     act(() => renderer.unmount());
   }
 });
-
-test.each([
-  ['needs-model', 'settings.voice.model.required', 'settings.voice.model.notDownloaded'],
-  ['model-load-failed', 'settings.voice.model.loadFailed', 'settings.voice.model.loadFailed'],
-] as const)(
-  'a saved voice with status %s explains the problem without blocking other previews',
-  (status, message, detail) => {
-    mockSavedVoiceStatus = status;
-    let renderer!: ReactTestRenderer;
-    mockSetSystemVoice.mockClear();
-    mockSetDeepseekVoice.mockClear();
-    mockSetMiliVoice.mockClear();
-    act(() => {
-      renderer = create(<SpeechVoiceSetting engine="mili" />);
-    });
-    try {
-      const row = renderer.root.findByType(Section.SelectItem);
-      expect(row.props.value).toBe('苏晴');
-      expect(row.props.description).toContain(message);
-      act(() => row.props.onPress());
-      const previews = renderer.root.findAllByType(Button);
-      const previewOf = (id: string) =>
-        previews.find((item) => item.props.testID === `settings-voice-preview-${id}`)!;
-      expect(previewOf('suqing').props.disabled).toBe(true);
-      expect(previewOf('suqing').props.accessibilityLabel).toContain(detail);
-      expect(previewOf('linxi').props.disabled).toBe(false);
-      act(() => previewOf('linxi').props.onPress());
-      expect(mockSpeak.mock.calls.at(-1)?.[1].preview).toEqual({
-        engine: 'mili',
-        voiceId: 'linxi',
-      });
-      expect(mockSetMiliVoice).not.toHaveBeenCalled();
-      const options = renderer.root.findAllByType(Section.RadioItem);
-      expect(options).toHaveLength(3);
-      act(() => options.find((item) => item.props.label === '林溪')!.props.onPress());
-      expect(mockSetMiliVoice).toHaveBeenCalledWith('linxi');
-      expect(mockSetSystemVoice).not.toHaveBeenCalled();
-      expect(mockSetDeepseekVoice).not.toHaveBeenCalled();
-    } finally {
-      act(() => renderer.unmount());
-    }
-  },
-);
-
-test.each([
-  ['chibi', 'mio', 'Mio', mockSetChibiVoice],
-  ['kitten', 'frank', 'Frank', mockSetKittenVoice],
-] as const)(
-  '%s previews the installed voice before saving it independently',
-  (engine, id, name, save) => {
-    let renderer!: ReactTestRenderer;
-    save.mockClear();
-    act(() => {
-      renderer = create(<SpeechVoiceSetting engine={engine} />);
-    });
-    try {
-      act(() => renderer.root.findByType(Section.SelectItem).props.onPress());
-      const button = renderer.root
-        .findAllByType(Button)
-        .find((item) => item.props.testID === `settings-voice-preview-${id}`)!;
-      expect(button.props.disabled).toBe(false);
-      act(() => button.props.onPress());
-      expect(mockSpeak.mock.calls.at(-1)?.[1].preview).toEqual({ engine, voiceId: id });
-      expect(save).not.toHaveBeenCalled();
-      const option = renderer.root
-        .findAllByType(Section.RadioItem)
-        .find((item) => item.props.label === name)!;
-      act(() => option.props.onPress());
-      expect(save).toHaveBeenCalledWith(id);
-    } finally {
-      act(() => renderer.unmount());
-    }
-  },
-);

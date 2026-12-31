@@ -35,16 +35,9 @@ select global entries. If the device region is also missing, the domestic defaul
 fallback never changes the detection result or its cache. Download mirrors and Jina retain their
 domestic-first / CN fallback when the
 region is unknown (`null`). `repositorySourceOrder` shares that GitCode/GitHub preference and
-failure fallback order between provider-registry and Agent-template downloads.
-
-Voice downloads use the same domestic preference when the region is unknown. SenseVoice uses
-ModelScope in CN. For mili-tts and chibi-tts, CN tries HF-Mirror, then Sufy, then the original
-Hugging Face URL on transfer failures. KittenTTS 2 Pico tries ModelScope, HF-Mirror and then
-Hugging Face. GLOBAL uses Hugging Face directly for all three reading engines. The voice module
-only resolves the region on download. All sources must match each pinned file’s size and SHA-256,
-so switching regions leaves installed files usable offline.
-
-CherryIN Skills always uses the global catalog, and App Store lookup uses the current StoreKit storefront. Neither uses the
+failure fallback order between provider-registry and Agent-template downloads. Offline voice
+downloads use byte-identical immutable ModelScope/Hugging Face mirrors. CherryIN Skills always uses
+the global catalog, and App Store lookup uses the current StoreKit storefront. Neither uses the
 network region. Installed store channels retain their platform-owned update mechanism. Region
 policy never filters, mutates or disables saved provider/model/credential records. Application
 disposal aborts and joins any lookup.

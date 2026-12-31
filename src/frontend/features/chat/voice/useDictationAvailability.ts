@@ -12,6 +12,7 @@ export function useDictationAvailability(): boolean {
     queryKey: queryKeys.voice.engineStatus('dictation', selected),
     enabled: !!selected,
     queryFn: ({ signal }) => voice.getEngineStatus('dictation', selected!, { signal }),
+    networkMode: 'always',
     staleTime: 0,
     retry: false,
   });

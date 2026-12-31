@@ -68,13 +68,9 @@ export function VoiceEngineSection({
   const describe = (engine: VoiceEngineId, picker = false) => {
     const status = statuses.data?.[engine];
     const definition = VOICE_ENGINE_DEFINITIONS[engine];
-    if (isVoiceModelFailure(status))
-      return picker || capability !== 'speech' ? t(voiceErrorCodeLabelKey(status)) : undefined;
-    if (status === 'needs-model') {
-      if (picker) return t('settings.voice.model.notDownloaded');
-      // A missing speech voice is explained by the voice selector directly below.
-      return capability === 'speech' ? undefined : t('settings.voice.model.required');
-    }
+    if (isVoiceModelFailure(status)) return t(voiceErrorCodeLabelKey(status));
+    if (status === 'needs-model')
+      return t(picker ? 'settings.voice.model.notDownloaded' : 'settings.voice.model.required');
     if (status === 'needs-service' && definition.setup === 'provider')
       return t(definition.provider.setupMessage);
     if (status === 'needs-setup')
@@ -144,7 +140,7 @@ export function VoiceEngineSection({
       <BottomSheet
         onClose={() => setIsPickerOpen(false)}
         open={isPickerOpen}
-        size={capability === 'speech' ? 'medium' : 'compact'}
+        size="compact"
         title={engineLabel}
       >
         <Section variant="plain">

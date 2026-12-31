@@ -61,7 +61,7 @@ test('Android SpeechPlaybackService uses Record bridge, public silent Notificati
 });
 
 test('iOS VoiceInput uses Record bridge, main-queue remote commands, semantic interruption signals, and active-owner Now Playing guard', () => {
-  const podspec = readFileSync(join(root, 'modules/voice-input/VoiceInput.podspec'), 'utf8');
+  const podspec = readFileSync(join(root, 'modules/voice-input/ios/VoiceInput.podspec'), 'utf8');
   const controls = readFileSync(
     join(root, 'modules/voice-input/ios/SpeechPlaybackControls.swift'),
     'utf8',
