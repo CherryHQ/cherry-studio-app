@@ -20,13 +20,34 @@ catalog, language runtime or dependency archive is vendored here.
 
 ## Authenticated host artifact
 
-The release producer builds a separate host script. Run `guest/environment.js` first, then
-provide UTF-8 encoding with streaming and fatal decoding, Latin-1 decoding and web streams.
-Bundle `guest/host.js` with the matching unkernel web SDK and uncompressed KWsparse data-disk
-seed. The entry calls `installWorkspaceHost(sdk, () => seedBytes)` once. Use a local file URL
-for the bundled SDK. The kernel and root filesystem remain separate authenticated objects.
-The SDK disk adapter depends on the tested CowDisk flush API. Repeat the prepare, offline probe,
-online package install and fresh-engine recovery sequence before accepting another SDK build.
+The producer works outside Metro and the app dependency graph. Use reviewed, extracted
+packages under `$TOOLS`, named `unkernel` (tested input `0.3.0-261211-8c60aa6`),
+`fast-text-encoding` (1.0.6), `web-streams-polyfill` (4.2.0) and `esbuild` (0.27.0,
+with a working platform binary). The SDK's web entry and its own uncompressed sparse
+disk seed are bundled with the guest bridge. The matching Wasm kernel stays separate.
+
+Prepare `$INPUT/recipe.json` with a `tag` and `releases` following the
+[manifest schema](../../src/backend/services/runtimePlugins/catalog/manifest.ts).
+In the recipe, replace each asset object with its single local filename. Use `host.js` and
+`kernel.wasm` for the generated inputs. Supply an approved Alpine root image and the full
+set of signed Alpine `.apk` packages for each tool, including transitive dependencies for
+the guest ABI. Reference shared inputs by the same filename. Keep exact Linux requirements
+and executable checks such as `[["node","-v"],["npm","-v"]]`. User project dependencies
+are resolved separately at install time.
+
+```sh
+node --experimental-wasm-jspi scripts/bundleRuntimeHost.mjs "$TOOLS" "$INPUT"
+pnpm exec tsx scripts/stageRuntimePlugins.ts "$INPUT" "$OUTPUT"
+export CHERRY_RUNTIME_CHANNEL="$(cat "$OUTPUT/workspace-runner.json")"
+```
+
+These commands write local files only. Review the host, licenses, pinned versions and
+catalog digest before signing. Keep earlier catalogs and Linux files for existing projects.
+Only the tool packages under `$OUTPUT/<tag>/` need to be published on the built-in mirrors.
+
+For local development, serve the tool packages at
+`http://127.0.0.1:18867/CherryHQ/cherry-studio-app/releases/download/<tag>/<name>` and
+start Metro with `EXPO_PUBLIC_RUNTIME_FIXTURE=1`. Reverse this port for an Android emulator.
 
 The host receives file handles by name. Only package installation uses the socket bridge and
 the selected service in `registries.json`. The guest terminates TLS. A package that needs another
