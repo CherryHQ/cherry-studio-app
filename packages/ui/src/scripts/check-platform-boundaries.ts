@@ -389,7 +389,7 @@ async function checkPrivateAdapters(targets?: string[]) {
         (!expoGlassEffectOwners.has(relativePath) || dynamic)
       ) {
         violations.push(
-          `${relativePath}:${line} imports ${specifier}; use supportsLiquidGlass, useGlassCapabilities, or Surface from '@cherrystudio/ui/materials'`,
+          `${relativePath}:${line} imports ${specifier}; use supportsLiquidGlass or Surface from '@cherrystudio/ui/materials' (or package-internal useGlassCapabilities)`,
         );
       }
       if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {
@@ -566,10 +566,10 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
     AnchoredDrawerProps: ['className', 'contentClassName'],
   },
   'packages/ui/src/components/avatar/avatar.types.ts': {
-    AvatarBadgeProps: ['className'],
-    AvatarFallbackProps: ['className'],
+    AvatarBadgeProps: ['className', 'extends ViewProps'],
+    AvatarFallbackProps: ['Omit<ViewProps> missing className, style, hitSlop', 'className'],
     AvatarImageProps: ['style'],
-    AvatarProps: ['className'],
+    AvatarProps: ['Omit<ViewProps> missing className, style, hitSlop', 'className'],
   },
   'packages/ui/src/components/background-press/background-press.types.ts': {
     BackgroundPressAdapterProps: ['extends ViewProps'],
@@ -581,12 +581,15 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
   'packages/ui/src/components/background-preview/index.tsx': {
     'PreviewCanvas(inline)': ['className'],
   },
+  'packages/ui/src/components/bottom-sheet/keyboard-sheet-layout/index.tsx': {
+    'KeyboardSheetLayout(inline)': ['style'],
+  },
   'packages/ui/src/components/button/button-root/index.tsx': {
     ButtonProps: ['Omit<PressableProps> missing hitSlop'],
   },
   'packages/ui/src/components/chip/index.tsx': {
-    ChipLabelProps: ['className'],
-    ChipSelectableProps: ['className'],
+    ChipLabelProps: ['className', 'extends TextProps'],
+    ChipSelectableProps: ['Omit<PressableProps> missing className, style, hitSlop', 'className'],
   },
   'packages/ui/src/components/composer/components/morph-menu/morph-menu.types.ts': {
     MorphMenuProps: ['style'],
@@ -607,12 +610,16 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
   'packages/ui/src/components/drawer/branch-viewport/index.tsx': {
     'DrawerBranchScrollView(inline)': ['contentContainerStyle', 'style'],
   },
+  'packages/ui/src/components/drawer/pressable/index.tsx': {
+    'DrawerPressable(inline)': ['Omit<PressableProps> missing hitSlop'],
+  },
   'packages/ui/src/components/first-use/controls/index.tsx': {
     'OnboardingField(inline)': ['Omit<TextInputProps> missing className, style'],
   },
   'packages/ui/src/components/input/input.types.ts': {
-    InputPasswordProps: ['style'],
-    InputTextProps: ['style'],
+    InputPasswordProps: ['Omit<TextInputProps> missing className', 'style'],
+    InputProps: ['Omit<TextInputProps> missing className', 'style'],
+    InputTextProps: ['Omit<TextInputProps> missing className', 'style'],
   },
   'packages/ui/src/components/loading/spinner/spinner.types.ts': {
     SpinnerProps: ['Omit<ViewProps> missing className, style, hitSlop', 'className'],
@@ -635,8 +642,14 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
   'packages/ui/src/components/menu/menu.types.ts': {
     ContextMenuTriggerProps: ['Omit<ViewProps> missing className, hitSlop', 'style'],
   },
+  'packages/ui/src/components/message-part/components/message-part-collapsible/index.tsx': {
+    'MessagePartCollapsible(inline)': ['className'],
+  },
   'packages/ui/src/components/morph-slot/index.tsx': {
     MorphSlotProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/navigation-dock/tab-strip/index.tsx': {
+    'NavDragStatusPill(inline)': ['containerClassName', 'style'],
   },
   'packages/ui/src/components/progressive-blur/progressive-blur.types.ts': {
     ProgressiveBlurEdgeContainerProps: ['className', 'style'],
@@ -660,13 +673,13 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
     SectionProps: ['contentClassName'],
   },
   'packages/ui/src/components/select-field/index.tsx': {
-    SelectFieldLabelProps: ['className'],
-    SelectFieldProps: ['className'],
-    SelectFieldValueProps: ['className'],
-    SelectFieldValueTextProps: ['className'],
+    SelectFieldLabelProps: ['className', 'extends TextProps'],
+    SelectFieldProps: ['Omit<PressableProps> missing className, style, hitSlop', 'className'],
+    SelectFieldValueProps: ['className', 'extends ViewProps'],
+    SelectFieldValueTextProps: ['className', 'extends TextProps'],
   },
   'packages/ui/src/components/selection-indicator/index.tsx': {
-    SelectionIndicatorProps: ['className'],
+    SelectionIndicatorProps: ['Omit<ViewProps> missing className', 'className'],
   },
   'packages/ui/src/components/shimmer-text/index.tsx': {
     ShimmerTextProps: ['Omit<TextProps> missing className, style'],
@@ -681,12 +694,18 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
     SurfaceGroupProps: ['className', 'style'],
     SurfaceProps: ['className', 'style'],
   },
+  'packages/ui/src/components/switch/switch-indicator/index.tsx': {
+    'SwitchIndicator(inline)': ['style'],
+  },
   'packages/ui/src/components/tactile-pressable/index.tsx': {
     TactilePressableProps: ['contentClassName', 'contentStyle', 'extends PressableProps'],
   },
   'packages/ui/src/components/text-animation/index.tsx': {
     TextAnimationProps: ['extends ViewProps'],
     TextAnimationRotatingProps: ['Omit<TextProps> missing style', 'className', 'textClassName'],
+  },
+  'packages/ui/src/components/toolbar/action/index.tsx': {
+    'HeaderIconButton(inline)': ['className'],
   },
   'packages/ui/src/components/toolbar/toolbar.types.ts': {
     HeaderActionIconProps: ['className'],
@@ -695,7 +714,7 @@ const internalCompositionPropAllowlist: Record<string, Record<string, readonly s
     GlyphProps: ['className'],
   },
   'packages/ui/src/components/typography/index.tsx': {
-    TypographyProps: ['className'],
+    TypographyProps: ['className', 'extends TextProps'],
   },
   'packages/ui/src/layout/card-container/card-container.types.ts': {
     CardContainerProps: ['className', 'style'],
@@ -734,13 +753,57 @@ const rnBaseRequiredOmits: Record<string, readonly string[]> = {
   TextProps: ['className', 'style'],
   TextInputProps: ['className', 'style'],
 };
+const rnComponentToBaseProps: Record<string, string> = {
+  View: 'ViewProps',
+  Pressable: 'PressableProps',
+  ScrollView: 'ScrollViewProps',
+  Text: 'TextProps',
+  TextInput: 'TextInputProps',
+};
+const componentPropsHelpers = new Set([
+  'ComponentProps',
+  'ComponentPropsWithRef',
+  'ComponentPropsWithoutRef',
+]);
 const wrapperTypeNames = new Set(['PropsWithChildren', 'Readonly', 'Partial', 'Required']);
 const allowedGlobalCssSourceRoots = [uiSourceRoot, appIconsSourceRoot];
+
+/** Strip CSS block comments without disturbing `/*` globs inside single- or double-quoted strings. */
+function stripCssComments(source: string): string {
+  let out = '';
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < source.length) {
+        out += source[++i];
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      out += ch;
+      continue;
+    }
+    if (ch === '/' && source[i + 1] === '*') {
+      const end = source.indexOf('*/', i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      out += ' ';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
 
 async function checkGlobalCssBoundary() {
   const cssRelPath = 'src/frontend/styles/global.css';
   const cssPath = path.join(repoRoot, cssRelPath);
-  const cssSource = (await readFile(cssPath, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const cssSource = stripCssComments(await readFile(cssPath, 'utf8'));
   const violations: string[] = [];
 
   for (const match of cssSource.matchAll(/@source\s+(not\s+)?['"]([^'"]+)['"]\s*;/g)) {
@@ -814,7 +877,6 @@ async function checkPublicBarrelHygiene() {
     if (!source.includes('@cherrystudio/ui')) continue;
     const relPath = path.relative(repoRoot, file).split(path.sep).join('/');
     const program = parseStrict(file, source);
-    const namespaceLocals = new Map<string, string>();
 
     new Visitor({
       ImportDeclaration(node) {
@@ -828,7 +890,9 @@ async function checkPublicBarrelHygiene() {
                 : String(spec.imported.value);
             recordUsage(mod, name);
           } else if (spec.type === 'ImportNamespaceSpecifier') {
-            namespaceLocals.set(spec.local.name, mod);
+            violations.push(
+              `${relPath}: avoid namespace import "* as ${spec.local.name}" from ${mod}; use named imports so public barrel usage stays verifiable`,
+            );
           } else if (spec.type === 'ImportDefaultSpecifier') {
             recordUsage(mod, 'default');
           }
@@ -851,55 +915,6 @@ async function checkPublicBarrelHygiene() {
         );
       },
     }).visit(program);
-
-    if (namespaceLocals.size > 0) {
-      new Visitor({
-        MemberExpression(node) {
-          if (node.object.type !== 'Identifier') return;
-          const mod = namespaceLocals.get(node.object.name);
-          if (!mod) return;
-          if (!node.computed && node.property.type === 'Identifier') {
-            recordUsage(mod, node.property.name);
-          } else if (
-            node.computed &&
-            node.property.type === 'Literal' &&
-            typeof node.property.value === 'string'
-          ) {
-            recordUsage(mod, node.property.value);
-          } else {
-            violations.push(
-              `${relPath}: avoid dynamic member access on namespace import "${node.object.name}" from ${mod}; use named imports`,
-            );
-          }
-        },
-        JSXMemberExpression(node) {
-          if (node.object.type !== 'JSXIdentifier') return;
-          const mod = namespaceLocals.get(node.object.name);
-          if (!mod) return;
-          recordUsage(mod, node.property.name);
-        },
-        VariableDeclarator(node) {
-          if (node.init?.type !== 'Identifier') return;
-          const mod = namespaceLocals.get(node.init.name);
-          if (!mod) return;
-          if (node.id.type === 'ObjectPattern') {
-            for (const prop of node.id.properties) {
-              if (prop.type === 'Property' && !prop.computed && prop.key.type === 'Identifier') {
-                recordUsage(mod, prop.key.name);
-              } else {
-                violations.push(
-                  `${relPath}: avoid rest/computed destructuring of namespace import "${node.init.name}" from ${mod}; use named imports`,
-                );
-              }
-            }
-          } else {
-            violations.push(
-              `${relPath}: avoid aliasing namespace import "${node.init.name}" from ${mod}; use named imports`,
-            );
-          }
-        },
-      }).visit(program);
-    }
   }
 
   const usedContractExemptions = new Set<string>();
@@ -932,6 +947,8 @@ async function checkPublicBarrelHygiene() {
   }
 }
 
+type LocalTypeDecl = TSInterfaceDeclaration | TSTypeAliasDeclaration;
+
 function extractLiteralKeys(node: TSType | null | undefined, out = new Set<string>()): Set<string> {
   if (!node) return out;
   if (node.type === 'TSLiteralType' && node.literal.type === 'Literal') {
@@ -944,19 +961,50 @@ function extractLiteralKeys(node: TSType | null | undefined, out = new Set<strin
   return out;
 }
 
+function resolveRnBasePropsName(
+  name: string,
+  typeArgs: TSTypeParameterInstantiation | null | undefined,
+): string | undefined {
+  if (name in rnBaseRequiredOmits) return name;
+  if (componentPropsHelpers.has(name) && typeArgs && typeArgs.params.length >= 1) {
+    const target = typeArgs.params[0];
+    if (target?.type === 'TSTypeQuery') {
+      const exprName = target.exprName;
+      const componentName =
+        exprName.type === 'Identifier'
+          ? exprName.name
+          : exprName.type === 'TSQualifiedName' && exprName.right.type === 'Identifier'
+            ? exprName.right.name
+            : '';
+      return rnComponentToBaseProps[componentName];
+    }
+  }
+  return undefined;
+}
+
 function checkTypeRefForPresentation(
   nameNode: TSTypeName | Expression | null | undefined,
   typeArgs: TSTypeParameterInstantiation | null | undefined,
   hits: Set<string>,
   omitted: ReadonlySet<string>,
+  localTypes: ReadonlyMap<string, LocalTypeDecl>,
+  visitedTypes: Set<string>,
 ) {
-  const name = nameNode?.type === 'Identifier' ? nameNode.name : '';
-  const requiredOmits = rnBaseRequiredOmits[name];
-  if (requiredOmits) {
+  const name =
+    nameNode?.type === 'Identifier'
+      ? nameNode.name
+      : nameNode?.type === 'TSQualifiedName' && nameNode.right.type === 'Identifier'
+        ? nameNode.right.name
+        : '';
+  const rnBaseName = resolveRnBasePropsName(name, typeArgs);
+  if (rnBaseName) {
+    const requiredOmits = rnBaseRequiredOmits[rnBaseName];
     const missing = requiredOmits.filter((key) => !omitted.has(key));
     if (missing.length > 0) {
       hits.add(
-        omitted.size === 0 ? `extends ${name}` : `Omit<${name}> missing ${missing.join(', ')}`,
+        omitted.size === 0
+          ? `extends ${rnBaseName}`
+          : `Omit<${rnBaseName}> missing ${missing.join(', ')}`,
       );
     }
     return;
@@ -964,7 +1012,7 @@ function checkTypeRefForPresentation(
   if (name === 'Omit' && typeArgs && typeArgs.params.length >= 2) {
     const nextOmitted = new Set(omitted);
     extractLiteralKeys(typeArgs.params[1], nextOmitted);
-    inspectTypeExprForPresentation(typeArgs.params[0], hits, nextOmitted);
+    inspectTypeExprForPresentation(typeArgs.params[0], hits, nextOmitted, localTypes, visitedTypes);
     return;
   }
   if (name === 'Pick' && typeArgs && typeArgs.params.length >= 2) {
@@ -976,14 +1024,23 @@ function checkTypeRefForPresentation(
     return;
   }
   if (wrapperTypeNames.has(name) && typeArgs && typeArgs.params.length >= 1) {
-    inspectTypeExprForPresentation(typeArgs.params[0], hits, omitted);
+    inspectTypeExprForPresentation(typeArgs.params[0], hits, omitted, localTypes, visitedTypes);
+    return;
+  }
+  const localDecl = localTypes.get(name);
+  if (localDecl && !visitedTypes.has(name)) {
+    visitedTypes.add(name);
+    inspectPropsDeclaration(localDecl, hits, omitted, localTypes, visitedTypes);
+    visitedTypes.delete(name);
   }
 }
 
 function inspectTypeExprForPresentation(
   expr: TSType | null | undefined,
   hits: Set<string>,
-  omitted: ReadonlySet<string> = new Set(),
+  omitted: ReadonlySet<string>,
+  localTypes: ReadonlyMap<string, LocalTypeDecl>,
+  visitedTypes: Set<string>,
 ) {
   if (!expr) return;
   if (expr.type === 'TSTypeLiteral') {
@@ -1000,22 +1057,40 @@ function inspectTypeExprForPresentation(
       }
     }
   } else if (expr.type === 'TSIntersectionType' || expr.type === 'TSUnionType') {
-    for (const part of expr.types) inspectTypeExprForPresentation(part, hits, omitted);
+    for (const part of expr.types) {
+      inspectTypeExprForPresentation(part, hits, omitted, localTypes, visitedTypes);
+    }
   } else if (expr.type === 'TSParenthesizedType') {
-    inspectTypeExprForPresentation(expr.typeAnnotation, hits, omitted);
+    inspectTypeExprForPresentation(expr.typeAnnotation, hits, omitted, localTypes, visitedTypes);
   } else if (expr.type === 'TSTypeReference') {
-    checkTypeRefForPresentation(expr.typeName, expr.typeArguments, hits, omitted);
+    checkTypeRefForPresentation(
+      expr.typeName,
+      expr.typeArguments,
+      hits,
+      omitted,
+      localTypes,
+      visitedTypes,
+    );
   }
 }
 
-function inspectExportedPropsNode(
-  node: TSInterfaceDeclaration | TSTypeAliasDeclaration,
+function inspectPropsDeclaration(
+  node: LocalTypeDecl,
   hits: Set<string>,
+  omitted: ReadonlySet<string>,
+  localTypes: ReadonlyMap<string, LocalTypeDecl>,
+  visitedTypes: Set<string>,
 ) {
   if (node.type === 'TSInterfaceDeclaration') {
-    const empty = new Set<string>();
     for (const heritage of node.extends ?? []) {
-      checkTypeRefForPresentation(heritage.expression, heritage.typeArguments, hits, empty);
+      checkTypeRefForPresentation(
+        heritage.expression,
+        heritage.typeArguments,
+        hits,
+        omitted,
+        localTypes,
+        visitedTypes,
+      );
     }
     for (const member of node.body.body) {
       if (member.type !== 'TSPropertySignature' || member.computed) continue;
@@ -1025,23 +1100,36 @@ function inspectExportedPropsNode(
           : member.key.type === 'Literal'
             ? String(member.key.value)
             : '';
-      if (isPresentationPropName(key)) {
+      if (!omitted.has(key) && isPresentationPropName(key)) {
         hits.add(key);
       }
     }
   } else {
-    inspectTypeExprForPresentation(node.typeAnnotation, hits);
+    inspectTypeExprForPresentation(node.typeAnnotation, hits, omitted, localTypes, visitedTypes);
   }
 }
 
-function inspectInlineComponentParam(param: ParamPattern | undefined, hits: Set<string>) {
+function inspectInlineComponentParam(
+  param: ParamPattern | undefined,
+  hits: Set<string>,
+  localTypes: ReadonlyMap<string, LocalTypeDecl>,
+  exportedPropsNames: ReadonlySet<string>,
+) {
   if (!param) return;
   const target = param.type === 'AssignmentPattern' ? param.left : param;
   const annotation = 'typeAnnotation' in target ? target.typeAnnotation : undefined;
   const typeAnnotation =
     annotation?.type === 'TSTypeAnnotation' ? annotation.typeAnnotation : undefined;
   if (!typeAnnotation) return;
-  inspectTypeExprForPresentation(typeAnnotation, hits);
+  // Avoid double-reporting when a component parameter directly references an exported *Props type.
+  if (
+    typeAnnotation.type === 'TSTypeReference' &&
+    typeAnnotation.typeName.type === 'Identifier' &&
+    exportedPropsNames.has(typeAnnotation.typeName.name)
+  ) {
+    return;
+  }
+  inspectTypeExprForPresentation(typeAnnotation, hits, new Set(), localTypes, new Set());
 }
 
 async function collectPrivateAdapterScope(): Promise<{
@@ -1108,6 +1196,21 @@ async function checkPublicPresentationProps(targets?: string[]) {
       for (const hit of hits) existing.add(hit);
     };
 
+    const localTypes = new Map<string, LocalTypeDecl>();
+    const exportedPropsNames = new Set<string>();
+    for (const stmt of program.body) {
+      const decl = stmt.type === 'ExportNamedDeclaration' ? stmt.declaration : stmt;
+      if (
+        decl &&
+        (decl.type === 'TSInterfaceDeclaration' || decl.type === 'TSTypeAliasDeclaration')
+      ) {
+        localTypes.set(decl.id.name, decl);
+        if (stmt.type === 'ExportNamedDeclaration' && decl.id.name.endsWith('Props')) {
+          exportedPropsNames.add(decl.id.name);
+        }
+      }
+    }
+
     for (const stmt of program.body) {
       if (stmt.type !== 'ExportNamedDeclaration' || !stmt.declaration) continue;
       const decl = stmt.declaration;
@@ -1116,11 +1219,11 @@ async function checkPublicPresentationProps(targets?: string[]) {
         decl.id.name.endsWith('Props')
       ) {
         const hits = new Set<string>();
-        inspectExportedPropsNode(decl, hits);
+        inspectPropsDeclaration(decl, hits, new Set(), localTypes, new Set([decl.id.name]));
         recordHits(decl.id.name, hits);
       } else if (decl.type === 'FunctionDeclaration' && decl.id && /^[A-Z]/.test(decl.id.name)) {
         const hits = new Set<string>();
-        inspectInlineComponentParam(decl.params[0], hits);
+        inspectInlineComponentParam(decl.params[0], hits, localTypes, exportedPropsNames);
         recordHits(`${decl.id.name}(inline)`, hits);
       } else if (decl.type === 'VariableDeclaration') {
         for (const declarator of decl.declarations) {
@@ -1128,7 +1231,7 @@ async function checkPublicPresentationProps(targets?: string[]) {
           const init = declarator.init;
           if (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression') {
             const hits = new Set<string>();
-            inspectInlineComponentParam(init.params[0], hits);
+            inspectInlineComponentParam(init.params[0], hits, localTypes, exportedPropsNames);
             recordHits(`${declarator.id.name}(inline)`, hits);
           }
         }

@@ -39,7 +39,10 @@ const placements = {
   cover: 'absolute inset-0 items-center justify-center bg-background',
 };
 
-export type StateRegionProps = Omit<ComponentPropsWithRef<typeof View>, 'className' | 'style'> & {
+export type StateRegionProps = Omit<
+  ComponentPropsWithRef<typeof View>,
+  'className' | 'hitSlop' | 'style'
+> & {
   gap?: LayoutGap;
   bottomInset?: number;
   placement?: keyof typeof placements;

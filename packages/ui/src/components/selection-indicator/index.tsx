@@ -20,7 +20,7 @@ export type SelectionIndicatorControl = 'checkbox' | 'radio';
 
 export type SelectionIndicatorProps = Omit<
   ComponentPropsWithRef<typeof View>,
-  'accessibilityElementsHidden' | 'children' | 'importantForAccessibility'
+  'accessibilityElementsHidden' | 'children' | 'hitSlop' | 'importantForAccessibility' | 'style'
 > & {
   className?: string;
   control?: SelectionIndicatorControl;

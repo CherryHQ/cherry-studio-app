@@ -27,9 +27,9 @@ Import materials (`Surface`, `ProgressiveBlur`, `EdgeGuard`, `TranscriptEdges`) 
 
 ## Materials
 
-Use `Surface` for shaped chrome and `ProgressiveBlur` for edge-anchored blur from
-`@cherrystudio/ui/materials`. Lower-level `ScrollShadow`, `BlurBackdrop`, `BlurTargetView`, and
-`EdgeScrim` remain package-internal primitives inside `packages/ui/src/materials/`. `Surface` keeps
+Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
+edge-anchored blur from `@cherrystudio/ui/materials`. Lower-level `BlurBackdrop`, `BlurTargetView`,
+and `EdgeScrim` remain package-internal primitives inside `packages/ui/src/materials/`. `Surface` keeps
 native clipping and fallback radii aligned across `rounded` (`rounded-2xl`), `card` (`rounded-3xl`),
 and `pill` or `circle` (`rounded-full`). `supportsLiquidGlass()` checks both system and effect API
 availability. Package-internal `useGlassCapabilities()` combines those hardware/OS checks with

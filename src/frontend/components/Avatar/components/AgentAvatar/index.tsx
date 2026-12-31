@@ -13,7 +13,6 @@ import { memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { resolveAgentFallbackArtwork } from '@/shared/data/types/agentAvatar';
 
 const DEEPSEEK_AVATAR_IMAGE = require('@/assets/avatars/deepseek.webp');
-const AGENT_AVATAR_SIZE = 40;
 const MIRROR_VECTOR_SCALE = 1.12;
 const PLAYFUL_TAP_STATES: readonly CherryIpState[] = [
   'success',
@@ -146,7 +145,7 @@ export const AgentAvatar = memo(function AgentAvatar({
   uri,
   variant = 'list',
 }: AgentAvatarProps) {
-  const resolvedSize = size ?? (variant === 'detail' ? Profile.avatarSize : AGENT_AVATAR_SIZE);
+  const resolvedSize = size ?? (variant === 'detail' ? Profile.avatarSize : avatarMetrics.list);
   const resolvedAnimated = animated ?? variant !== 'list';
   const cachePolicy = uri?.startsWith('data:') ? 'memory' : 'memory-disk';
   const label = accessibilityLabel ?? name;

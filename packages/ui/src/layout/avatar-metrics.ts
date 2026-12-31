@@ -10,6 +10,7 @@ export const avatarMetrics = {
   option: 24,
   record: 28,
   directory: 32,
+  list: 40,
   featured: 48,
   detail: 56,
   mirror: { width: 52, height: 52 },

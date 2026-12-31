@@ -50,7 +50,10 @@ const sizes = {
 
 export type LayoutGap = keyof typeof layoutGaps;
 
-export type ContentStackProps = Omit<ComponentPropsWithRef<typeof View>, 'style' | 'className'> & {
+export type ContentStackProps = Omit<
+  ComponentPropsWithRef<typeof View>,
+  'className' | 'hitSlop' | 'style'
+> & {
   align?: keyof typeof alignments;
   gap?: LayoutGap;
   justify?: keyof typeof distributions;

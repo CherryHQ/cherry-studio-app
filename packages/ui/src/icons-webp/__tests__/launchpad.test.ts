@@ -2,8 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 
-import { resolveLaunchpadIcon } from '../../icons';
-import { LAUNCHPAD_ICONS, type LaunchpadIconKey } from '../launchpad';
+import { LAUNCHPAD_ICONS, type LaunchpadIconKey, resolveLaunchpadIcon } from '../launchpad';
 
 const sourceDir = join(process.cwd(), 'packages/ui/icons/launchpad');
 const webpRoot = join(process.cwd(), 'packages/ui/src/icons-webp/launchpad');
