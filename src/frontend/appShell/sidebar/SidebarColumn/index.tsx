@@ -74,31 +74,6 @@ function SidebarColumnBody({
   return <SidebarColumnContext value={value}>{children}</SidebarColumnContext>;
 }
 
-function FocusedSidebarColumnProvider({
-  canDock,
-  children,
-  hasRail,
-  isDrawerOverlayEligible,
-  isSettingsRoute,
-}: PropsWithChildren<{
-  canDock: boolean;
-  hasRail: boolean;
-  isDrawerOverlayEligible?: boolean;
-  isSettingsRoute: boolean;
-}>) {
-  const isChatFocused = useIsChatFocused();
-  return (
-    <SidebarColumnBody
-      active={isChatFocused || isSettingsRoute}
-      canDock={canDock}
-      canOpenCompactDrawer={isDrawerOverlayEligible ?? isChatFocused}
-      hasRail={hasRail}
-    >
-      {children}
-    </SidebarColumnBody>
-  );
-}
-
 /** Owns what the left column shows, for both the drawer that sizes it and the sidebar inside it. */
 export function SidebarColumnProvider({ children }: PropsWithChildren) {
   const canDock = useCanDockSidebar();
@@ -106,30 +81,18 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
   const route = useOptionalNavigationShellRoute();
   const hasRail = layout?.shellMode === 'wide-rail';
 
-  // On compact phones inside NavigationShellProvider, drawer eligibility comes strictly from
-  // route state so root tab switches do not subscribe SidebarColumnProvider to ChatFocusContext.
-  if (!canDock && route !== null) {
-    return (
-      <SidebarColumnBody
-        active={route.isSettingsRoute}
-        canDock={false}
-        canOpenCompactDrawer={route.isDrawerOverlayEligible}
-        hasRail={hasRail}
-      >
-        {children}
-      </SidebarColumnBody>
-    );
-  }
-
+  // Keep the stack mounted when the drawer becomes a column. Compact shells already
+  // determine drawer eligibility from the route and don't need a chat focus subscription.
+  const isChatFocused = useIsChatFocused(canDock || route === null);
   return (
-    <FocusedSidebarColumnProvider
+    <SidebarColumnBody
+      active={isChatFocused || Boolean(route?.isSettingsRoute)}
       canDock={canDock}
+      canOpenCompactDrawer={route?.isDrawerOverlayEligible ?? isChatFocused}
       hasRail={hasRail}
-      isDrawerOverlayEligible={route?.isDrawerOverlayEligible}
-      isSettingsRoute={route?.isSettingsRoute ?? false}
     >
       {children}
-    </FocusedSidebarColumnProvider>
+    </SidebarColumnBody>
   );
 }
 

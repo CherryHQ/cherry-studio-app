@@ -37,7 +37,6 @@ import {
   type useRemoteDraftModel,
   useRemoteDraftPromotion,
 } from '@/frontend/appShell/conversation/remote';
-import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import {
   ComposerAttachments,
@@ -61,6 +60,7 @@ import {
   ChatInputAccessories,
   ChatInputSurface,
 } from '../../components/ChatInput/ChatInputSurface';
+import { ChatInputEffortBackHandler } from '../../components/ChatInput/components/ChatInputEffortOverlay';
 import { toAgentInputParts } from '../../components/ChatInput/utils/agentInputParts';
 import { ConversationActionError, conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposerMenu, RemoteWorkspaceSheet } from '../RemoteComposerMenu';
@@ -69,11 +69,6 @@ import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 import { useRemoteComposerControls } from '../useRemoteComposerControls';
 
 const EMPTY_EFFORT_OPTIONS: readonly RemoteEffortOption[] = [];
-
-function EffortBackHandler({ enabled, onBack }: { enabled: boolean; onBack: () => void }) {
-  useFocusedBackPress(onBack, enabled);
-  return null;
-}
 
 export const RemoteComposer = memo(function RemoteComposer({
   agent,
@@ -388,7 +383,7 @@ export const RemoteComposer = memo(function RemoteComposer({
         ) : null}
       </Composer.ExpansionMeasure>
       <EffortPicker
-        BackHandler={EffortBackHandler}
+        BackHandler={ChatInputEffortBackHandler}
         enabled={Boolean(effortState?.enabled && effortState.options.length > 1)}
         onChange={(value) => void handleEffortChange(value)}
         options={effortOptions}

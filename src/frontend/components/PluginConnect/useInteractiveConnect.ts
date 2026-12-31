@@ -232,6 +232,7 @@ export function useInteractiveConnect(
     setActionError(null);
     try {
       if (task && phase !== 'cancelling') await task.check();
+      task?.signal.throwIfAborted();
       const next = await action();
       if (next) {
         // Publish the resulting state with the end of the action, not a frame later via observation.
@@ -255,9 +256,9 @@ export function useInteractiveConnect(
     if (!focusSignal || focusSignal.aborted) return;
     const next = await act('starting', async () => {
       if (restart) await plugins.authorization.cancel(entry.id, method.id);
-      return plugins.authorization.begin(entry.id, method.id);
+      return plugins.authorization.begin(entry.id, method.id, task?.signal);
     });
-    if (next && !focusSignal.aborted) void openConfirmation(next);
+    if (next && !focusSignal.aborted && !task?.signal.aborted) void openConfirmation(next);
   };
 
   const submitExistingApplication = async () => {
@@ -279,9 +280,9 @@ export function useInteractiveConnect(
       // Keep credentials out of route parameters and query caches.
       await plugins.authorization.useApplication(entry.id, method.id, parsed.data);
       setExistingApplication(null);
-      return plugins.authorization.begin(entry.id, method.id);
+      return plugins.authorization.begin(entry.id, method.id, task?.signal);
     });
-    if (next && !focusSignal.aborted) void openConfirmation(next);
+    if (next && !focusSignal.aborted && !task?.signal.aborted) void openConfirmation(next);
   };
 
   const state = observation?.state ?? null;

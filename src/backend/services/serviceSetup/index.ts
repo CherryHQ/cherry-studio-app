@@ -17,7 +17,12 @@ import type {
 import { getActiveProfile } from '@/shared/data/activeProfile';
 import { editionCapabilities } from '@/shared/data/managedPolicy';
 import type { RemoteMcpServer } from '@/shared/data/types/mcpServer';
-import { createUniqueModelId } from '@/shared/data/types/model';
+import {
+  createUniqueModelId,
+  isUniqueModelId,
+  parseUniqueModelId,
+  UniqueModelIdSchema,
+} from '@/shared/data/types/model';
 import type { PluginCatalogEntry, PluginConnection } from '@/shared/data/types/plugin';
 import { deepEqual } from '@/shared/utils/deepEqual';
 import { parseMcpHeaders } from '@/shared/utils/mcpHeaders';
@@ -48,6 +53,13 @@ export interface ServiceSetup extends ServiceSetupModule {
 
 function unavailable(): never {
   throw new Error('Service selection is unavailable or changed');
+}
+
+function providerModelId(providerId: string, value?: string) {
+  if (!isUniqueModelId(value)) return value;
+  const model = parseUniqueModelId(UniqueModelIdSchema.parse(value));
+  if (model.providerId !== providerId) unavailable();
+  return model.modelId;
 }
 
 function publicEndpoint(value: string) {
@@ -133,7 +145,8 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
   async function remote(target: string) {
     const byUrl = target.startsWith('https://');
     const endpoint = byUrl ? publicEndpoint(target) : undefined;
-    const matches = (await servers.list()).items.filter(
+    const { items } = await servers.list();
+    const matches = items.filter(
       (item): item is RemoteMcpServer =>
         item.origin !== 'builtin' &&
         (endpoint ? new URL(item.endpointUrl).href === endpoint.href : item.id === target),
@@ -141,7 +154,11 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
     const existing = matches[0];
     if (matches.length > 1 || existing?.isManaged || (!existing && !endpoint)) unavailable();
     const url = endpoint ?? publicEndpoint(existing.endpointUrl);
-    return { existing, url, name: existing?.name ?? url.host };
+    if (existing) return { existing, url, name: existing.name };
+    const names = new Set(items.map((item) => item.name));
+    let name = url.host;
+    for (let suffix = 2; names.has(name); suffix++) name = url.host + ' (' + suffix + ')';
+    return { existing, url, name };
   }
 
   async function plan(
@@ -151,12 +168,13 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
     if (!target) unavailable();
     const base = { profileId: getActiveProfile().id, sessionId, kind, target };
     if (kind === 'provider') {
-      const state = await providerState(target, model_id);
+      const modelId = providerModelId(target, model_id);
+      const state = await providerState(target, modelId);
       return {
         ...base,
         name: state.provider.name,
         destination: state.destination,
-        ...(model_id ? { modelId: model_id } : {}),
+        ...(modelId ? { modelId } : {}),
       };
     }
     if (kind === 'plugin') {
@@ -359,14 +377,15 @@ export function createServiceSetup(deps: Dependencies): ServiceSetup {
       }
       const incomplete = { status: 'not_connected', kind };
       if (kind === 'provider') {
-        const state = await providerState(target, model_id);
+        const modelId = providerModelId(target, model_id);
+        const state = await providerState(target, modelId);
         return state.step.type === 'ready'
           ? {
               kind,
               id: target,
               status: 'configured',
               models_available: true,
-              ...(model_id ? { model_id } : {}),
+              ...(modelId ? { model_id: modelId } : {}),
               inference_tested: false,
             }
           : incomplete;

@@ -1,3 +1,4 @@
+import { getChatInputReasoningEffortOption } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import type { ModelPickerBadge } from '@/frontend/components/ModelPicker';
 import type { TextKey, Translate } from '@/frontend/i18n';
 import {
@@ -22,20 +23,6 @@ import {
   resolveRemoteEffortSelection,
 } from './remoteControls';
 import type { RemoteModelDisplayIdentity } from './remoteModelDisplay';
-
-const EFFORT_LABEL_KEYS: Readonly<Record<string, TextKey>> = {
-  default: 'chat.reasoning.default',
-  none: 'chat.reasoning.off',
-  off: 'chat.reasoning.off',
-  minimal: 'chat.reasoning.minimal',
-  low: 'chat.reasoning.low',
-  medium: 'chat.reasoning.medium',
-  high: 'chat.reasoning.high',
-  xhigh: 'chat.reasoning.xhigh',
-  max: 'chat.reasoning.max',
-  ultra: 'chat.reasoning.ultra',
-  auto: 'chat.reasoning.auto',
-};
 
 const PERMISSION_MODE_LABEL_KEYS: Record<RemoteAgentPermissionMode, TextKey> = {
   default: 'remoteAgent.permission.mode.default.label',
@@ -64,8 +51,10 @@ export function getRemoteEffortLabel(
   option: Pick<RemoteEffortOption, 'value'> & { name?: string },
   t: Translate,
 ): string {
-  const key = EFFORT_LABEL_KEYS[option.value.trim().toLowerCase()];
-  if (key) return t(key);
+  const normalized = option.value.trim().toLowerCase();
+  const canonical = normalized === 'off' ? 'none' : normalized;
+  const known = getChatInputReasoningEffortOption(canonical);
+  if (known) return t(known.labelKey);
   return option.name?.trim() || option.value;
 }
 

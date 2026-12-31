@@ -551,6 +551,7 @@ type RuntimeTool = {
   outputSchema?: RuntimeJsonValue
   approval: 'auto' | 'ask' | 'deny'
   failureGroup?: string
+  connectionTarget?: (input: RuntimeJsonValue) => RuntimeTool | undefined
   execute(call: RuntimeToolCall): Promise<RuntimeToolResult>
 }
 ```
@@ -600,7 +601,9 @@ enter these envelopes.
 Application callbacks may return a trusted outer `failure` alongside their model-facing `value`.
 The Runtime marks that call as `error` and passes an error tool result to the model. `scope: 'call'`
 leaves the tool available for corrected input. `scope: 'tool'` stops further calls to that tool in
-this execution. Tools with the same optional `failureGroup` stop together. Web routes use
+this execution. A workspace call can resolve one app connection through `connectionTarget`.
+Admission enforces that tool's workflow and failure group within the normal workspace approval.
+Tools with the same optional `failureGroup` stop together. Web routes use
 `web:<family>` for known direct endpoints and `web:local` for device-side page reads. The `web`
 group overlaps all web routes for unknown endpoints, global failures, and older records. The Runtime
 removes stopped tools while other tools remain available and does not invoke their callbacks again.

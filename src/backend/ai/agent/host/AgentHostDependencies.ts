@@ -55,6 +55,7 @@ import { createMcpServerMutations } from '@/backend/services/mcp/mcpServerMutati
 import { modelService } from '@/backend/services/providers/modelData';
 import { providerService } from '@/backend/services/providers/providerData';
 import type { RemoteAgentRuntime } from '@/backend/services/remoteAgent';
+import type { ProjectRunner } from '@/backend/services/runtimePlugins';
 import type { ScreenAwakeRuntime } from '@/backend/services/screenAwake';
 import { skillStorage } from '@/backend/services/skills';
 import type { SshRuntime } from '@/backend/services/ssh';
@@ -306,12 +307,19 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     this.lazyTools = undefined;
   }
 
+  private resolveProjects: (() => ProjectRunner) | undefined;
+  configureProjects(resolve: () => ProjectRunner): void {
+    this.resolveProjects = resolve;
+    this.lazyTools = undefined;
+  }
+
   configureVoice(voice: VoiceModule): void {
     this.voice = voice;
     this.lazyTools = undefined;
   }
 
   get tools(): SystemCapabilitySource {
+    const resolveProjects = this.resolveProjects;
     return (this.lazyTools ??= createSystemCapabilitySource({
       application: this.applicationTools && {
         ...this.applicationTools,
@@ -335,6 +343,9 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         files: fileContent,
       },
       voice: this.voice,
+      get projects() {
+        return resolveProjects?.();
+      },
       ai: this.aiService,
       model: modelService,
       preference: this.preferenceService,
@@ -342,6 +353,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
       trash: this.trash,
       browser: this.browser,
       ssh: this.ssh,
+      github: (...args) => this.mcpRuntime.githubConnection(...args),
       desktopDispatch: this.remoteAgent && {
         connections: desktopConnectionService,
         remoteAgent: this.remoteAgent,

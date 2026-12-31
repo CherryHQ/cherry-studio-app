@@ -53,17 +53,20 @@ export function ServiceSetupDock({
   const [step, setStep] = useState<ServiceStep>();
   const [failed, setFailed] = useState(false);
   const [stopped, setStopped] = useState(false);
+  const [pluginAttempt, setPluginAttempt] = useState(() => new AbortController());
   const { run, abort, isRunning } = useAsyncAction();
   const response = useAsyncAction();
   const respond = (approved: boolean) =>
     response.run(async () => {
       if (!approved) {
+        pluginAttempt.abort();
         abort();
         setStopped(true);
       }
       try {
         await onRespond({ approvalId: approval.approvalId, approved });
       } finally {
+        if (!approved) setPluginAttempt(new AbortController());
         setStopped(false);
       }
     });
@@ -158,6 +161,7 @@ export function ServiceSetupDock({
                 layout={PluginBody}
                 entry={step.entry}
                 task={{
+                  signal: pluginAttempt.signal,
                   check: async () => {
                     const current = await setup.inspect(request);
                     if (current.type !== 'plugin')

@@ -223,6 +223,44 @@ test.each([
   expect(f.probe).not.toHaveBeenCalled();
 });
 
+test('uses the model list identifier once and rejects an id from another provider', async () => {
+  const f = fixture();
+  const qualified = { ...choice, model_id: 'deepseek::chosen' };
+  const approval = await f.request(qualified);
+  expect(approval.plan.modelId).toBe('chosen');
+  await f.setup.configureProvider(approval, signal, secret);
+  expect(f.reconcile).toHaveBeenCalledWith('deepseek', { toAdd: [selected] });
+  expect(await f.setup.receipt(qualified, signal)).toMatchObject({
+    status: 'configured',
+    model_id: 'chosen',
+  });
+  await expect(f.request({ ...choice, model_id: 'other::chosen' })).rejects.toThrow();
+});
+
+test('keeps distinct MCP paths on one host separate for both authorization and saving', async () => {
+  const f = fixture();
+  for (const name of ['tools.example', 'tools.example (2)']) {
+    f.servers.push({
+      id: name,
+      name,
+      endpointUrl: endpoint + '/' + encodeURIComponent(name),
+      origin: 'remote',
+    } as McpServer);
+  }
+  const approval = await f.request({ kind: 'mcp', target: endpoint });
+  expect(approval.plan.name).toBe('tools.example (3)');
+  await f.setup.beginMcpLogin(approval, signal);
+  expect(f.beginOAuth).toHaveBeenCalledWith(
+    expect.objectContaining({ name: approval.plan.name, endpointUrl: endpoint }),
+  );
+  await f.setup.connectMcp(approval, signal);
+  expect(f.createServer).toHaveBeenCalledWith(
+    expect.objectContaining({ name: approval.plan.name, endpointUrl: endpoint }),
+  );
+  expect(f.updateServer).not.toHaveBeenCalled();
+  expect((await f.request({ kind: 'mcp', target: endpoint })).plan.name).toBe(approval.plan.name);
+});
+
 test('private MCP input reaches only the verified endpoint, and its response cannot enter a receipt', async () => {
   const f = fixture();
   const choice = { kind: 'mcp', target: endpoint } as const;

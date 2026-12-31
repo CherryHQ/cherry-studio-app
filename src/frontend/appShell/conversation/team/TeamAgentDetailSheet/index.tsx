@@ -49,7 +49,7 @@ export function TeamAgentDetailSheet({
       onClose={onClose}
       presentation="overlay"
       size="content"
-      title={t('teamAgent.details')}
+      title={t('agent.details')}
     >
       <Profile.Details>
         <Profile.Header>

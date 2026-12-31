@@ -324,6 +324,7 @@ export function createLocalConversationProjector(input: {
                 execution: approval.turnId,
                 kind: 'decision',
                 title: approval.displayName,
+                canRemember: approval.canRemember,
                 toolName:
                   approval.toolRef.source === 'builtin' ? approval.toolRef.capabilityId : undefined,
                 state: 'pending',
@@ -361,10 +362,15 @@ export function createLocalConversationProjector(input: {
                     if (
                       !current ||
                       current.turnId !== approval.turnId ||
+                      (decision.kind === 'approve' &&
+                        decision.rememberForSession &&
+                        (!approval.canRemember || !current.canRemember)) ||
                       JSON.stringify(current.input) !== inputKey
                     )
                       throw new ConversationReadError({ code: 'conflict', retry: 'read-again' });
-                    await client.respondApproval(sessionId, approval.id, decision.kind);
+                    if (decision.kind === 'approve' && decision.rememberForSession)
+                      await client.respondApproval(sessionId, approval.id, decision.kind, true);
+                    else await client.respondApproval(sessionId, approval.id, decision.kind);
                   },
                 ),
               };

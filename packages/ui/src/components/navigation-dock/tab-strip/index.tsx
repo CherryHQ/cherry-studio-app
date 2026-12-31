@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { Platform, Pressable, type StyleProp, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
   type EntryExitAnimationFunction,
@@ -125,22 +125,31 @@ function NavTabCapsule({
   );
 }
 
-type ButtonProps = {
+type ButtonProps<Id extends string> = Pick<DockTabs<Id>, 'onValueChange' | 'wrapItem'> & {
   accessibilityLabel: string;
   foregroundColor: string;
   isActive: boolean;
   isDragPreview: boolean;
   isDraggingOut: boolean;
   mutedForegroundColor: string;
-  onPress: () => void;
-  wrap?: (button: ReactNode) => ReactNode;
   renderIcon: DockIcon;
   rippleColor?: string;
-  tabId: string;
+  tabId: Id;
   testIDPrefix: 'floating-nav' | 'vertical-rail';
 };
 
-function NavHorizontalTabButton({
+function pressTab<Id extends string>(
+  id: Id,
+  active: boolean,
+  detached: boolean,
+  select: (id: Id) => void,
+) {
+  if (detached) return;
+  if (!active) haptics.selection();
+  select(id);
+}
+
+function NavHorizontalTabButton<Id extends string>({
   accessibilityLabel,
   foregroundColor,
   renderIcon,
@@ -148,12 +157,12 @@ function NavHorizontalTabButton({
   isDragPreview,
   isDraggingOut,
   mutedForegroundColor,
-  onPress,
-  wrap,
+  onValueChange,
+  wrapItem,
   rippleColor,
   tabId,
   testIDPrefix,
-}: ButtonProps) {
+}: ButtonProps<Id>) {
   const isAndroid = Platform?.OS === 'android';
   const isVisualActive = isActive || isDragPreview;
   const pressWashOpacity = useSharedValue(0);
@@ -188,7 +197,7 @@ function NavHorizontalTabButton({
         className={`h-full w-full items-center justify-center rounded-full ${
           isDraggingOut ? 'opacity-35' : ''
         }`}
-        onPress={onPress}
+        onPress={() => pressTab(tabId, isActive, isDraggingOut, onValueChange)}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
         testID={`${testIDPrefix}-tab-${tabId}`}
@@ -225,10 +234,10 @@ function NavHorizontalTabButton({
       </Pressable>
     </View>
   );
-  return wrap ? wrap(button) : button;
+  return wrapItem ? wrapItem(tabId, button) : button;
 }
 
-function NavVerticalTabButton({
+function NavVerticalTabButton<Id extends string>({
   accessibilityLabel,
   foregroundColor,
   renderIcon,
@@ -236,11 +245,11 @@ function NavVerticalTabButton({
   isDragPreview,
   isDraggingOut,
   mutedForegroundColor,
-  onPress,
-  wrap,
+  onValueChange,
+  wrapItem,
   tabId,
   testIDPrefix,
-}: ButtonProps) {
+}: ButtonProps<Id>) {
   const button = (
     <TactilePressable
       accessibilityLabel={accessibilityLabel}
@@ -249,7 +258,7 @@ function NavVerticalTabButton({
       className={`h-11 w-11 items-center justify-center rounded-full active:bg-secondary/60 ${
         isDraggingOut ? 'opacity-35' : ''
       }`}
-      onPress={onPress}
+      onPress={() => pressTab(tabId, isActive, isDraggingOut, onValueChange)}
       testID={`${testIDPrefix}-tab-${tabId}`}
     >
       <NavTabCapsule
@@ -261,8 +270,10 @@ function NavVerticalTabButton({
       />
     </TactilePressable>
   );
-  return wrap ? wrap(button) : button;
+  return wrapItem ? wrapItem(tabId, button) : button;
 }
+
+const VerticalTab = memo(NavVerticalTabButton) as typeof NavVerticalTabButton;
 
 type NavTabStripProps<Id extends string> = DockTabs<Id> & {
   foregroundColor: string;
@@ -287,7 +298,7 @@ export function NavTabStrip<Id extends string>({
   const itemWrapperClassName = isHorizontal
     ? 'flex-1 max-w-25 items-center justify-center'
     : undefined;
-  const Button = isHorizontal ? NavHorizontalTabButton : NavVerticalTabButton;
+  const Button = isHorizontal ? NavHorizontalTabButton : VerticalTab;
 
   return (
     <>
@@ -338,12 +349,8 @@ export function NavTabStrip<Id extends string>({
             isDragPreview={state === 'move'}
             isDraggingOut={detached}
             mutedForegroundColor={mutedForegroundColor}
-            wrap={wrapItem ? (target) => wrapItem(tabId, target) : undefined}
-            onPress={() => {
-              if (detached) return;
-              if (!isActive) haptics.selection();
-              onValueChange(tabId);
-            }}
+            wrapItem={wrapItem}
+            onValueChange={onValueChange}
             renderIcon={renderIcon}
             rippleColor={rippleColor}
             tabId={tabId}

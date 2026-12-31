@@ -1,13 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 import type { RemoteAgentControlsPatch, RemoteAgentDetail } from '@/shared/contracts/remoteAgent';
 
-import type { AgentSummary } from '../contracts';
+import type { AgentSummary, Readable } from '../contracts';
 import { useConversationSourceState } from '../ConversationSourceBoundary';
 import { ConversationReadError } from '../conversationState';
 import { buildFallbackRemoteAgentDetail } from './remoteControls';
 import { useRemoteConversationSource } from './useRemoteConversationSource';
+
+const emptyBoolean: Readable<boolean> = {
+  getSnapshot: () => false,
+  subscribe: () => () => {},
+};
 
 export function useRemoteAgentDetail(
   agent: AgentSummary | undefined,
@@ -17,12 +22,18 @@ export function useRemoteAgentDetail(
   const source = useRemoteConversationSource();
   const { availability } = useConversationSourceState();
   const queryClient = useQueryClient();
-  const activeScope = `${source.scope}:${agent?.ref ?? ''}`;
-  const [updatingState, setUpdatingState] = useState<{ scope: string; count: number }>({
-    scope: activeScope,
-    count: 0,
-  });
-  const suppressOwnInvalidationRef = useRef(false);
+  const updatingReadable = useMemo(
+    () =>
+      (agent ? source.catalog.observeAgentControlsUpdating?.(agent.ref) : undefined) ??
+      emptyBoolean,
+    [agent, source.catalog],
+  );
+  const isUpdating = useSyncExternalStore(
+    updatingReadable.subscribe,
+    updatingReadable.getSnapshot,
+    updatingReadable.getSnapshot,
+  );
+  const deferredInvalidationRef = useRef(false);
 
   const maySupportRemoteDetail = Boolean(
     source.catalog.supportsAgentControls?.() && source.catalog.getAgentDetail,
@@ -56,10 +67,14 @@ export function useRemoteAgentDetail(
   useEffect(() => {
     if (!enabled || !agent || !source.catalog.subscribe) return;
     return source.catalog.subscribe((kind) => {
-      if (kind !== 'agents' || suppressOwnInvalidationRef.current) return;
+      if (kind !== 'agents') return;
+      if (updatingReadable.getSnapshot()) {
+        deferredInvalidationRef.current = true;
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: agentDetailPrefix });
     });
-  }, [agent, agentDetailPrefix, enabled, queryClient, source.catalog]);
+  }, [agent, agentDetailPrefix, enabled, queryClient, source.catalog, updatingReadable]);
 
   const isUnsupportedError =
     query.error instanceof ConversationReadError &&
@@ -71,7 +86,6 @@ export function useRemoteAgentDetail(
     [agent],
   );
 
-  const isUpdating = updatingState.scope === activeScope && updatingState.count > 0;
   const hasConfirmedDetail = Boolean(supported && query.data);
   const updateControls = useCallback(
     async (patch: Omit<RemoteAgentControlsPatch, 'agentId'>) => {
@@ -83,32 +97,27 @@ export function useRemoteAgentDetail(
       ) {
         throw new Error('UNSUPPORTED');
       }
-      const targetScope = activeScope;
-      setUpdatingState((current) =>
-        current.scope === targetScope
-          ? { scope: targetScope, count: current.count + 1 }
-          : { scope: targetScope, count: 1 },
-      );
-      suppressOwnInvalidationRef.current = true;
+      deferredInvalidationRef.current = false;
+      // Cancel older in-flight detail reads so a slower read cannot overwrite the saved controls.
+      await queryClient.cancelQueries({ queryKey: agentDetailPrefix });
       try {
         const updated = await source.catalog.updateAgentControls(agent.ref, patch);
+        deferredInvalidationRef.current = false;
         queryClient.setQueryData(queryKey, updated);
         void queryClient.invalidateQueries({
           queryKey: agentDetailPrefix,
           predicate: (cached) => cached.queryKey[5] !== (sessionId ?? ''),
         });
         return updated;
-      } finally {
-        suppressOwnInvalidationRef.current = false;
-        setUpdatingState((current) =>
-          current.scope === targetScope
-            ? { scope: targetScope, count: Math.max(0, current.count - 1) }
-            : current,
-        );
+      } catch (error) {
+        if (deferredInvalidationRef.current) {
+          deferredInvalidationRef.current = false;
+          void queryClient.invalidateQueries({ queryKey: agentDetailPrefix });
+        }
+        throw error;
       }
     },
     [
-      activeScope,
       agent,
       agentDetailPrefix,
       availability.state,
@@ -126,10 +135,7 @@ export function useRemoteAgentDetail(
     detail,
     supported,
     canEdit: Boolean(
-      hasConfirmedDetail &&
-      availability.state === 'enabled' &&
-      source.catalog.updateAgentControls &&
-      !isUpdating,
+      hasConfirmedDetail && availability.state === 'enabled' && source.catalog.updateAgentControls,
     ),
     isLoading: supported && query.isLoading && !query.data,
     isError: supported && query.isError,

@@ -146,6 +146,8 @@ export type ConversationInteraction = {
   state: 'pending' | 'approved' | 'denied' | 'expired';
   /** Only an active, local, built-in approval can host private connection controls. */
   localServiceSetup?: boolean;
+  /** Only a local approval with a live, backend-issued scope can expose this action. */
+  canRemember?: boolean;
   /** Local health tools disclose the receiving model service before approval. */
   healthDataSharing?: { providerId: string | null };
   input: ResourceRead;
@@ -303,9 +305,7 @@ export type ConversationSummary = {
   hasChildren?: boolean;
   pinned?: boolean;
   completedAt?: string | null;
-  linkedSource?: 'scheduled' | 'channel';
   lastActivityAt?: string;
-  deletedAt?: string;
   pendingInteractionCount?: number;
 };
 export type ConversationListStatus =
@@ -314,6 +314,26 @@ export type ConversationListStatus =
   | 'awaiting-input'
   | 'failed'
   | 'unread';
+
+// Decisions the user must resolve take precedence over progress and terminal outcomes.
+const CONVERSATION_LIST_STATUS_PRIORITY: Record<ConversationListStatus, number> = {
+  'awaiting-approval': 0,
+  'awaiting-input': 1,
+  running: 2,
+  failed: 3,
+  unread: 4,
+};
+
+export function higherConversationListStatus(
+  left?: ConversationListStatus,
+  right?: ConversationListStatus,
+): ConversationListStatus | undefined {
+  if (!left) return right;
+  if (!right) return left;
+  return CONVERSATION_LIST_STATUS_PRIORITY[left] <= CONVERSATION_LIST_STATUS_PRIORITY[right]
+    ? left
+    : right;
+}
 
 export function isReplyingListStatus(status: ConversationListStatus | null | undefined): boolean {
   return status === 'running' || status === 'awaiting-approval' || status === 'awaiting-input';
@@ -331,6 +351,10 @@ export interface ConversationCatalog {
   readonly cacheScope?: QueryScope;
   /** Reactive indicator for whether this source supports `listSessions({ search })` queries. */
   readonly searchSupported?: Readable<boolean>;
+  /** Reactive revision that increments whenever `previewSession()` row action availability or permissions change. */
+  readonly sessionActionsRevision?: Readable<number>;
+  /** Reactive indicator for whether an incremental catalog sync driver is actively keeping lists fresh. */
+  readonly incrementalSyncActive?: Readable<boolean>;
   subscribe?(listener: (kind: 'agents' | 'sessions', agent?: AgentRef) => void): () => void;
   peekAgentAvatarUri?(digest: string): string | undefined;
   readAgentAvatar?(digest: string, signal: AbortSignal): Promise<string | undefined>;
@@ -352,7 +376,7 @@ export interface ConversationCatalog {
     signal: AbortSignal,
   ): Promise<CatalogPage<AgentSummary>>;
   listSessions(
-    filter: { agent?: AgentRef; includeBranches?: boolean; search?: string; inTrash?: boolean },
+    filter: { agent?: AgentRef; includeBranches?: boolean; search?: string },
     cursor: CatalogCursor | undefined,
     signal: AbortSignal,
   ): Promise<CatalogPage<ConversationSummary>>;

@@ -64,6 +64,7 @@ test('clears only owned directories and exact temporary names when the profile c
     `other-deepseek-asr-${id}.wav`,
     `deepseek-asr-${'a'.repeat(36)}.wav`,
     'deepseek-speech-recording.wav',
+    `workspace-jit-v1-${'a'.repeat(64)}.bak`,
   ];
   const keepDirectories = [
     ...unrelated,
@@ -79,6 +80,7 @@ test('clears only owned directories and exact temporary names when the profile c
   mockFiles.add(`deepseek-asr-${id}.wav`);
   mockFiles.add(`deepseek-speech-${id.toUpperCase()}.wav`);
 
+  mockFiles.add(`workspace-jit-v1-${'a'.repeat(64)}`);
   resetProfileCaches();
 
   expect(mockDirectories).toEqual(new Set(keepDirectories));

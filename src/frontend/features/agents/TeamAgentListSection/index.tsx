@@ -8,6 +8,7 @@ import {
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { useI18n } from '@/frontend/i18n';
+import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 import type { TeamAgent } from '@/shared/contracts/teamAgent';
 
 import { ExternalAgentDirectoryList } from '../ExternalAgentDirectoryList';
@@ -38,15 +39,13 @@ export function TeamAgentListSection({
   const selectedDetailAgent = state.agents.find((agent) => agent.id === detailAgentId);
   const retry = useCallback(() => void module.refresh().catch(() => {}), [module]);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const keywords = useMemo(() => toSearchKeywords(query), [query]);
   const filteredAgents = useMemo(() => {
-    if (!normalizedQuery) return [...state.agents];
+    if (keywords.length === 0) return [...state.agents];
     return state.agents.filter((agent) =>
-      [agent.name, agent.groupName, agent.description].some((field) =>
-        field?.toLowerCase().includes(normalizedQuery),
-      ),
+      matchesSearchKeywords(keywords, [agent.name, agent.groupName, agent.description]),
     );
-  }, [normalizedQuery, state.agents]);
+  }, [keywords, state.agents]);
 
   const cloudLabel = t('teamAgent.cloudExecution');
   const renderRow = useCallback(
@@ -67,7 +66,7 @@ export function TeamAgentListSection({
         avatar: <AgentAvatar name={item.name} uri={item.avatarUri} />,
         description: subtitle || undefined,
         detailAction: {
-          label: t('teamAgent.details'),
+          label: t('agent.details'),
           onPress: () => setDetailAgentId(item.id),
           testID: `team-agent-detail-${item.id}`,
         },

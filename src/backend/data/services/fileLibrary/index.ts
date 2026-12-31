@@ -8,6 +8,7 @@ import type { Database, DbService } from '@/backend/data/db/DbService';
 import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionTable,
+  appStateTable,
   agentTable,
   fileEntryTable,
   fileFolderTable,
@@ -45,6 +46,18 @@ import {
   encodeCursor,
   keysetOrdering,
 } from '../utils/keysetCursor';
+import {
+  attributePrefix,
+  readWorkspaceTree,
+  workspaceDestination,
+  planWorkspaceEdits,
+  type WorkspaceTree,
+  type WorkspaceEdit,
+} from './workspace';
+
+export type { WorkspaceEdit, WorkspaceTree } from './workspace';
+
+const workspaceCommitKey = 'linux.lastPublication';
 
 type LibraryListRow = FileEntryRow & {
   fileId: string;
@@ -71,6 +84,20 @@ function folderTree(id: string, activeOnly: boolean) {
     SELECT f.id FROM file_folder f INNER JOIN tree t ON f.parent_id = t.id
     WHERE ${activeOnly ? sql`f.deleted_at IS NULL` : sql`1 = 1`}
   )`;
+}
+
+type WorkspaceWrite = {
+  path: string;
+  entry: Pick<FileEntry, 'id' | 'filename' | 'mediaType' | 'size' | 'provenance'>;
+};
+
+async function insertFolder(tx: Database, parentId: string | null, name: string) {
+  const [row] = await tx
+    .insert(fileFolderTable)
+    .values({ parentId, name, nameKey: fileNameKey(name) })
+    .returning();
+  if (!row) throw new Error('Insert did not return a FileFolder');
+  return folderView(row);
 }
 
 export class FileLibraryService {
@@ -241,12 +268,7 @@ export class FileLibraryService {
     const folder = await this.mutate(async (tx) => {
       await requireWorkspaceDestination(tx, parentId, workspaceFolderId);
       const name = await availableLibraryName(tx, parentId, requestedName);
-      const [row] = await tx
-        .insert(fileFolderTable)
-        .values({ parentId, name, nameKey: fileNameKey(name) })
-        .returning();
-      if (!row) throw new Error('Insert did not return a FileFolder');
-      return folderView(row);
+      return insertFolder(tx, parentId, name);
     }, signal);
     publishDataApiChanges(['/files/folders']);
     return folder;
@@ -484,6 +506,174 @@ export class FileLibraryService {
     return descendants.includes(file.folderId);
   }
 
+  /** Check one root name against the same live entries as workspaceTree, without walking the tree. */
+  async hasWorkspaceEntry(
+    workspaceId: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    await this.dbService.withReadDb((db) => requireActiveFolder(db, workspaceId));
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ id: string }>(
+        sqlite,
+        sql`SELECT id FROM file_folder
+          WHERE parent_id = ${workspaceId} AND name = ${name} AND deleted_at IS NULL
+          UNION ALL
+          SELECT f.id FROM library_file f JOIN file_entry e ON f.current_entry_id = e.id
+          WHERE f.folder_id = ${workspaceId} AND f.name = ${name}
+            AND f.deleted_at IS NULL AND e.deleted_at IS NULL
+          LIMIT 1`,
+        signal,
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  /** One SQLite snapshot of active paths and current versions. No history, previews or content. */
+  async workspaceTree(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceTree> {
+    await this.dbService.withReadDb((db) => requireActiveFolder(db, workspaceId));
+    return this.dbService.withRead((sqlite) => readWorkspaceTree(sqlite, workspaceId, signal));
+  }
+
+  async hasWorkspacePublication(token: string) {
+    return this.dbService.withReadDb(async (db) => {
+      const [row] = await db
+        .select({ value: appStateTable.value })
+        .from(appStateTable)
+        .where(eq(appStateTable.key, workspaceCommitKey));
+      return row?.value === token;
+    });
+  }
+
+  /** Commit the complete change set or none. Re-resolve destinations under the writer lock. */
+  async publishWorkspace(
+    tree: WorkspaceTree,
+    directories: readonly string[],
+    writes: readonly WorkspaceWrite[],
+    signal?: AbortSignal,
+    edits: readonly WorkspaceEdit[] = [],
+    token?: string,
+  ) {
+    const { workspaceId } = tree;
+    const affected: string[] = [];
+    const saved = await this.mutate(async (tx) => {
+      await requireActiveFolder(tx, workspaceId);
+      const plan = edits.length
+        ? planWorkspaceEdits(
+            tree,
+            await readWorkspaceTree(this.dbService.getSqlite(), workspaceId, signal),
+            edits,
+          )
+        : undefined;
+      const parents = new Map([['', workspaceId]]);
+      const reservations = new Map<string, Set<string>>();
+      const destination = async (path: string) => {
+        const { parent, name } = workspaceDestination(path);
+        let folderId =
+          parents.get(parent) ?? (plan?.changes.size ? plan.folders.get(parent) : undefined);
+        if (!folderId) {
+          const folder = await this.resolveDirectoryWithDb(tx, workspaceId, parent);
+          if (tree.folders.get(parent) !== folder.id || plan?.changes.has(parent))
+            throw DataApiErrorFactory.conflict('Project folder changed.');
+          folderId = folder.id;
+          parents.set(parent, folderId);
+        }
+        return { folderId, name };
+      };
+      for (const path of [...directories].sort((a, b) => a.length - b.length)) {
+        signal?.throwIfAborted();
+        const { folderId, name } = await destination(path);
+        if (plan?.changes.size) {
+          if (plan.names.has(fileNameKey(path)))
+            throw DataApiErrorFactory.conflict('Project destination exists.');
+          plan.names.add(fileNameKey(path));
+        } else await availableLibraryName(tx, folderId, name, { reservations });
+        const folder = await insertFolder(tx, folderId, name);
+        parents.set(path, folder.id);
+      }
+      if (plan?.changes.size) {
+        for (const [from, to] of plan.changes) {
+          if (!to) continue;
+          signal?.throwIfAborted();
+          const { folderId, name } = await destination(to);
+          const folder = tree.folders.get(from);
+          const file = tree.files.get(from);
+          const old = workspaceDestination(from);
+          if (folderId === tree.folders.get(old.parent) && name === old.name) continue;
+          if (folder)
+            await tx
+              .update(fileFolderTable)
+              .set({ parentId: folderId, name, nameKey: fileNameKey(name) })
+              .where(eq(fileFolderTable.id, folder));
+          else if (file)
+            await tx
+              .update(libraryFileTable)
+              .set({ folderId, name, nameKey: fileNameKey(name) })
+              .where(eq(libraryFileTable.id, file.libraryFileId));
+        }
+        for (const path of plan.roots) {
+          signal?.throwIfAborted();
+          const folder = tree.folders.get(path);
+          const ids = folder
+            ? await this.trashFolderTx(tx, folder)
+            : await this.trashFileEntryTx(tx, tree.files.get(path)!.id);
+          affected.push(...ids);
+        }
+      }
+      const entries = new FileEntryService(this.dbService);
+      const results: FileEntry[] = [];
+      const created = new Map<string, string>();
+      for (const { path, entry } of writes) {
+        signal?.throwIfAborted();
+        const { folderId, name } = await destination(path);
+        if (entry.filename !== name)
+          throw DataApiErrorFactory.invalidOperation('workspace filename');
+        const base = (plan?.files ?? tree.files).get(path);
+        results.push(
+          await entries.createTx(
+            tx,
+            {
+              ...entry,
+              folderId,
+              workspaceFolderId: workspaceId,
+              conflictIfExists: true,
+              baseFileEntryId: base?.id,
+              baseUpdatedAt: base?.updatedAt,
+              expectedName: name,
+            },
+            reservations,
+          ),
+        );
+        created.set(path, entry.id);
+      }
+      for (const [path, attrs] of plan?.attributes ?? []) {
+        const id =
+          created.get(path) ??
+          parents.get(path) ??
+          plan?.folders.get(path) ??
+          plan?.files.get(path)?.id;
+        if (!id || (attrs.target !== undefined && !created.has(path)))
+          throw DataApiErrorFactory.invalidOperation('workspace attributes');
+        await tx
+          .insert(appStateTable)
+          .values({ key: attributePrefix + id, value: attrs })
+          .onConflictDoUpdate({ target: appStateTable.key, set: { value: attrs } });
+      }
+      if (token)
+        await tx
+          .insert(appStateTable)
+          .values({ key: workspaceCommitKey, value: token })
+          .onConflictDoUpdate({ target: appStateTable.key, set: { value: token } });
+      return results;
+    }, signal);
+    if (directories.length || edits.length || saved.length)
+      publishFileEntryChanges(
+        [...affected, ...saved.map((entry) => entry.id)],
+        directories.length || edits.length ? ['/files/folders', '/files/workspace'] : [],
+      );
+    return saved;
+  }
+
   async resolveDirectory(workspaceId: string, path: string): Promise<FileFolder> {
     return this.dbService.withReadDb((db) => this.resolveDirectoryWithDb(db, workspaceId, path));
   }
@@ -538,63 +728,67 @@ export class FileLibraryService {
 
   /** Trash the logical file that owns this version, with all its versions. */
   async trashFileEntry(entryId: string, signal?: AbortSignal): Promise<string[]> {
-    const ids = await this.mutate(async (tx) => {
-      const [entry] = await tx
-        .select()
-        .from(fileEntryTable)
-        .where(and(eq(fileEntryTable.id, entryId), isNull(fileEntryTable.deletedAt)));
-      if (!entry?.libraryFileId) throw DataApiErrorFactory.notFound('FileEntry', entryId);
-      const file = await this.requireFile(tx, entry.libraryFileId);
-      const deletedAt = Date.now();
-      await tx
-        .update(libraryFileTable)
-        .set({ deletedAt, trashedWith: null, updatedAt: sql`${libraryFileTable.updatedAt}` })
-        .where(eq(libraryFileTable.id, file.id));
-      const rows = await tx
-        .update(fileEntryTable)
-        .set({ deletedAt, trashedWith: file.id, updatedAt: sql`${fileEntryTable.updatedAt}` })
-        .where(eq(fileEntryTable.libraryFileId, file.id))
-        .returning({ id: fileEntryTable.id });
-      return rows.map((row) => row.id);
-    }, signal);
+    const ids = await this.mutate((tx) => this.trashFileEntryTx(tx, entryId), signal);
     publishFileEntryChanges(ids);
     return ids;
   }
 
+  private async trashFileEntryTx(tx: Database, entryId: string) {
+    const [entry] = await tx
+      .select()
+      .from(fileEntryTable)
+      .where(and(eq(fileEntryTable.id, entryId), isNull(fileEntryTable.deletedAt)));
+    if (!entry?.libraryFileId) throw DataApiErrorFactory.notFound('FileEntry', entryId);
+    const file = await this.requireFile(tx, entry.libraryFileId);
+    const deletedAt = Date.now();
+    await tx
+      .update(libraryFileTable)
+      .set({ deletedAt, trashedWith: null, updatedAt: sql`${libraryFileTable.updatedAt}` })
+      .where(eq(libraryFileTable.id, file.id));
+    const rows = await tx
+      .update(fileEntryTable)
+      .set({ deletedAt, trashedWith: file.id, updatedAt: sql`${fileEntryTable.updatedAt}` })
+      .where(eq(fileEntryTable.libraryFileId, file.id))
+      .returning({ id: fileEntryTable.id });
+    return rows.map((row) => row.id);
+  }
+
   async trashFolder(id: string, signal?: AbortSignal): Promise<string[]> {
-    const entryIds = await this.mutate(async (tx) => {
-      await requireActiveFolder(tx, id);
-      const ids = await this.descendants(this.dbService.getSqlite(), id, true);
-      const deletedAt = Date.now();
-      for (const folderId of ids)
-        await tx
-          .update(fileFolderTable)
-          .set({
-            deletedAt,
-            trashedWith: folderId === id ? null : id,
-            updatedAt: sql`${fileFolderTable.updatedAt}`,
-          })
-          .where(eq(fileFolderTable.id, folderId));
-      const files = await tx
-        .update(libraryFileTable)
-        .set({ deletedAt, trashedWith: id, updatedAt: sql`${libraryFileTable.updatedAt}` })
-        .where(and(inArray(libraryFileTable.folderId, ids), isNull(libraryFileTable.deletedAt)))
-        .returning({ id: libraryFileTable.id });
-      if (!files.length) return [];
-      const entries = await tx
-        .update(fileEntryTable)
-        .set({ deletedAt, trashedWith: id, updatedAt: sql`${fileEntryTable.updatedAt}` })
-        .where(
-          inArray(
-            fileEntryTable.libraryFileId,
-            files.map((file) => file.id),
-          ),
-        )
-        .returning({ id: fileEntryTable.id });
-      return entries.map((entry) => entry.id);
-    }, signal);
+    const entryIds = await this.mutate((tx) => this.trashFolderTx(tx, id), signal);
     publishFileEntryChanges(entryIds, ['/files/folders', '/files/workspace']);
     return entryIds;
+  }
+
+  private async trashFolderTx(tx: Database, id: string) {
+    await requireActiveFolder(tx, id);
+    const ids = await this.descendants(this.dbService.getSqlite(), id, true);
+    const deletedAt = Date.now();
+    for (const folderId of ids)
+      await tx
+        .update(fileFolderTable)
+        .set({
+          deletedAt,
+          trashedWith: folderId === id ? null : id,
+          updatedAt: sql`${fileFolderTable.updatedAt}`,
+        })
+        .where(eq(fileFolderTable.id, folderId));
+    const files = await tx
+      .update(libraryFileTable)
+      .set({ deletedAt, trashedWith: id, updatedAt: sql`${libraryFileTable.updatedAt}` })
+      .where(and(inArray(libraryFileTable.folderId, ids), isNull(libraryFileTable.deletedAt)))
+      .returning({ id: libraryFileTable.id });
+    if (!files.length) return [];
+    const entries = await tx
+      .update(fileEntryTable)
+      .set({ deletedAt, trashedWith: id, updatedAt: sql`${fileEntryTable.updatedAt}` })
+      .where(
+        inArray(
+          fileEntryTable.libraryFileId,
+          files.map((file) => file.id),
+        ),
+      )
+      .returning({ id: fileEntryTable.id });
+    return entries.map((entry) => entry.id);
   }
 
   async restore(
@@ -721,6 +915,13 @@ export class FileLibraryService {
             .where(inArray(fileEntryTable.libraryFileId, fileIds))
         : [];
       for (const row of rows) await entries.deleteTx(tx, row.id);
+      if (rows.length)
+        await tx.delete(appStateTable).where(
+          inArray(
+            appStateTable.key,
+            rows.map((row) => attributePrefix + row.id),
+          ),
+        );
       if (fileIds.length)
         await tx.delete(libraryFileTable).where(inArray(libraryFileTable.id, fileIds));
       if (item.kind === 'folder') {
@@ -729,6 +930,13 @@ export class FileLibraryService {
           .from(fileFolderTable)
           .where(or(eq(fileFolderTable.id, item.id), eq(fileFolderTable.trashedWith, item.id)));
         const folderIds = folders.map((folder) => folder.id);
+        if (folderIds.length)
+          await tx.delete(appStateTable).where(
+            inArray(
+              appStateTable.key,
+              folderIds.map((id) => attributePrefix + id),
+            ),
+          );
         const sessions = await tx
           .select({ id: agentSessionTable.id })
           .from(agentSessionTable)

@@ -163,6 +163,50 @@ describe('local EAS build environment', () => {
     return JSON.parse(readFileSync(join(root, 'result.json'), 'utf8'));
   }
 
+  it('prepares and verifies the selected branch when main has no workspace step', () => {
+    const runtime = join(root, 'runtimePlugins');
+    mkdirSync(runtime);
+    writeFileSync(
+      join(runtime, 'prepare.ts'),
+      `export async function prepareRunnerRuntime() {
+        return { assets: '/verified/assets', channel: { hosts: ['approved'] } };
+      }`,
+    );
+    writeFileSync(
+      join(root, 'verifyRuntimePackage.ts'),
+      `import { writeFileSync } from 'node:fs';
+      export function verifyRuntimePackage(output, env) {
+        writeFileSync('verified.json', JSON.stringify([output, env.CHERRY_RUNTIME_ASSETS, env.CHERRY_RUNTIME_CHANNEL]));
+      }`,
+    );
+    const args = ['--platform', 'android', '--profile', 'production', '--output', 'result.apk'];
+    const job = { GITHUB_ACTIONS: 'true', GITHUB_WORKFLOW: 'Branch Build' };
+    launch(args, { ...job, TEST_EXIT: '7' });
+    const verified = join(root, 'verified.json');
+    expect(existsSync(verified)).toBe(false);
+    const { env } = launch(args, job);
+    expect(env.CHERRY_RUNTIME_ASSETS).toBe('/verified/assets');
+    expect(JSON.parse(env.CHERRY_RUNTIME_CHANNEL)).toEqual({ hosts: ['approved'] });
+    expect(JSON.parse(readFileSync(verified, 'utf8'))).toEqual([
+      'result.apk',
+      env.CHERRY_RUNTIME_ASSETS,
+      env.CHERRY_RUNTIME_CHANNEL,
+    ]);
+  });
+
+  it('leaves prepared builds and the simulator on their existing paths', () => {
+    const job = { GITHUB_ACTIONS: 'true', GITHUB_WORKFLOW: 'Branch Build' };
+    const { env } = launch(['-p', 'ios'], {
+      ...job,
+      CHERRY_RUNTIME_CHANNEL: 'provided',
+      CHERRY_RUNTIME_ASSETS: '/assets',
+    });
+    expect(env.CHERRY_RUNTIME_CHANNEL).toBe('provided');
+    expect(env.CHERRY_RUNTIME_ASSETS).toBe('/assets');
+    const simulator = launch(['-p', 'ios', '-e', 'development-simulator'], job);
+    expect(simulator.env.CHERRY_RUNTIME_CHANNEL).toBeUndefined();
+  });
+
   it.each([
     { args: ['--platform', 'all'], useCcache: '1' },
     { args: [], useCcache: undefined },

@@ -3,6 +3,7 @@ import type { ComponentType, ReactNode } from 'react';
 import type { PluginCatalogEntry } from '@/shared/data/types/plugin';
 
 export type PluginConnectionTask = {
+  signal: AbortSignal;
   check(): Promise<void>;
   connected(): void;
 };

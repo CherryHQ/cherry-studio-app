@@ -86,8 +86,10 @@ export function createPluginsModule(
     authorization: {
       observe: (pluginId, methodId, listener) => observer(pluginId, methodId).observe(listener),
       check: (pluginId, methodId) => observer(pluginId, methodId).check(),
-      begin: (pluginId, methodId) =>
-        step(pluginId, methodId, 'begin', () => authorizations.get(pluginId, methodId).begin()),
+      begin: (pluginId, methodId, owner) =>
+        step(pluginId, methodId, 'begin', () =>
+          authorizations.get(pluginId, methodId).begin(owner),
+        ),
       receiveCallback(pluginId, methodId, attemptId, url) {
         const auth = authorizations.get(pluginId, methodId);
         if (!auth.receiveCallback)

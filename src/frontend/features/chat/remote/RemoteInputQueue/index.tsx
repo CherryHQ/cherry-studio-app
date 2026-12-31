@@ -1,4 +1,4 @@
-import { InputQueue, Typography } from '@cherrystudio/ui/components';
+import { ContentState, InputQueue, Typography } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 
@@ -56,50 +56,75 @@ export const RemoteInputQueue = memo(function RemoteInputQueue({
           title={`${t('chat.queue.title')} (${queue.count})`}
           toggleTestID="remote-input-queue-toggle"
         >
-          {queue.items.map((item, index) => {
-            const text = item.text.trim();
-            const attachments = item.attachments
-              .map((attachment) => attachment.filename)
-              .join(' · ');
-            const submit = queue.canSteer
-              ? {
-                  label: t('chat.queue.steer'),
-                  onPress: () => queue.handleItemSubmit(item, index),
-                  testID: `remote-queue-submit-${item.followupId}`,
-                }
-              : index > 0
-                ? {
-                    label: t('common.moveToTop'),
-                    onPress: () => queue.handleItemSubmit(item, index),
-                    testID: `remote-queue-submit-${item.followupId}`,
-                  }
-                : undefined;
-            return (
-              <InputQueue.Item
-                key={item.followupId}
-                detail={text ? attachments || undefined : undefined}
-                loading={queue.busyItem?.id === item.followupId ? queue.busyItem.kind : undefined}
-                position={index + 1}
-                preview={{
-                  label: t('chat.queue.openPreview', { position: index + 1 }),
-                  onPress: () => queue.openPreview(item.followupId),
-                  testID: `remote-queue-preview-${item.followupId}`,
-                }}
-                remove={{
-                  label: t('chat.queue.remove', { position: index + 1 }),
-                  onPress: () => void queue.handleWithdraw(item),
-                  testID: `remote-queue-remove-${item.followupId}`,
-                }}
-                submit={submit}
-                title={text || attachments || t('chat.queue.message')}
-              />
-            );
-          })}
+          {queue.items.length > 0 ? (
+            <>
+              {queue.items.map((item, index) => {
+                const text = item.text.trim();
+                const attachments = item.attachments
+                  .map((attachment) => attachment.filename)
+                  .join(' · ');
+                const submit = queue.canSteer
+                  ? {
+                      label: t('chat.queue.steer'),
+                      onPress: () => queue.handleItemSubmit(item, index),
+                      testID: `remote-queue-submit-${item.followupId}`,
+                    }
+                  : index > 0 && queue.canPromote
+                    ? {
+                        label: t('common.moveToTop'),
+                        onPress: () => queue.handleItemSubmit(item, index),
+                        testID: `remote-queue-submit-${item.followupId}`,
+                      }
+                    : undefined;
+                const itemLoading =
+                  queue.busyItem?.id === item.followupId
+                    ? queue.busyItem.kind === 'submit'
+                      ? 'submit'
+                      : 'remove'
+                    : undefined;
+                return (
+                  <InputQueue.Item
+                    key={item.followupId}
+                    detail={text ? attachments || undefined : undefined}
+                    disabled={queue.isQueueBusy}
+                    loading={itemLoading}
+                    position={index + 1}
+                    preview={{
+                      label: t('chat.queue.openPreview', { position: index + 1 }),
+                      onPress: () => queue.openPreview(item.followupId),
+                      testID: `remote-queue-preview-${item.followupId}`,
+                    }}
+                    remove={{
+                      label: t('chat.queue.remove', { position: index + 1 }),
+                      onPress: () => void queue.handleWithdraw(item),
+                      testID: `remote-queue-remove-${item.followupId}`,
+                    }}
+                    submit={submit}
+                    title={text || attachments || t('chat.queue.message')}
+                  />
+                );
+              })}
+              {queue.hasInlineError ? (
+                <ContentState.Error
+                  primaryAction={{ children: t('common.retry'), onPress: queue.retryInlineError }}
+                  title={t('remoteAgent.loadFailed')}
+                />
+              ) : null}
+            </>
+          ) : queue.isError ? (
+            <ContentState.Error
+              primaryAction={{ children: t('common.retry'), onPress: queue.retry }}
+              title={t('remoteAgent.loadFailed')}
+            />
+          ) : queue.isLoading ? (
+            <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
+          ) : null}
         </InputQueue>
       ) : null}
 
       <QueuedInputPreviewSheet
         item={queue.previewItem}
+        loadingAction={queue.previewLoadingAction}
         onClose={queue.closePreview}
         onRemove={(item) => void queue.handleWithdraw(item)}
         pending={queue.previewBusy}

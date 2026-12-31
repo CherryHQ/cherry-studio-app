@@ -293,3 +293,58 @@ it('prevents stale in-flight listSessions responses from overwriting agentSessio
   ]);
   source.dispose();
 });
+
+it('bumps sessionActionsRevision when canDelete changes and keeps status readable references stable', async () => {
+  const { source, listSessions } = fixture();
+  const address = { source: source.ref, sessionId: JSON.stringify(['agent', 's1']) };
+  const revisionListener = jest.fn();
+  const unsubscribe = source.catalog.sessionActionsRevision!.subscribe(revisionListener);
+
+  const before = source.catalog.previewSession!(address, {});
+  expect(before.remove).toBeUndefined();
+  expect(source.catalog.sessionActionsRevision?.getSnapshot()).toBe(0);
+
+  listSessions.mockResolvedValueOnce([{ agentId: 'agent', sessionId: 's1', canDelete: true }]);
+  await source.catalog.listSessions({}, undefined, new AbortController().signal);
+  expect(source.catalog.sessionActionsRevision?.getSnapshot()).toBe(1);
+  expect(revisionListener).toHaveBeenCalledTimes(1);
+
+  const after = source.catalog.previewSession!(address, {});
+  expect(after.remove).toBeDefined();
+  expect(after.status).toBe(before.status);
+
+  // Stale listSessions responses must not overwrite newer permissions after invalidation.
+  const staleLoad = Promise.withResolvers<TeamSession[]>();
+  const staleFixture = fixture();
+  const staleAddress = {
+    source: staleFixture.source.ref,
+    sessionId: JSON.stringify(['agent', 's-race']),
+  };
+  const staleListener = jest.fn();
+  const unsubStale = staleFixture.source.catalog.sessionActionsRevision!.subscribe(staleListener);
+  let call = 0;
+  staleFixture.listSessions.mockImplementation(async () => {
+    call += 1;
+    if (call === 1) return staleLoad.promise;
+    return [{ agentId: 'agent', sessionId: 's-race', canDelete: false }];
+  });
+  const firstRead = staleFixture.source.catalog.listSessions(
+    {},
+    undefined,
+    new AbortController().signal,
+  );
+  await Promise.resolve();
+  staleFixture.publishSessions('agent');
+  await staleFixture.source.catalog.listSessions({}, undefined, new AbortController().signal);
+  expect(staleFixture.source.catalog.previewSession!(staleAddress, {}).remove).toBeUndefined();
+
+  staleLoad.resolve([{ agentId: 'agent', sessionId: 's-race', canDelete: true }]);
+  await firstRead;
+  expect(staleFixture.source.catalog.previewSession!(staleAddress, {}).remove).toBeUndefined();
+  expect(staleListener).not.toHaveBeenCalled();
+
+  unsubStale();
+  staleFixture.source.dispose();
+  unsubscribe();
+  source.dispose();
+});

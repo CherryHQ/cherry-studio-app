@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
 import { application } from '@/backend/core/application';
@@ -22,6 +23,7 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 
 const mockBackend = { kind: 'backend' };
 const mockAgentHostDependencies = {
+  configureProjects: jest.fn(),
   configureVoice: jest.fn(),
   configureApplicationTools: jest.fn(),
 };
@@ -92,6 +94,10 @@ const mockRemoteAgent = {
 };
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockBrowser = { kind: 'browser' };
+const mockGetWorkspaceRunner = jest.fn((): unknown => null);
+jest.mock('../../../../modules/workspace-runner', () => ({
+  getWorkspaceRunner: () => mockGetWorkspaceRunner(),
+}));
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
 const mockJobRuntime = { kind: 'job-runtime', hasPendingStorageWork: () => false };
@@ -399,6 +405,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'miniApps', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'painting', backup: 'tracked', dispose: 'none' },
+        { id: 'runtimePlugins', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'voice', backup: 'none', dispose: 'beforeHost' },
         { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
         { id: 'notifications', backup: 'none', dispose: 'beforeHost' },
@@ -415,6 +422,65 @@ describe('createAppBootstrapRuntime', () => {
     }
     expect(mockConversationImportConstructor).not.toHaveBeenCalled();
     expect(mockDisposeConversationImport).not.toHaveBeenCalled();
+    expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+  });
+
+  test('the Agent resolves the complete linked project runner lazily without booting Linux', async () => {
+    const digest = '1'.repeat(64);
+    const execute = jest.fn();
+    mockGetWorkspaceRunner.mockReturnValueOnce({
+      configuration: () => ({
+        protocol: 1,
+        environmentVersion: 1,
+        projectProtocol: 3,
+        architecture: 'arm64',
+        kernelAbi: 7,
+        host: Platform.OS === 'android' ? 'android-v8' : 'ios-jsc',
+        fingerprint: 'current',
+        privateRoot: 'file:///private/runtime',
+        bundledRoot: 'file:///assets/linux',
+        bundle: { version: 'linux-1', digests: [digest] },
+        catalogs: [{ tag: 'base', name: 'catalog.json', bytes: 10, sha256: digest }],
+      }),
+      restoreBundledAsset: jest.fn(),
+      execute,
+    });
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      runtime.backend.agent.getSessionStatusIds();
+      expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+      const resolveProjects = mockAgentHostDependencies.configureProjects.mock.calls.at(-1)![0];
+      const projects = resolveProjects();
+      expect(projects.supported()).toBe(true);
+      expect(projects.sharedLinux()).toBe(true);
+      expect(projects.projectFiles()).toBe(true);
+      expect(resolveProjects()).toBe(projects);
+      const info = jest
+        .spyOn(FileSystem, 'getInfoAsync')
+        .mockImplementation(async (uri) => ({ exists: false, uri, isDirectory: false }));
+      try {
+        expect(await projects.available(new AbortController().signal)).toBe(true);
+      } finally {
+        info.mockRestore();
+      }
+      expect(mockGetWorkspaceRunner).toHaveBeenCalledTimes(1);
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test('only an explicit runtime query looks up the optional device binding', async () => {
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      const plugins = runtime.backend.runtimePlugins;
+      expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+      expect(plugins.availability()).toEqual({ status: 'unavailable' });
+      expect(mockGetWorkspaceRunner).toHaveBeenCalledTimes(1);
+      expect(mockRegion.getRegion).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   test('real backend composition blocks backup on tracked module work and drains dispose before uninstall', async () => {

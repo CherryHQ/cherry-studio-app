@@ -130,6 +130,7 @@ export function useSessionSearchRequest(
           const remoteSource = sources?.peekOpenDesktop?.(remoteConnectionId);
           if (!remoteSource) return { groups: [] };
           try {
+            if (!input.cursor) remoteCursors.clear();
             const cursor = input.cursor ? remoteCursors.get(input.cursor) : undefined;
             const page = await remoteSource.catalog.listSessions(
               { search: input.query },

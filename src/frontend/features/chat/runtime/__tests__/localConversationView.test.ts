@@ -141,6 +141,25 @@ test('only local built-in service decisions can host a private form', () => {
   ).toBeUndefined();
 });
 
+test('only forwards session consent while the live approval still offers it', async () => {
+  const request = {
+    ...approval,
+    canRemember: true,
+    toolRef: { source: 'builtin' as const, capabilityId: 'run_workspace' },
+    input: { action: 'run', args: ['node', '-v'] },
+  };
+  const f = fixture({ pendingApprovals: [request] });
+  const interaction = f.projector.snapshot(f.state, undefined).interactions[0];
+  expect(interaction.canRemember).toBe(true);
+  await interaction.respond!.execute({ kind: 'approve', rememberForSession: true });
+  expect(f.client.respondApproval).toHaveBeenCalledWith('session', 'approval', 'approve', true);
+  f.set({ pendingApprovals: [{ ...request, canRemember: false }] });
+  expect(
+    await interaction.respond!.execute({ kind: 'approve', rememberForSession: true }),
+  ).toMatchObject({ state: 'rejected' });
+  expect(f.client.respondApproval).toHaveBeenCalledTimes(1);
+});
+
 test('a changed approval payload under the same id rejects the earlier decision', async () => {
   const f = fixture({ pendingApprovals: [approval] });
   const previous = f.projector.snapshot(f.state, undefined).interactions[0];

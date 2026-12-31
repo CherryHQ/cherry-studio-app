@@ -93,3 +93,28 @@ const TEXT_EXTENSIONS = new Set([
   'tex',
   ...[...APPLICATION_TEXT_ATTACHMENT_EXTENSIONS.values()].flatMap((values) => [...values]),
 ]);
+
+const MEDIA_TYPES_BY_EXTENSION: Record<string, string> = {
+  css: 'text/css',
+  csv: 'text/csv',
+  htm: 'text/html',
+  html: 'text/html',
+  json: 'application/json',
+  markdown: 'text/markdown',
+  md: 'text/markdown',
+  svg: 'image/svg+xml',
+  tsv: 'text/tab-separated-values',
+  xml: 'application/xml',
+  yaml: 'application/yaml',
+  yml: 'application/yaml',
+};
+
+export function generatedTextMediaType(filename: string): string | undefined {
+  const extension = filenameExtension(filename);
+  return (
+    (extension &&
+      Object.hasOwn(MEDIA_TYPES_BY_EXTENSION, extension) &&
+      MEDIA_TYPES_BY_EXTENSION[extension]) ||
+    undefined
+  );
+}

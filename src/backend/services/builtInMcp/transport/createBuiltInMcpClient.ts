@@ -3,18 +3,35 @@ import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginId } from '@/shared/data/types/plugin';
 
 import type { PluginAuthorizationManager } from '../authorization/PluginAuthorizationManager';
-import type { PluginClient } from '../pluginDefinition';
+import type { PluginClient, PluginClientContext } from '../pluginDefinition';
 import { requirePluginDefinition } from '../registry';
+
+export type PluginClientAuthorizations = Pick<PluginAuthorizationManager, 'get'> & {
+  credentials: Pick<PluginAuthorizationManager['credentials'], 'getCredentialGrant'>;
+};
 
 /** Bind a client to a registered plugin and one durable grant, checked before every request. */
 export async function createBuiltInMcpClient(
   pluginId: PluginId,
   authorizationId: string,
   signal: AbortSignal,
-  authorizations: Pick<PluginAuthorizationManager, 'get'> & {
-    credentials: Pick<PluginAuthorizationManager['credentials'], 'getCredentialGrant'>;
-  },
+  authorizations: PluginClientAuthorizations,
 ): Promise<PluginClient> {
+  const context = await createPluginClientContext(
+    pluginId,
+    authorizationId,
+    signal,
+    authorizations,
+  );
+  return requirePluginDefinition(pluginId).createClient(context);
+}
+
+export async function createPluginClientContext(
+  pluginId: PluginId,
+  authorizationId: string,
+  signal: AbortSignal,
+  authorizations: PluginClientAuthorizations,
+): Promise<PluginClientContext> {
   const plugin = requirePluginDefinition(pluginId);
   const initial = await pluginAuthorizationService
     .getAuthorizedGrant(pluginId, authorizationId)
@@ -37,7 +54,7 @@ export async function createBuiltInMcpClient(
       );
     return grant;
   }
-  return plugin.createClient({
+  return {
     pluginId,
     tools: plugin.tools,
     signal,
@@ -68,5 +85,5 @@ export async function createBuiltInMcpClient(
         : (await authorizations.credentials.getCredentialGrant(pluginId, authorizationId))
             .credential;
     },
-  });
+  };
 }

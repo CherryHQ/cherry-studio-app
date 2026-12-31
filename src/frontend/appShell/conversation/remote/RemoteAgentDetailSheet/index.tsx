@@ -78,14 +78,14 @@ export function RemoteAgentDetailSheet({
   return (
     <>
       <BottomSheet
-        active={controller.activeSubSheet === null}
+        active={controller.activeSubSheet !== 'model'}
         onClose={onClose}
         onClosed={onClosed}
         open={open}
         presentation="overlay"
         size="content"
         testID="remote-agent-detail-sheet"
-        title={t('teamAgent.details')}
+        title={t('agent.details')}
       >
         <Profile.Details>
           <Profile.Header>
@@ -127,6 +127,7 @@ export function RemoteAgentDetailSheet({
           >
             {controller.canEdit ? (
               <Section.SelectItem
+                disabled={controller.isUpdating}
                 label={t('agent.form.model')}
                 onPress={() => controller.openSubSheet('model')}
                 testID="remote-agent-detail-model"
@@ -150,6 +151,7 @@ export function RemoteAgentDetailSheet({
 
             {controller.showResetToCliDefault ? (
               <Section.Item
+                disabled={controller.isUpdating}
                 label={t('remoteAgent.detail.resetToCliDefault')}
                 onPress={controller.handleResetToCliDefault}
                 testID="remote-agent-detail-reset-model"
@@ -172,6 +174,9 @@ export function RemoteAgentDetailSheet({
                   description={
                     controller.supported ? t('remoteAgent.permission.unavailableHint') : undefined
                   }
+                  disabled={Boolean(
+                    onPrepareControls && controller.canEdit && controller.isUpdating,
+                  )}
                   label={t('agent.toolApproval.title')}
                   onPress={
                     onPrepareControls && controller.canEdit
@@ -191,6 +196,7 @@ export function RemoteAgentDetailSheet({
               ) : controller.canEdit && controller.permissionOptions.length > 1 ? (
                 <Section.SelectItem
                   accessibilityHint={controller.currentPermissionDescription}
+                  disabled={controller.isUpdating}
                   label={t('agent.toolApproval.title')}
                   onPress={() => controller.openSubSheet('permission')}
                   testID="remote-agent-detail-permission"
@@ -212,6 +218,7 @@ export function RemoteAgentDetailSheet({
             {controller.showReasoningEffortRow ? (
               controller.canEdit ? (
                 <Section.SelectItem
+                  disabled={controller.isUpdating}
                   label={t('chat.reasoning.title')}
                   onPress={() => controller.openSubSheet('effort')}
                   testID="remote-agent-detail-effort"
@@ -233,6 +240,7 @@ export function RemoteAgentDetailSheet({
             {controller.showServiceTierRow ? (
               controller.canEdit ? (
                 <Section.SelectItem
+                  disabled={controller.isUpdating}
                   label={t('remoteAgent.serviceTier.title')}
                   onPress={() => controller.openSubSheet('serviceTier')}
                   testID="remote-agent-detail-service-tier"
@@ -284,9 +292,69 @@ export function RemoteAgentDetailSheet({
             )}
           </Profile.Note>
         </Profile.Details>
+
+        {/* Option pickers do not read ConversationSourceBoundary, so nesting them inside BottomSheet
+            inherits SheetPresentationContext (overlay presentation, height, focus restoration, and
+            child-sheet active gating). */}
+        {controller.showPermissionRow &&
+        controller.permission &&
+        controller.permissionOptions.length > 1 ? (
+          <OptionPickerBottomSheet<RemoteAgentPermissionMode>
+            onClose={controller.closeSubSheet}
+            onValueChange={controller.handlePermissionSelect}
+            open={
+              open &&
+              controller.activeSubSheet === 'permission' &&
+              controller.canEdit &&
+              !controller.isUpdating
+            }
+            options={controller.permissionPickerOptions}
+            selectedValue={controller.permission.currentMode}
+            size="medium"
+            testID="remote-agent-permission-picker"
+            title={t('agent.toolApproval.title')}
+          />
+        ) : null}
+
+        {controller.showReasoningEffortRow ? (
+          <OptionPickerBottomSheet<RemoteReasoningEffortOption>
+            onClose={controller.closeSubSheet}
+            onValueChange={controller.handleReasoningEffortSelect}
+            open={
+              open &&
+              controller.activeSubSheet === 'effort' &&
+              controller.canEdit &&
+              !controller.isUpdating
+            }
+            options={controller.reasoningEffortChoices}
+            selectedValue={controller.effectiveReasoningEffort}
+            size="large"
+            testID="remote-agent-effort-picker"
+            title={t('chat.reasoning.title')}
+          />
+        ) : null}
+
+        {controller.showServiceTierRow && detail.serviceTier !== undefined ? (
+          <OptionPickerBottomSheet<RemoteServiceTier>
+            onClose={controller.closeSubSheet}
+            onValueChange={controller.handleServiceTierSelect}
+            open={
+              open &&
+              controller.activeSubSheet === 'serviceTier' &&
+              controller.canEdit &&
+              !controller.isUpdating
+            }
+            options={controller.serviceTierChoices}
+            selectedValue={detail.serviceTier}
+            size="compact"
+            testID="remote-agent-service-tier-picker"
+            title={t('remoteAgent.serviceTier.title')}
+          />
+        ) : null}
       </BottomSheet>
 
-      {/* Sub-pickers stay siblings of BottomSheet so RemoteModelPicker remains inside ConversationSourceBoundary. */}
+      {/* RemoteModelPicker reads ConversationSourceBoundary, so it stays a sibling because
+          ModalBottomSheet portals into the root BottomSheetProvider outside that boundary. */}
       {controller.supported ? (
         <RemoteModelPicker
           agent={agent.ref}
@@ -294,49 +362,13 @@ export function RemoteAgentDetailSheet({
           defaultModelIdentity={controller.currentModelSelection}
           onClose={controller.closeSubSheet}
           onSelect={controller.handleModelSelect}
-          open={open && controller.activeSubSheet === 'model' && controller.canEdit}
+          open={
+            open &&
+            controller.activeSubSheet === 'model' &&
+            controller.canEdit &&
+            !controller.isUpdating
+          }
           selected={controller.currentModelSelection}
-        />
-      ) : null}
-
-      {controller.showPermissionRow &&
-      controller.permission &&
-      controller.permissionOptions.length > 1 ? (
-        <OptionPickerBottomSheet<RemoteAgentPermissionMode>
-          onClose={controller.closeSubSheet}
-          onValueChange={controller.handlePermissionSelect}
-          open={open && controller.activeSubSheet === 'permission' && controller.canEdit}
-          options={controller.permissionPickerOptions}
-          selectedValue={controller.permission.currentMode}
-          size="medium"
-          testID="remote-agent-permission-picker"
-          title={t('agent.toolApproval.title')}
-        />
-      ) : null}
-
-      {controller.showReasoningEffortRow ? (
-        <OptionPickerBottomSheet<RemoteReasoningEffortOption>
-          onClose={controller.closeSubSheet}
-          onValueChange={controller.handleReasoningEffortSelect}
-          open={open && controller.activeSubSheet === 'effort' && controller.canEdit}
-          options={controller.reasoningEffortChoices}
-          selectedValue={controller.effectiveReasoningEffort}
-          size="large"
-          testID="remote-agent-effort-picker"
-          title={t('chat.reasoning.title')}
-        />
-      ) : null}
-
-      {controller.showServiceTierRow && detail.serviceTier !== undefined ? (
-        <OptionPickerBottomSheet<RemoteServiceTier>
-          onClose={controller.closeSubSheet}
-          onValueChange={controller.handleServiceTierSelect}
-          open={open && controller.activeSubSheet === 'serviceTier' && controller.canEdit}
-          options={controller.serviceTierChoices}
-          selectedValue={detail.serviceTier}
-          size="compact"
-          testID="remote-agent-service-tier-picker"
-          title={t('remoteAgent.serviceTier.title')}
         />
       ) : null}
     </>

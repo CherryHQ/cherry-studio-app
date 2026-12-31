@@ -106,7 +106,8 @@ function AgentListScreenBody({
   const remoteDeviceName = isRemoteEnvironment
     ? connections.find((connection) => connection.id === remoteTarget.connectionId)?.name
     : undefined;
-  const { agents, error, isLoading, refetch } = useAgentsApi();
+  const isLocalListActive = !isRemoteEnvironment && activeTab === 'local';
+  const { agents, error, isLoading, refetch } = useAgentsApi({ enabled: isLocalListActive });
   const { deleteAgents } = useAgentMutations();
   const hasReplyingAgentSessions = useHasReplyingAgentSessions();
   const checkAgentDeleteAllowed = useCallback(

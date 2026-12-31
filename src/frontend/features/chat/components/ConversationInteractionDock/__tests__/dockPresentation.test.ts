@@ -171,6 +171,41 @@ describe('dockPresentation', () => {
     },
   );
 
+  it('shows the captured project and quotes literal Linux arguments in manual approval', () => {
+    const request = {
+      approvalId: 'run',
+      displayName: 'Linux',
+      toolName: 'run_workspace',
+      input: { projectName: 'Game', action: 'run', args: ['node', 'build game.mjs'] },
+    };
+    expect(
+      summarizeToolApproval(
+        {
+          ...request,
+          input: {
+            ...request.input,
+            destination: 'Search repositories',
+            connection: { name: 'github:search_repositories', input: '{"query":"game"}' },
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      text: 'Search repositories · github:search_repositories · {"query":"game"}\nnode "build game.mjs"',
+    });
+    expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(/^Game · /);
+    expect(summarizeToolApproval(request, identityT)).toMatchObject({
+      kind: 'code',
+      text: 'node "build game.mjs"',
+    });
+    expect(
+      summarizeToolApproval(
+        { ...request, input: { action: 'npm', args: ['is-number@7'] } },
+        identityT,
+      ),
+    ).toMatchObject({ text: 'npm install is-number@7' });
+  });
+
   it('summarizes local and dispatch tool approvals cleanly', () => {
     const commandApproval: PendingToolApproval = {
       approvalId: 'a1',

@@ -198,4 +198,5 @@ export const AgentRespondApprovalInputSchema = z.strictObject({
   turnId: z.string().min(1),
   approvalId: z.string().min(1),
   decision: z.enum(['approve', 'deny']),
+  rememberForSession: z.literal(true).optional(),
 });

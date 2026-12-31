@@ -196,9 +196,12 @@ test('opens RemoteWorkspaceSheet as an overlay, selects a workspace, and returns
   );
 
   expect(onSelectWorkspace).toHaveBeenCalledWith(projectWorkspace);
-  expect(renderer.root.findAllByProps({ testID: 'remote-workspace-sheet' })).toHaveLength(0);
+  const closingWorkspaceSheet = renderer.root.findByProps({ testID: 'remote-workspace-sheet' });
+  expect(closingWorkspaceSheet.props.open).toBe(false);
   expect(toolsSheet().open).toBe(true);
   expect(toolsSheet().active).toBe(true);
+  act(() => closingWorkspaceSheet.props.onClosed());
+  expect(renderer.root.findAllByProps({ testID: 'remote-workspace-sheet' })).toHaveLength(0);
 });
 
 test('renders the workspace row as read-only when canChangeWorkspace is false', async () => {
@@ -274,8 +277,11 @@ test('keeps an open RemoteWorkspaceSheet mounted as disabled and dismissible if 
   ).toBe(true);
 
   act(() => workspaceSheet.props.onClose());
-  expect(renderer.root.findAllByProps({ testID: 'remote-workspace-sheet' })).toHaveLength(0);
+  const closingWorkspaceSheet = renderer.root.findByProps({ testID: 'remote-workspace-sheet' });
+  expect(closingWorkspaceSheet.props.open).toBe(false);
   expect(toolsSheet().active).toBe(true);
+  act(() => closingWorkspaceSheet.props.onClosed());
+  expect(renderer.root.findAllByProps({ testID: 'remote-workspace-sheet' })).toHaveLength(0);
 });
 
 test('renders ACP session config options and confirms risky selections before invoking callback', async () => {
@@ -314,12 +320,18 @@ test('renders ACP session config options and confirms risky selections before in
   act(() =>
     renderer.root.findByProps({ testID: 'remote-composer-config-sandbox' }).props.onPress(),
   );
-  expect(renderer.root.findByProps({ testID: 'remote-config-sheet-sandbox' }).props.open).toBe(
-    true,
-  );
+  const configSheet = renderer.root.findByProps({ testID: 'remote-config-sheet-sandbox' });
+  expect(configSheet.props.open).toBe(true);
+  expect(configSheet.props.returnFocusRef).toBeDefined();
   act(() =>
     renderer.root.findByProps({ testID: 'remote-config-option-sandbox-full' }).props.onPress(),
   );
+  // Sheet stays mounted with open=false through its exit motion so returnFocusRef runs on onClosed.
+  const closingConfigSheet = renderer.root.findByProps({ testID: 'remote-config-sheet-sandbox' });
+  expect(closingConfigSheet.props.open).toBe(false);
+  expect(closingConfigSheet.props.returnFocusRef).toBeDefined();
+  act(() => closingConfigSheet.props.onClosed());
+  expect(renderer.root.findAllByProps({ testID: 'remote-config-sheet-sandbox' })).toHaveLength(0);
   expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
   expect(onSelectConfigOption).toHaveBeenCalledTimes(1);
   act(() => mockAlertConfirm.mock.calls[0][0].onConfirm());

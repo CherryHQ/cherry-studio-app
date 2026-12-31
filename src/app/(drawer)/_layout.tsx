@@ -1,4 +1,9 @@
-import { ContentStack, Inline, useStackAppearance } from '@cherrystudio/ui/layout';
+import {
+  ContentStack,
+  Inline,
+  SystemBarProvider,
+  useStackAppearance,
+} from '@cherrystudio/ui/layout';
 import { NavigationFrame } from '@cherrystudio/ui/shell';
 import { Stack } from 'expo-router';
 
@@ -35,9 +40,11 @@ export default function DrawerLayout() {
       <ChatSourceProvider>
         <FoldRegionProvider>
           <WindowFoldRegion>
-            <NavigationShellProvider>
-              <DrawerShell />
-            </NavigationShellProvider>
+            <SystemBarProvider>
+              <NavigationShellProvider>
+                <DrawerShell />
+              </NavigationShellProvider>
+            </SystemBarProvider>
           </WindowFoldRegion>
         </FoldRegionProvider>
       </ChatSourceProvider>

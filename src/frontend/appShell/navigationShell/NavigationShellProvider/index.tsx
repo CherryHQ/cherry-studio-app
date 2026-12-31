@@ -17,7 +17,7 @@ import {
 } from 'react';
 import { Keyboard } from 'react-native';
 
-import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
+import { useWindowClass, useWindowFoldRegion } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { useOptionalBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
@@ -72,7 +72,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const pathname = usePathname();
   const router = useRouter();
   const windowClass = useWindowClass();
-  const fold = useFoldRegionLayout('window')?.fold ?? null;
+  const fold = useWindowFoldRegion();
   const { toast } = useToast();
   const { t } = useI18n();
 
