@@ -22,6 +22,7 @@ import {
 import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
 import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
 import { ensureProbed, publishInstallation, readInstallation } from './installation';
+import { runMountedProject } from './mount';
 import { createProjectBindings, ProjectJob, type ProjectRunner } from './projects';
 import { selectRegistry } from './registries';
 import { describeRelease, pluginFailure } from './workflow';
@@ -93,6 +94,7 @@ export function createRuntimePluginsModule(options: {
     },
   };
   const projects: ProjectRunner = {
+    supportsProjectMount: () => !stopped && device?.engine.supportsProjectMount === true,
     supported: () => module.availability().status === 'supported',
     async available(signal) {
       if (!runtime || stopped) return false;
@@ -419,6 +421,8 @@ export function createRuntimePlugins(
         const parsed = ProjectJob.safeParse(input);
         if (!folderId || !parsed.success) throw new RuntimePluginError('invalid');
         const job = parsed.data;
+        if (job.kind === 'run' && job.workspace && !engine.supportsProjectMount)
+          throw new RuntimePluginError('unavailable');
         const project = sha256HexOfText(folderId);
         const release = await writer.acquire(linked);
         try {
@@ -443,6 +447,17 @@ export function createRuntimePlugins(
           linked.throwIfAborted();
           if (!pinned)
             await bindings.bind(project, { ...selection, catalog: installation.disk }, linked);
+          if (job.kind === 'run' && job.workspace) {
+            return await runMountedProject({
+              engine,
+              installation,
+              root,
+              project,
+              folderId,
+              job,
+              signal: linked,
+            });
+          }
           return await engine.execute(installation, operation, linked);
         } finally {
           release();

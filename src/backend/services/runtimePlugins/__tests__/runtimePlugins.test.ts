@@ -1,6 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { openWorkspaceFiles } from '@/backend/services/file/workspace';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
+import { FileEntrySchema } from '@/shared/data/types/file';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { createRuntimePlugins, createRuntimePluginsModule, type RuntimePluginEngine } from '..';
@@ -9,6 +12,7 @@ import { selectRegistry } from '../registries';
 import { bundle, bundleUri, catalogPin, createDisk, directory, objectUri } from './_files';
 import { base, linux, manifest, node, python, target } from './_fixtures';
 
+jest.mock('@/backend/services/file/workspace', () => ({ openWorkspaceFiles: jest.fn() }));
 jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
@@ -54,12 +58,142 @@ function setup(restore?: (hash: string) => Promise<void>) {
       catalogs: [catalogPin],
       bundle: { ...bundle, restore },
       getRegion,
-      engine: { prepare, probe, execute, target, fingerprint },
+      engine: { prepare, probe, execute, target, fingerprint, supportsProjectMount: true },
     });
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
 }
 
 beforeEach(() => jest.clearAllMocks());
+
+describe('Cherry project mount', () => {
+  const job = { kind: 'run' as const, argv: ['process'], files: [], workspace: 'write' as const };
+  const result = {
+    stdout: 'saved',
+    stderr: '',
+    exitCode: 0,
+    changes: [{ path: 'dist' }, { path: 'dist/x.bin', slot: 8, size: 4 }],
+  };
+  const publishedId = '02254af9-0c88-4358-a0cb-b1d192c79260';
+  const tree = {
+    entries: [{ path: 'src' }, { path: 'src/main.py', size: 32, revision: 10 }],
+    sources: ['', 'file:///private/input'],
+    publish: jest.fn(async () => [
+      FileEntrySchema.parse({
+        id: publishedId,
+        filename: 'x.bin',
+        size: 4,
+        mediaType: 'application/octet-stream',
+        updatedAt: 81,
+        createdAt: 81,
+        provenance: 'generated',
+      }),
+    ]),
+  };
+  beforeEach(() => {
+    jest.mocked(openWorkspaceFiles).mockResolvedValue(tree);
+  });
+
+  test('forwards only the selected folder and returns published receipts without slots or file URIs', async () => {
+    const { runtime, execute, requests } = setup();
+    execute.mockResolvedValueOnce(result);
+    const saved = await runtime.execute('orders', { ...job, root: true }, signal);
+    expect(openWorkspaceFiles).toHaveBeenCalledWith('orders', expect.anything());
+    const operation = execute.mock.calls[0]![1];
+    expect(operation).toMatchObject({
+      kind: 'run',
+      argv: job.argv,
+      root: true,
+      mount: { entries: tree.entries, sources: tree.sources, writable: true },
+    });
+    const exchange = directory + '/projects/' + operation.project + '/exchange';
+    expect(tree.publish).toHaveBeenCalledWith(
+      ['dist'],
+      [{ path: 'dist/x.bin', size: 4, uri: exchange + '/8' }],
+    );
+    expect(saved).toEqual({
+      stdout: 'saved',
+      stderr: '',
+      exitCode: 0,
+      published: {
+        directories: ['dist'],
+        files: [
+          {
+            path: 'dist/x.bin',
+            fileEntryId: publishedId,
+            revision: 81,
+            mediaType: 'application/octet-stream',
+            size: 4,
+          },
+        ],
+      },
+    });
+    expect(requests).toEqual([]);
+    expect(
+      jest.mocked(FileSystem.deleteAsync).mock.calls.filter(([path]) => path === exchange),
+    ).toHaveLength(2);
+  });
+
+  test('never imports reported changes from failed, cancelled or read-only commands', async () => {
+    const { runtime, execute } = setup();
+    execute.mockResolvedValueOnce({ ...result, exitCode: 1 }).mockResolvedValueOnce(result);
+    await expect(runtime.execute('orders', job, signal)).resolves.toEqual({
+      stdout: 'saved',
+      stderr: '',
+      exitCode: 1,
+    });
+    await expect(
+      runtime.execute('orders', { ...job, workspace: 'read' }, signal),
+    ).rejects.toMatchObject({ code: 'invalid' });
+    const abort = new AbortController();
+    execute.mockImplementationOnce(async () => {
+      abort.abort();
+      return result;
+    });
+    await expect(runtime.execute('orders', job, abort.signal)).rejects.toThrow();
+    expect(tree.publish).not.toHaveBeenCalled();
+  });
+
+  test('fails closed on a stale host, duplicate slots or an unsafe staging key', async () => {
+    const { runtime, execute } = setup();
+    for (const changes of [
+      undefined,
+      [...result.changes, { path: 'other', slot: 8, size: 1 }],
+      [{ path: 'x', slot: '../outside', size: 1 }],
+    ]) {
+      execute.mockResolvedValueOnce({ ...result, changes } as typeof result);
+      await expect(runtime.execute('orders', job, signal)).rejects.toThrow();
+    }
+    expect(tree.publish).not.toHaveBeenCalled();
+  });
+
+  test('reports conflicts without replaying an already executed command', async () => {
+    const { runtime, execute } = setup();
+    execute.mockResolvedValueOnce(result);
+    tree.publish.mockRejectedValueOnce(DataApiErrorFactory.conflict('private context'));
+    await expect(runtime.execute('orders', job, signal)).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(FileSystem.deleteAsync).toHaveBeenLastCalledWith(expect.stringMatching(/\/exchange$/), {
+      idempotent: true,
+    });
+  });
+
+  test('rejects mixed installer, legacy file, and privileged operations before opening Linux', async () => {
+    const { runtime, execute } = setup();
+    for (const input of [
+      { ...job, workspace: undefined, root: true },
+      { ...job, files: [{ name: 'a', text: 'x' }] },
+      { kind: 'install' as const, manager: 'npm' as const, packages: ['x'], root: true },
+    ]) {
+      await expect(runtime.execute('orders', input, signal)).rejects.toMatchObject({
+        code: 'invalid',
+      });
+    }
+    expect(execute).not.toHaveBeenCalled();
+    expect(openWorkspaceFiles).not.toHaveBeenCalled();
+  });
+});
 
 test('the bundled Linux base is selected without downloads, then initialized once by approved offline use', async () => {
   const { runtime, create, getRegion, requests, prepare, probe, execute, contents } = setup();

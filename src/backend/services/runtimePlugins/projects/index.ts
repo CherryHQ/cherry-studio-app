@@ -17,14 +17,18 @@ const npmPackage = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:@[~^<>=*\w.+| -]+)?$/;
 const pipPackage =
   /^[a-z\d][\w.-]*(?:\[[\w.,-]+\])?(?:(?:===|==|!=|~=|<=|>=|<|>)[\w.*!+-]+(?:,(?:===|==|!=|~=|<=|>=|<|>)[\w.*!+-]+)*)?$/i;
 export const ProjectJob = z.discriminatedUnion('kind', [
-  z.strictObject({
-    kind: z.literal('run'),
-    argv: z
-      .array(z.string().refine((value) => !value.includes('\0')))
-      .min(1)
-      .refine((args) => !!args[0]),
-    files: z.array(z.strictObject({ name: z.string().min(1), text: z.string() })),
-  }),
+  z
+    .strictObject({
+      kind: z.literal('run'),
+      workspace: z.enum(['read', 'write']).optional(),
+      root: z.boolean().optional(),
+      argv: z
+        .array(z.string().refine((value) => !value.includes('\0')))
+        .min(1)
+        .refine((args) => !!args[0]),
+      files: z.array(z.strictObject({ name: z.string().min(1), text: z.string() })),
+    })
+    .refine((job) => (job.workspace ? !job.files.length : !job.root)),
   z
     .strictObject({
       kind: z.literal('install'),
@@ -37,10 +41,25 @@ export const ProjectJob = z.discriminatedUnion('kind', [
 ]);
 
 export type ProjectJob = z.infer<typeof ProjectJob>;
-export type ProjectResult = { exitCode: number | null; stdout: string; stderr: string };
+export type ProjectResult = {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  published?: {
+    directories: string[];
+    files: {
+      path: string;
+      fileEntryId: string;
+      revision: number;
+      size: number;
+      mediaType: string;
+    }[];
+  };
+};
 export interface ProjectRunner {
   /** Device support only. Does not read a project or start Linux. */
   supported?(): boolean;
+  supportsProjectMount?(): boolean;
   available(signal: AbortSignal): Promise<boolean>;
   execute(folderId: string, job: ProjectJob, signal: AbortSignal): Promise<ProjectResult>;
 }
