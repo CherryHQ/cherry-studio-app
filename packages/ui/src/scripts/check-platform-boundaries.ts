@@ -30,6 +30,7 @@ const platformUiPackages = [
   'expo-blur',
   'expo-glass-effect',
   'expo-linear-gradient',
+  'expo-video',
   'heroui-native',
 ];
 

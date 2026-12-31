@@ -14,7 +14,11 @@ import {
   discardInternalEntries,
   getInternalFileUri,
 } from '../storage';
-import { filePreviewDirectory, imageThumbnailCacheKey } from './filePreviewCache';
+import {
+  filePreviewDirectory,
+  imageThumbnailCacheKey,
+  videoPosterCacheKey,
+} from './filePreviewCache';
 
 const logger = loggerService.withContext('FilePreviewStorage');
 const thumbnailDirectory = filePreviewDirectory();
@@ -90,7 +94,7 @@ export function resolveCachedFilePreviewUris(entry: FileEntry): ResolvedFileUris
   if (!uri) {
     return { previewUri: undefined, uri: undefined };
   }
-  if (!isRasterPreviewImage(entry.mediaType)) {
+  if (!isRasterPreviewImage(entry.mediaType) && !isVideo(entry)) {
     return { previewUri: uri, uri };
   }
 
@@ -104,17 +108,28 @@ export async function generateFilePreviewUri(entry: FileEntry): Promise<string |
   }
 
   try {
-    return await getImageThumbnailUri(entry, resolved.uri);
+    return await getThumbnailUri(entry, resolved.uri);
   } catch (error) {
-    logger.warn('Failed to generate an image preview; using the original file', error as Error, {
+    logger.warn('Failed to generate a media preview', error as Error, {
       id: entry.id,
     });
-    return resolved.uri;
+    return isVideo(entry) ? undefined : resolved.uri;
   }
 }
 
-async function getImageThumbnailUri(entry: FileEntry, sourceUri: string): Promise<string> {
-  const destination = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
+function isVideo(entry: FileEntry) {
+  return entry.mediaType.toLowerCase().startsWith('video/');
+}
+
+function thumbnailFile(entry: FileEntry) {
+  return new File(
+    thumbnailDirectory,
+    isVideo(entry) ? videoPosterCacheKey(entry) : imageThumbnailCacheKey(entry),
+  );
+}
+
+async function getThumbnailUri(entry: FileEntry, sourceUri: string): Promise<string> {
+  const destination = thumbnailFile(entry);
   if (hasCachedThumbnail(destination)) {
     return destination.uri;
   }
@@ -124,20 +139,44 @@ async function getImageThumbnailUri(entry: FileEntry, sourceUri: string): Promis
     return pending;
   }
 
-  const generation = scheduleGeneration(() => generateThumbnail(sourceUri, destination)).finally(
-    () => {
-      pendingThumbnails.delete(destination.uri);
-    },
-  );
+  const generation = scheduleGeneration(async () => {
+    if (!thumbnailDirectory.exists) thumbnailDirectory.create({ intermediates: true });
+    return isVideo(entry)
+      ? generatePoster(sourceUri, destination)
+      : generateThumbnail(sourceUri, destination);
+  }).finally(() => {
+    pendingThumbnails.delete(destination.uri);
+  });
   pendingThumbnails.set(destination.uri, generation);
   return generation;
 }
 
-async function generateThumbnail(sourceUri: string, destination: File): Promise<string> {
-  if (!thumbnailDirectory.exists) {
-    thumbnailDirectory.create({ intermediates: true });
+async function generatePoster(uri: string, destination: File): Promise<string> {
+  const { renderMedia } = await import('../media');
+  const frame = new File(destination.uri + '.part.jpg');
+  try {
+    await renderMedia(
+      {
+        sources: [uri],
+        format: 'jpg',
+        edge: thumbnailMaxDimension,
+        quality: 0.8,
+        seconds: 0,
+        masks: [],
+        horizontal: false,
+      },
+      frame.uri,
+      new AbortController().signal,
+    );
+    if (!new File(uri).exists) throw new Error('Video was removed during preview');
+    await frame.move(destination);
+    return destination.uri;
+  } finally {
+    if (frame.uri !== destination.uri && frame.exists) frame.delete();
   }
+}
 
+async function generateThumbnail(sourceUri: string, destination: File): Promise<string> {
   const sourceContext = ImageManipulator.manipulate(sourceUri, {
     maxHeight: thumbnailMaxDimension,
     maxWidth: thumbnailMaxDimension,
@@ -187,7 +226,7 @@ function isRasterPreviewImage(mediaType: string): boolean {
 }
 
 function cachedThumbnailUri(entry: FileEntry): string | undefined {
-  const file = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
+  const file = thumbnailFile(entry);
   return hasCachedThumbnail(file) ? file.uri : undefined;
 }
 

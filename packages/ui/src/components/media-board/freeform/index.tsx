@@ -22,9 +22,11 @@ import { useCanvasCamera } from '../use-canvas-camera';
 import { type BoardCamera, BoardGrid, BoardLinks } from './board-links';
 import type { FreeformBoardNode, FreeformBoardProps } from './types';
 import { useBoardEditing } from './use-board-editing';
+import { usePreviewWindow } from './use-preview-window';
 function BoardCard({
   item,
   node,
+  showPreview,
   selected,
   labels,
   drag,
@@ -34,6 +36,7 @@ function BoardCard({
 }: {
   item: BoardItem;
   node: FreeformBoardNode;
+  showPreview: boolean;
   selected: boolean;
   drag: SharedValue<BoardDrag | null>;
   height: number;
@@ -83,7 +86,7 @@ function BoardCard({
           </Typography.Compact>
         </View>
         <View className="flex-1 items-center justify-center overflow-hidden rounded-xl bg-secondary">
-          {node.preview}
+          {showPreview ? node.preview : null}
         </View>
         <Typography.Caption className="px-1 text-muted-foreground" numberOfLines={1}>
           {node.detail}
@@ -146,6 +149,7 @@ export function FreeformBoard(props: FreeformBoardProps) {
     viewportHeight: h,
   });
   const camera: BoardCamera = { scale, translateX, translateY };
+  const nearViewport = usePreviewWindow(camera, viewport, height);
   const center = useCommittedCallback(() => ({
     x: (w / 2 - translateX.get()) / scale.get(),
     y: (h / 2 - translateY.get()) / scale.get(),
@@ -170,6 +174,7 @@ export function FreeformBoard(props: FreeformBoardProps) {
       fit,
       focus,
       center,
+      snapshot: () => ({ ...center(), zoom: scale.get() }),
       zoomBy(factor) {
         show(center(), scale.get() * factor);
       },
@@ -177,18 +182,20 @@ export function FreeformBoard(props: FreeformBoardProps) {
     [center, fit, focus, scale, show],
   );
 
+  const initial = props.initialViewport;
   const prior = useRef({ width: 0, height: 0, count: 0 });
   useLayoutEffect(() => {
     if (!w || !h) return;
     const previous = prior.current;
     prior.current = { width: w, height: h, count: items.length };
-    if (!previous.width || (!previous.count && items.length)) fit();
+    if (!previous.width && initial) show(initial, initial.zoom);
+    else if (!previous.width || (!previous.count && items.length)) fit();
     else if (items.length > previous.count && selectedId) focus(selectedId);
     else if (previous.width !== w || previous.height !== h) {
       translateX.set(translateX.get() + (w - previous.width) / 2);
       translateY.set(translateY.get() + (h - previous.height) / 2);
     }
-  }, [fit, focus, w, h, selectedId, items.length, translateX, translateY]);
+  }, [fit, focus, initial, show, w, h, selectedId, items.length, translateX, translateY]);
   return (
     <GestureDetector gesture={gesture}>
       <View
@@ -206,6 +213,7 @@ export function FreeformBoard(props: FreeformBoardProps) {
               key={node.id}
               item={items[index]}
               node={node}
+              showPreview={node.id === selectedId || nearViewport(node)}
               drag={drag}
               selected={node.id === selectedId}
               labels={labels}

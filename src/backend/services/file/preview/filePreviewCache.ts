@@ -13,8 +13,14 @@ export function imageThumbnailCacheKey(entry: Pick<FileEntry, 'id' | 'updatedAt'
   return `v${cacheVersion}_${entry.id}_${entry.updatedAt}.webp`;
 }
 
-/** Managed image bytes never change, so the entry's revision names its only thumbnail. */
+export function videoPosterCacheKey(entry: Pick<FileEntry, 'id' | 'updatedAt'>): string {
+  return `v${cacheVersion}_${entry.id}_${entry.updatedAt}.jpg`;
+}
+
+/** A removed row may no longer have a media type. Neither derived file can outlive its source. */
 export function deleteFilePreview(entry: Pick<FileEntry, 'id' | 'updatedAt'>): void {
-  const thumbnail = new File(filePreviewDirectory(), imageThumbnailCacheKey(entry));
-  if (thumbnail.exists) thumbnail.delete();
+  for (const name of [imageThumbnailCacheKey(entry), videoPosterCacheKey(entry)]) {
+    const thumbnail = new File(filePreviewDirectory(), name);
+    if (thumbnail.exists) thumbnail.delete();
+  }
 }

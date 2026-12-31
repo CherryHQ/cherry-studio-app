@@ -42,7 +42,7 @@ exports. See the [package manifest](../../packages/ui/package.json) for other en
 | Still image, zoom, annotation or crop | `Image`, `AttachmentImage`, `ZoomableImage`, `AnnotatedImage`, `ImageEditor` |
 | Interactive answer layouts, controls, charts, status and cited media | `CardContent` |
 | Inline answer (`InteractionCard.Inline`) or vector illustration | `InteractionCard`, `Drawing` |
-| Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar` |
+| Media grid, lineage or focused editing | `Gallery`, `MediaBoard`, `MediaWorkspace`, `MediaToolbar`, `VideoPreview` |
 | First launch, sign-in, verification and startup | `FirstUse`, `SignInPage`, `Verification`, `ProgressPage` |
 | Single metrics with changes, usage trends, composition or a limit | `Analytics`, `RingChart`, `CapacityMeter`, `StorageBreakdownBar` |
 | Adaptive tables with rich cells, local sorting, category filtering and row actions | `Analytics` |

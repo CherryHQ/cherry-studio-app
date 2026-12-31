@@ -1512,7 +1512,8 @@ double-tap insertion on empty space, pan, pinch, move and directional link gestu
 cancels the current move or link. Only a committed drag calls `onMove`. A port tap or blank port
 drop opens the caller's action menu. Use `onConnect` to validate the proposed edge before storing
 it. Supply a node list for accessible navigation and commands. The handle exposes `center`,
-`fit`, `focus` and `zoomBy` without publishing worklets or native recognizers to the app.
+`fit`, `focus`, `snapshot` and `zoomBy`. Restore `snapshot()` via `initialViewport` on mount.
+Only selected or nearby cards mount their preview content.
 
 `BrandAvatar` supplies a hairline frame with a deterministic initial. Use `BrandAvatar.Icon`
 for a resolved light/dark asset, `BrandAvatar.Photo` for a crop, `BrandAvatar.Mark` for a
@@ -1739,6 +1740,12 @@ accessibility, interrupted back transitions and the opacity-only reduced motion 
 offsets in right-to-left layouts. Omit the shape for automatic and custom options. Use
 `RatioPicker.Shortcuts` when the choice applies directly to the next action. Callers supply
 the allowed dimensions, optional pixel captions, selected values and intent callbacks.
+
+`VideoPreview` plays one resolved local file with the native controls from
+[Expo Video](https://docs.expo.dev/versions/v58.0.0/sdk/video/). Mount a `segment` with an
+instance ID, nonempty millisecond range, mute flag and completion callback to play a cut once.
+The next clip, time display, missing-file actions and localized fallback belong to the caller.
+Only mount the active preview. Grids and boards show still images. Unmounting releases the player.
 
 `MediaWorkspace` keeps the canvas mounted under the editor and selection controls. Render the
 editor through `MediaWorkspace.Dock` and forward its measured height. The image viewport and
