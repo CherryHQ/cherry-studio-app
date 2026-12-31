@@ -3989,6 +3989,7 @@
   "videoStudio.fit": "Ver todos los nodos",
   "videoStudio.history": "Historial de generación",
   "videoStudio.idea": "Describe una idea o añade una referencia",
+  "videoStudio.imageHint": "Edita y revisa la referencia antes de enviarla. Imagen y vídeo se cobran por separado.",
   "videoStudio.importError": "No se importaron algunos archivos. Comprueba el formato y el espacio libre.",
   "videoStudio.input": "Entradas",
   "videoStudio.inspiration": "Ideas de tomas",

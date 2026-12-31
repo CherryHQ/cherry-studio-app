@@ -10,6 +10,7 @@ import { mediaForNode } from '../../utils/links';
 import { recipeFromReceipt, recipeFromTask } from '../../utils/submission';
 import { AssetBrowser } from '../AssetBrowser';
 import { AssetDetail } from '../AssetDetail';
+import { ResultActions } from '../ResultActions';
 
 export function StudioAssets({
   session,
@@ -17,7 +18,7 @@ export function StudioAssets({
 }: {
   session: Pick<
     StudioSession,
-    'document' | 'jobs' | 'nav' | 'receipts' | 'actions' | 'select' | 'reference'
+    'document' | 'jobs' | 'nav' | 'receipts' | 'actions' | 'select' | 'sourceChat' | 'reference'
   >;
   page: Extract<StudioPage, { kind: 'assets' | 'preview' }>;
 }) {
@@ -67,11 +68,7 @@ export function StudioAssets({
       );
       return (
         <AssetDetail asset={page.asset} onRemix={page.target || page.reference ? undefined : remix}>
-          {!page.target ? (
-            <Button variant="secondary" onPress={() => reference(page.asset)}>
-              <Button.Label>{t('videoStudio.reference')}</Button.Label>
-            </Button>
-          ) : null}
+          {!page.target ? <ResultActions session={session} asset={page.asset} /> : null}
           <Button
             onPress={() => {
               if (existing && !page.target) {

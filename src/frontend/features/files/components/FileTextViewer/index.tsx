@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
+import { useAddFileToChat } from '@/frontend/components/Composer/fileHandoff';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { MiniAppInstallSheet } from '@/frontend/components/MiniApp';
@@ -16,7 +17,6 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { aiContentMarkdownBody } from '@/shared/utils/aiContentText';
 
 import type { FileViewerSource } from '../../fileViewerSource';
-import { useAddFileToChat } from '../../hooks/useAddFileToChat';
 import { FileHtmlBody } from '../FileHtmlBody';
 import { FileViewerHeader } from '../FileViewerHeader';
 

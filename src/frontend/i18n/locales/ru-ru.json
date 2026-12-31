@@ -4026,6 +4026,7 @@
   "videoStudio.fit": "Показать все узлы",
   "videoStudio.history": "История генераций",
   "videoStudio.idea": "Опишите идею или добавьте референс",
+  "videoStudio.imageHint": "Отредактируйте и проверьте референс перед отправкой. Изображение и видео оплачиваются отдельно.",
   "videoStudio.importError": "Не всё удалось импортировать. Проверьте формат и свободное место.",
   "videoStudio.input": "Входы",
   "videoStudio.inspiration": "Идеи кадров",

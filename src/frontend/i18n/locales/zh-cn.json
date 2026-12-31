@@ -3915,6 +3915,7 @@
   "videoStudio.fit": "显示全部节点",
   "videoStudio.history": "生成历史",
   "videoStudio.idea": "描述你的想法，或添加参考素材",
+  "videoStudio.imageHint": "先编辑参考图，核对后再提交。图片和视频由各自的服务商分别计费。",
   "videoStudio.importError": "部分素材未导入，请检查文件类型和可用空间。",
   "videoStudio.input": "输入",
   "videoStudio.inspiration": "镜头灵感",

@@ -1,3 +1,5 @@
+import { Section } from '@cherrystudio/ui/components';
+
 import { useI18n } from '@/frontend/i18n';
 
 import type { StudioPage } from '../../hooks/useStudioNavigation';
@@ -7,6 +9,7 @@ import { BoardOverview } from '../BoardOverview';
 import { BoardStage } from '../BoardStage';
 import { NewNode } from '../NewNode';
 import { NodeConnections } from '../NodeConnections';
+import { StudioPainting } from '../StudioPainting';
 
 export function StudioCanvas({
   session,
@@ -16,7 +19,7 @@ export function StudioCanvas({
     StudioSession,
     'document' | 'jobs' | 'nav' | 'receipts' | 'actions' | 'select' | 'loading'
   >;
-  page: Extract<StudioPage, { kind: 'canvas' | 'nodes' | 'add' | 'connect' | 'port' }>;
+  page: Extract<StudioPage, { kind: 'canvas' | 'nodes' | 'image' | 'add' | 'connect' | 'port' }>;
 }) {
   const { t, format } = useI18n();
   const { document, jobs, nav, receipts, actions, select, loading } = session;
@@ -70,13 +73,27 @@ export function StudioCanvas({
           }}
         />
       );
+    case 'image':
+      return (
+        <StudioPainting
+          prompt={page.prompt}
+          sourceId={page.sourceId}
+          onPlace={(asset) => actions.importAssets([asset], page.point)}
+        />
+      );
     case 'add':
       return (
         <NewNode
           onNew={(kind) => actions.add(kind, page.point)}
           onBrowse={() => nav.push({ kind: 'assets', point: page.point })}
           onImport={(assets) => actions.importAssets(assets, page.point)}
-        />
+        >
+          <Section.Item
+            label={t('painting.input.generate')}
+            onPress={() => nav.push({ kind: 'image', point: page.point })}
+            showChevron
+          />
+        </NewNode>
       );
     case 'connect':
     case 'port':
@@ -89,6 +106,9 @@ export function StudioCanvas({
           onDetach={actions.detach}
           onChoose={actions.propose}
           onEdit={actions.open}
+          onPaint={(point, prompt, sourceId) =>
+            nav.push({ kind: 'image', point, prompt, sourceId })
+          }
         />
       );
   }

@@ -1,5 +1,5 @@
 import { parseChatPreviewSource } from '../chat/chatRoute';
-import { destinations } from '../destinations';
+import { destinations, parseFileRoute } from '../destinations';
 import { parseProviderRoute } from '../providerSetupRoute';
 
 test.each([true, false])('round trips model setup and enable intent %s', (enableProvider) => {
@@ -49,4 +49,17 @@ test('keeps parameter-free navigation and return destinations with the route own
   expect(destinations.painting().pathname).toBe('/paintings');
   expect(destinations.paintingReturn()).toBe('/paintings');
   expect(destinations.paintingReturn('a/b')).toBe('/paintings?paintingId=a%2Fb');
+});
+
+it('passes a managed image identity and chat return target without copying chat content', () => {
+  const fileEntryId = '8ca3807a-391f-4ee9-b0b2-fb043a21b1fe';
+  const sourceChat = { kind: 'draft', agentId: 'agent' } as const;
+  const route = destinations.videoStudio({ sourceChat, fileEntryId });
+  expect(route.pathname).toBe('/video-studio');
+  expect(Object.keys(route.params ?? {}).sort()).toEqual(['fileEntryId', 'sourceChat']);
+  const source = parseFileRoute(route.params ?? {});
+  expect(source.entryId.data).toBe(fileEntryId);
+  expect(source.sourceChat).toEqual(sourceChat);
+  expect(destinations.videoStudio().params).toBeUndefined();
+  expect(parseFileRoute({ fileEntryId: 'file:///tmp/private.png' }).entryId.success).toBe(false);
 });

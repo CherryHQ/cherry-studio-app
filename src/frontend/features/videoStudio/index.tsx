@@ -1,6 +1,9 @@
 import { Button, ContentState, Tabs } from '@cherrystudio/ui/components';
 import { PageContainer } from '@cherrystudio/ui/layout';
+import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 
+import { parseFileRoute } from '@/frontend/appShell/navigation/destinations';
 import { ComposerSessionProvider } from '@/frontend/components/Composer';
 import { useI18n } from '@/frontend/i18n';
 
@@ -16,21 +19,32 @@ import { TaskList } from './components/TaskList';
 import { TextNodeEditor } from './components/TextNodeEditor';
 import { VersionList } from './components/VersionList';
 import { VideoEditor } from './components/VideoEditor';
-import { useStudioSession } from './hooks/useStudioSession';
+import { useStudioSession, type StudioSource } from './hooks/useStudioSession';
 import { replaceNode } from './utils/board';
 import { placeIdea } from './utils/idea';
 import { proposal } from './utils/submission';
+
 export function VideoStudioScreen() {
+  const params = useLocalSearchParams<{
+    fileEntryId?: string | string[];
+    sourceChat?: string | string[];
+  }>();
+  // Route seeds are read once. A parameter refresh must never overwrite a working draft.
+  const [source] = useState<StudioSource | undefined>(() => {
+    const { entryId, sourceChat, previewRequestId } = parseFileRoute(params);
+    if (!entryId.success || previewRequestId) return;
+    return { asset: { media: 'image', fileId: entryId.data }, sourceChat };
+  });
   return (
     <ComposerSessionProvider>
-      <Workspace />
+      <Workspace source={source} />
     </ComposerSessionProvider>
   );
 }
 
-function Workspace() {
+function Workspace({ source }: { source?: StudioSource }) {
   const { t } = useI18n();
-  const session = useStudioSession();
+  const session = useStudioSession(source);
   const {
     document,
     dialogue,
@@ -117,6 +131,7 @@ function Workspace() {
 
       case 'canvas':
       case 'nodes':
+      case 'image':
       case 'add':
       case 'port':
       case 'connect':

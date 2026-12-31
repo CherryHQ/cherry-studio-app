@@ -1,3 +1,4 @@
+import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { useBoardReceipts, useVideoTasks } from '@/frontend/data/videos';
 
 import type { StudioAsset } from '../utils/assets';
@@ -7,15 +8,18 @@ import { useStudioDocument } from './useStudioDocument';
 import { useStudioNavigation } from './useStudioNavigation';
 import { useSubmission } from './useSubmission';
 
+export type StudioSource = { asset: StudioAsset; sourceChat?: ChatTarget };
+
 /** One document per route. Clip players and dictation remain scoped to their visible pages. */
-export function useStudioSession() {
-  const dialogue = useStudioDialogue();
+export function useStudioSession(source?: StudioSource) {
+  const dialogue = useStudioDialogue(source?.asset);
   const document = useStudioDocument(dialogue.hasUnsent);
   const { board, dispatch } = document;
   const jobs = useVideoTasks();
   const submission = useSubmission(document, jobs);
   const nav = useStudioNavigation({
     ...document,
+    startInTalk: !!source,
     dirty: document.dirty || dialogue.hasUnsent,
     busy: document.busy || submission.busy,
   });
@@ -48,6 +52,7 @@ export function useStudioSession() {
     select,
     onSave,
     reference,
+    sourceChat: source?.sourceChat,
   };
 }
 

@@ -64,6 +64,7 @@ type PaintingInputProps = {
   /** Chat presentation only: caller-owned media and conversation actions. */
   menu?: ReactNode;
   modelSelection?: PaintingModelSelection;
+  providerSetupReturnTo?: string;
   onCancel: () => void;
   onLinkPress?: ComposerInputProps['onLinkPress'];
   onGenerate: (input: PaintingInputSubmission) => Promise<unknown>;
@@ -93,6 +94,7 @@ function PaintingInputControls({
   initialParamValues,
   menu,
   modelSelection,
+  providerSetupReturnTo,
   onCancel,
   onGenerate,
   onLinkPress,
@@ -140,7 +142,9 @@ function PaintingInputControls({
   });
   const { reference, strategy } = input;
   const openProviderSetup = useOpenProviderSetup(
-    modelSelection?.providerSetupReturnTo ?? destinations.paintingReturn(painting?.id),
+    modelSelection?.providerSetupReturnTo ??
+      providerSetupReturnTo ??
+      destinations.paintingReturn(painting?.id),
   );
   const { runInputReplacement } = useComposerPresentationActions();
   const isReferenceVisible = !input.isSubmitting && status === 'idle' && canSend !== false;

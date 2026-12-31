@@ -8,12 +8,12 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 import type { StudioAsset } from '../utils/assets';
 import { addReference } from '../utils/idea';
 
-export function useStudioDialogue() {
+export function useStudioDialogue(initial?: StudioAsset) {
   const { t } = useI18n();
   const { alert } = useAlert();
   const { editDraft } = useComposerActions();
   const hasText = useComposerDraftSelector((text) => !!text.trim());
-  const [assets, setAssets] = useState<StudioAsset[]>([]);
+  const [assets, setAssets] = useState<StudioAsset[]>(() => (initial ? [initial] : []));
   const [assistant, setAssistant] = useState(false);
   const [modelId, setModelId] = useState<UniqueModelId>();
   const [proposal, setProposal] = useState<{ idea: string; prompt: string }>();

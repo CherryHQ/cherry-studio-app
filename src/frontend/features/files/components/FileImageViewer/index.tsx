@@ -15,14 +15,16 @@ import {
   useImageBalanceInset,
 } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
 
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
+import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useFileActions } from '@/frontend/appShell/sharing';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
+import { useAddFileToChat } from '@/frontend/components/Composer/fileHandoff';
 import { queryKeys } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
@@ -30,7 +32,6 @@ import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
 import type { FileViewerSource } from '../../fileViewerSource';
-import { useAddFileToChat } from '../../hooks/useAddFileToChat';
 import { useFileImageEdit } from '../../hooks/useFileImageEdit';
 import { readPngDimensions } from '../../utils/readPngDimensions';
 import { FileViewerHeader } from '../FileViewerHeader';
@@ -45,6 +46,7 @@ export function FileImageViewer({
   sourceChat?: ChatTarget;
 }) {
   const { t } = useI18n();
+  const router = useRouter();
   const { toast } = useToast();
 
   const reportedHeaderHeight = useHeaderHeight();
@@ -83,6 +85,14 @@ export function FileImageViewer({
   const dimensions = dimensionsQuery.data;
 
   const items: MenuItem[] = [];
+  if (file.kind === 'managed' && !isSvgMediaType(file.entry.mediaType)) {
+    items.push({
+      id: 'generate-video',
+      label: t('settings.provider.models.classification.videoGeneration'),
+      onPress: () =>
+        router.push(destinations.videoStudio({ fileEntryId: file.entry.id, sourceChat })),
+    });
+  }
   if (editing.canEdit && (isDocument || stillImageUri === file.uri)) {
     items.push(
       {

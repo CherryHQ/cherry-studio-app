@@ -31,6 +31,7 @@ export function StudioHeader({
     take: t('videoStudio.task'),
     review: t('videoStudio.review'),
     add: t('videoStudio.add'),
+    image: t('painting.input.generate'),
     text: t('videoStudio.text'),
     video: t('videoStudio.addVideo'),
     port: t('videoStudio.links'),
