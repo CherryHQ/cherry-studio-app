@@ -31,6 +31,7 @@ import type { TeamAgentModule } from './teamAgent';
 import type { TranslationModule } from './translation';
 import type { UuRemoteModule } from './uuRemote';
 import type { VideoBoardsModule } from './videoBoards';
+import type { VideoPlanningModule } from './videoPlanning';
 import type { VideosModule } from './videos';
 import type { VoiceModule } from './voice';
 import type { WebSearchModule } from './webSearch';
@@ -63,6 +64,7 @@ export interface Backend {
   readonly paintings: PaintingsModule;
   readonly videoBoards: VideoBoardsModule;
   readonly videos: VideosModule;
+  readonly videoPlanning: VideoPlanningModule;
   readonly permissions: PermissionsModule;
   readonly plugins: PluginsModule;
   readonly profile: ProfileModule;

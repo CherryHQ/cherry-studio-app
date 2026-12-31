@@ -9,18 +9,26 @@ import type { BoardInput, VideoBoard } from '@/shared/data/types/videoBoard';
 
 import type { StudioAsset } from '../utils/assets';
 import type { Proposal } from '../utils/submission';
+
 export type StudioPage =
   | { kind: 'tasks' }
   | { kind: 'take'; intentId: string }
   | { kind: 'review'; proposals: Proposal[] }
+  | { kind: 'talk' }
   | { kind: 'home' }
   | { kind: 'canvas' }
   | { kind: 'nodes' }
   | { kind: 'add'; point: MediaPoint }
-  | { kind: 'assets'; point?: MediaPoint; target?: { id: string; role: BoardInput['role'] } }
+  | {
+      kind: 'assets';
+      reference?: boolean;
+      point?: MediaPoint;
+      target?: { id: string; role: BoardInput['role'] };
+    }
   | {
       kind: 'preview';
       asset: StudioAsset;
+      reference?: boolean;
       point?: MediaPoint;
       target?: { id: string; role: BoardInput['role'] };
     }
@@ -43,6 +51,7 @@ export function useStudioNavigation({
 }) {
   const [pages, setPages] = useState<StudioPage[]>([home]);
   const page = pages[pages.length - 1];
+  const fromTalk = pages[1]?.kind === 'talk';
   const camera = useRef<FreeformBoardHandle>(null);
   const [viewport, setViewport] = useState<VideoBoard['viewport']>();
   function remember() {
@@ -68,9 +77,9 @@ export function useStudioNavigation({
   }
   function inspect(id: string, kind: 'video' | 'text') {
     remember();
-    setPages([home, canvas, { kind, id }]);
+    setPages([home, fromTalk ? { kind: 'talk' } : canvas, { kind, id }]);
   }
-  function showTab(tab: Extract<StudioPage, { kind: 'home' | 'assets' }>) {
+  function showTab(tab: Extract<StudioPage, { kind: 'home' | 'assets' | 'talk' }>) {
     remember();
     setPages(tab.kind === 'home' ? [home] : [home, tab]);
   }
@@ -93,6 +102,7 @@ export function useStudioNavigation({
   });
   return {
     page,
+    fromTalk,
     push,
     showBoard,
     showTab,

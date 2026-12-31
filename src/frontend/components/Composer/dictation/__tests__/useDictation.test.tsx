@@ -57,7 +57,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@/frontend/components/Composer', () => ({
+jest.mock('../../context/ComposerProvider', () => ({
   useComposerActions: () => ({
     getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
     setDraft: mockSetDraft,

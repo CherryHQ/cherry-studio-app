@@ -3,7 +3,6 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
-import { useComposerActions } from '@/frontend/components/Composer';
 import { useBackendModule } from '@/frontend/data';
 import { useOpenPermissionSettings } from '@/frontend/hooks/devicePermission/useOpenPermissionSettings';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
@@ -11,6 +10,8 @@ import { useI18n } from '@/frontend/i18n';
 import { voiceErrorLabelKey } from '@/frontend/utils/voiceErrorLabel';
 import { VoiceError, type DictationSession } from '@/shared/contracts/voice';
 import { appendUtterance } from '@/shared/utils/dictationText';
+
+import { useComposerActions } from '../context/ComposerProvider';
 
 export type DictationState = 'idle' | 'starting' | 'listening' | 'finishing';
 

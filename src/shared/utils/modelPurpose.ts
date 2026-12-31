@@ -33,6 +33,7 @@ export const MODEL_SELECTIONS = {
   translate: generalText,
   naming: generalText,
   miniApp: generalText,
+  videoPlanning: generalText,
 } as const satisfies Record<string, { modelType: ModelTypeFilter; cloudUse: CloudModelUse }>;
 
 export type ModelSelectionPurpose = keyof typeof MODEL_SELECTIONS;

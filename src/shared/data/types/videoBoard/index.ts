@@ -43,6 +43,7 @@ const nodeSchema = z.discriminatedUnion('kind', [
     ...position,
     kind: z.literal('video'),
     recipe: recipeSchema,
+    idea: z.string().optional(),
     seriesId: z.uuid(),
     run: z
       .strictObject({ intentId: z.uuid(), jobId: z.uuid(), outputId: FileEntryIdSchema.optional() })

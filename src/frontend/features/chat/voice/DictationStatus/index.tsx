@@ -1,9 +1,8 @@
 import { RecordingControl } from '@cherrystudio/ui/components';
 
+import type { DictationState } from '@/frontend/components/Composer/dictation';
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
 import { useI18n } from '@/frontend/i18n';
-
-import type { DictationState } from '../useDictation';
 
 /** Minutes and seconds of capture, as recording apps show it. */
 export function formatElapsed(milliseconds: number): string {

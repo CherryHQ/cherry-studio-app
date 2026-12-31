@@ -11,13 +11,12 @@ import {
   ComposerSurface,
   useComposerSurface,
 } from '@/frontend/components/Composer';
+import { useDictation, useDictationAvailability } from '@/frontend/components/Composer/dictation';
 import { usePreference } from '@/frontend/data/hooks';
 import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { ChatInputPrimaryAction } from '../../../voice/ChatInputPrimaryAction';
 import { DictationVoiceOverlay } from '../../../voice/DictationVoiceOverlay';
-import { useDictation } from '../../../voice/useDictation';
-import { useDictationAvailability } from '../../../voice/useDictationAvailability';
 import { ContextUsageRing } from '../components/ContextUsageRing';
 import type { ContextUsage } from '../utils/contextUsage';
 

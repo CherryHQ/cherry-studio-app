@@ -152,6 +152,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `paintings` | `createPaintingsModule` creates painting nodes and jobs atomically, cancels generation and resolves files | `JobRuntime` owns execution and recovery. Successful outputs also have creation receipts |
 | `videos` | `createVideosModule` admits generation jobs and handles cancellation or resumption | `JobRuntime` owns execution and remote checkpoints. Only completed files enter creation history |
 | `videoBoards` | `createVideoBoardsModule` validates, opens and saves editable canvas documents | The caller owns unsaved edits. The file library owns saved boards and referenced media |
+| `videoPlanning` | `createVideoPlanningModule` turns an explicitly submitted text brief into a suggestion | The caller cancels the request and decides whether to keep the result. No media is uploaded |
 | `documentExport` | `DocumentExportRuntime`: export sessions and HTML conversion | Caller-owned `DocumentExportSession.dispose()`; host stop drains remaining sessions |
 | `systemEntry` | `createSystemEntryModule`: claims native shares, imports accepted attachments on destination selection, and acknowledges/discards staging | Bootstrap's private `disposeSystemEntry` cancels/drains active imports and releases unaccepted claims; accepted drafts belong to the composer |
 | `mcp` | `McpRuntimeService`: shared connections, OAuth, discovery, resources, prompts and Apps | Host-owned connections/auth attempts; callers close App views and observations without cancelling other Agent work |

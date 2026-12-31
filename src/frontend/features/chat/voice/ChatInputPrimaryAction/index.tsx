@@ -5,9 +5,8 @@ import {
   useComposerHasSendableContent,
   useComposerIsSubmitting,
 } from '@/frontend/components/Composer';
+import type { useDictation } from '@/frontend/components/Composer/dictation';
 import { useI18n } from '@/frontend/i18n';
-
-import type { useDictation } from '../useDictation';
 
 type Dictation = ReturnType<typeof useDictation>;
 

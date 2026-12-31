@@ -6,10 +6,10 @@ import {
   useComposerDraftSelector,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
+import type { DictationState } from '@/frontend/components/Composer/dictation';
 import { useI18n } from '@/frontend/i18n';
 
 import { DictationStatus } from '../DictationStatus';
-import type { DictationState } from '../useDictation';
 
 function selectDraft(draft: string) {
   return draft;

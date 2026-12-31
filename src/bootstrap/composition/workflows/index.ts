@@ -285,6 +285,20 @@ export function createBackend(
       trackStorageWrite(creationStorageWrites, write),
     );
   });
+  const getVideoPlanning = deferModule(() => {
+    const {
+      createVideoPlanningModule,
+    }: typeof import('@/backend/services/videoPlanning') = require('@/backend/services/videoPlanning');
+    return createVideoPlanningModule({
+      ai: getWorkflowLanguage().textGenerator('VideoPlanningModule'),
+      cloud: {
+        getState: () => infrastructure.cloud.getState(),
+        refresh: (mode) => infrastructure.cloud.refresh(mode),
+      },
+      models: services.model,
+      getProvider: (id) => services.provider.getByProviderId(id),
+    });
+  });
   const getVideos = deferModule(() => {
     const { composeVideos }: typeof import('./videos') = require('./videos');
     return composeVideos(services, infrastructure.dbService, creationStorageWrites);
@@ -909,6 +923,7 @@ export function createBackend(
       models: createLazyServicePort<Backend['models']>(getModels),
       modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
       videoBoards: createLazyServicePort<Backend['videoBoards']>(getVideoBoards),
+      videoPlanning: createLazyServicePort<Backend['videoPlanning']>(getVideoPlanning),
       videos: createLazyServicePort<Backend['videos']>(getVideos),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
