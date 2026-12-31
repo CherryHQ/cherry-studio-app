@@ -13,6 +13,7 @@ type TextMessagePart = Extract<CherryMessagePart, { type: 'text' }>;
 jest.mock('@test/cherry-ui/image', () => jest.requireActual('@test/cherry-ui').forward('Image'));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
   InlineMention: jest.requireActual('@cherrystudio/ui/components').InlineMention,
 
   Typography: jest.requireActual('@cherrystudio/ui/components').Typography,

@@ -19,13 +19,18 @@ export function MessageAnswerGroup({
   children,
   message,
   activity,
-}: PropsWithChildren<{ message: MessageListItem; activity?: ReactNode }>) {
+  wrapAnswer,
+}: PropsWithChildren<{
+  message: MessageListItem;
+  activity?: ReactNode;
+  wrapAnswer?: (body: ReactNode, preview?: boolean) => ReactNode;
+}>) {
   const [areCardsEnabled] = usePreference('chat.multi_model.cards_enabled');
 
   if (areCardsEnabled) {
     return (
       <>
-        <MessageAnswerCards message={message} />
+        <MessageAnswerCards message={message} wrapAnswer={wrapAnswer} />
         {activity}
         <ContentStack gap="compact" size="fullWidth">
           {children}
@@ -34,12 +39,15 @@ export function MessageAnswerGroup({
     );
   }
 
+  const answer = (
+    <AssistantMessage message={message} activity={activity}>
+      {children}
+    </AssistantMessage>
+  );
   return (
     <>
       <AnswerNavigation message={message} />
-      <AssistantMessage message={message} activity={activity}>
-        {children}
-      </AssistantMessage>
+      {wrapAnswer ? wrapAnswer(answer) : answer}
     </>
   );
 }

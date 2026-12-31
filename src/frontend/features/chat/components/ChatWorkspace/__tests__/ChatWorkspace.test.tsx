@@ -22,11 +22,14 @@ import {
 } from '../../../runtime/agentMessageProjection';
 import type { PendingChatSend } from '../../../runtime/ChatProvider';
 
+let mockLongPressActions = true;
 jest.mock('@/frontend/appShell/sidebar', () => ({ useSidebarPresence: () => 'closed' }));
 jest.mock('@/frontend/data/hooks', () => ({
-  usePreference: () => [
-    jest.requireActual('@/shared/data/types/assistantMessageToolbar')
-      .DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
+  usePreference: (key: string) => [
+    key === 'ui.chat.long_press_actions'
+      ? mockLongPressActions
+      : jest.requireActual('@/shared/data/types/assistantMessageToolbar')
+          .DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
     jest.fn(),
   ],
 }));
@@ -185,6 +188,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     TranscriptSelection: ({ children }: { children: ReactNode }) => children,
     MessageAuthor: jest.requireActual('@cherrystudio/ui/components').MessageAuthor,
+    MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
     MessageBubble: jest.requireActual('@cherrystudio/ui/components').MessageBubble,
     MessageFooter: jest.requireActual('@cherrystudio/ui/components').MessageFooter,
@@ -496,6 +500,7 @@ describe('ChatWorkspace message rendering integration', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockLongPressActions = true;
     mockIsSessionBusy = false;
     mockAgentChatSession = {
       activeTurn: null,
@@ -826,13 +831,37 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(mockMessageListProps?.extraData).toBe(extraData);
   });
 
-  test('composes the assistant toolbar for settled assistant messages', () => {
-    renderer = renderWorkspace(false, [createMessage('assistant-1', 'assistant')]);
+  test('switches both kinds of message between inline actions and long press in the same chat', () => {
+    const messages = [createMessage('user-1', 'user'), createMessage('assistant-1', 'assistant')];
+    mockLongPressActions = false;
+    renderer = renderWorkspace(false, messages);
+    const inline = () =>
+      renderer!.root.findAllByType('Button').map((button) => button.props.testID);
+    const menus = () =>
+      renderer!.root.findAllByType('MessageMenu' as never).map((trigger) => trigger.props.testID);
+    const buttons = ['user-message-copy', 'assistant-message-copy', 'assistant-message-more'];
+    expect(inline()).toEqual(expect.arrayContaining(buttons));
+    expect(menus()).toEqual([]);
 
-    const assistantMessage = renderer.root.findByType('AssistantMessage');
-    expect(
-      assistantMessage.findAllByProps({ testID: 'assistant-message-toolbar' }).length,
-    ).toBeGreaterThan(0);
+    mockLongPressActions = true;
+    act(() => renderer!.update(createWorkspaceElement(false, messages)));
+    expect(inline()).not.toContain('user-message-copy');
+    expect(inline()).not.toContain('assistant-message-copy');
+    expect(menus()).toEqual(['user-message-press', 'assistant-message-press']);
+
+    mockLongPressActions = false;
+    act(() => renderer!.update(createWorkspaceElement(false, messages)));
+    expect(inline()).toEqual(expect.arrayContaining(buttons));
+    expect(menus()).toEqual([]);
+  });
+
+  test('mounts the answer actions only after a long press', () => {
+    renderer = renderWorkspace(false, [createMessage('assistant-1', 'assistant')]);
+    expect(renderer.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(0);
+    const trigger = renderer.root.findByType('MessageMenu' as never);
+    act(() => trigger.props.onLongPress());
+    expect(renderer.root.findAllByProps({ testID: 'assistant-message-copy' })).toHaveLength(1);
+    expect(renderer.root.findAllByProps({ testID: 'assistant-message-more' })).toHaveLength(0);
   });
 
   test('renders a fork origin after the persisted copied-history boundary', () => {
@@ -890,6 +919,7 @@ describe('ChatWorkspace message rendering integration', () => {
     mockSetStringAsync.mockReturnValueOnce(clipboardWrite.promise);
     renderer = renderWorkspace(false, [assistant]);
 
+    act(() => renderer!.root.findByType('MessageMenu' as never).props.onLongPress());
     const copyButton = renderer.root.findByProps({ testID: 'assistant-message-copy' });
     act(() => copyButton.props.onPress());
     act(() => renderer?.update(createWorkspaceElement(false, [assistant], 'session-2')));
@@ -898,11 +928,13 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(mockToastShow).not.toHaveBeenCalled();
   });
 
-  test('uses preview insets and hides assistant actions in preview', () => {
+  test.each([true, false])('keeps preview read-only with long press set to %s', (enabled) => {
+    mockLongPressActions = enabled;
     renderer = renderWorkspace(true, [createMessage('assistant-1', 'assistant')]);
 
     expect(mockMessageListProps?.contentBottomInset).toBe(12);
     expect(mockMessageListProps?.keyboardOffset).toBe(0);
+    expect(renderer.root.findAllByProps({ testID: 'assistant-message-press' })).toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'assistant-message-toolbar' })).toHaveLength(0);
   });
 
@@ -936,14 +968,14 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(mockCoverVisible).toBe(false);
   });
 
-  test('composes the user toolbar for settled user messages and hides it in preview', () => {
+  test('allows a long press on a settled question outside of preview', () => {
     renderer = renderWorkspace(false, [createMessage('user-1', 'user')]);
-    expect(renderer.root.findAllByProps({ testID: 'user-message-toolbar' }).length).toBeGreaterThan(
+    expect(renderer.root.findAllByProps({ testID: 'user-message-press' }).length).toBeGreaterThan(
       0,
     );
 
     act(() => renderer?.update(createWorkspaceElement(true, [createMessage('user-1', 'user')])));
-    expect(renderer.root.findAllByProps({ testID: 'user-message-toolbar' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'user-message-press' })).toHaveLength(0);
   });
 
   test('keeps the disclaimer inside a copied answer when a fork divider follows it', () => {

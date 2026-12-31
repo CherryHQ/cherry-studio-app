@@ -1,3 +1,4 @@
+import { MessageMenu } from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
@@ -24,7 +25,7 @@ import {
 import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
-import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+import { AssistantMessageMenu, AssistantMessageToolbar } from '../AssistantMessageToolbar';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -105,6 +106,7 @@ jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    MessageMenu: jest.requireActual('@test/cherry-ui').messageMenu(),
     MessageActions: jest.requireActual('@cherrystudio/ui/components').MessageActions,
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
@@ -161,6 +163,53 @@ describe('AssistantMessageToolbar', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
   });
+
+  test('long press uses the saved order in one list and opens the original manager', () => {
+    mockToolbarConfig = {
+      pinned: ['share', 'copy', 'retry'],
+      overflow: ['readAloud', 'edit', 'answerWith', 'fork', 'translate', 'delete'],
+    };
+    renderToolbar(
+      { ...createMessage('success', 'Answer'), turnId: 'turn-1' },
+      true,
+      undefined,
+      true,
+    );
+    expect(renderer!.root.findAllByType('MessageMenuPanel' as never)).toHaveLength(0);
+    expect(mockSpeech).not.toHaveBeenCalled();
+    act(() => renderer!.root.findByType('MessageMenu' as never).props.onLongPress());
+    const panel = renderer!.root.findByType('MessageMenuPanel' as never);
+    expect(panel.props.items.map((item: { id: string }) => item.id)).toEqual([
+      'share',
+      'copy',
+      'retry',
+      'readAloud',
+      'edit',
+      'answerWith',
+      'fork',
+      'delete',
+    ]);
+    expect(panel.props.selectTextLabel).toBe('chat.messageActions.selectText');
+    expect(panel.props.items.at(-1)).toMatchObject({ destructive: true });
+    expect(renderer!.root.findAllByType('ActionMenu')).toHaveLength(0);
+    act(() => panel.props.manage.onPress());
+    expect(renderer!.root.findByType('AssistantToolbarManageSheet').props.open).toBe(true);
+  });
+
+  test.each([
+    { text: '', selectable: false },
+    { text: 'Partial answer', selectable: true },
+  ])(
+    'a pending reply selects text directly only once it has prose ($selectable)',
+    ({ text, selectable }) => {
+      renderToolbar(createMessage('pending', text), true, undefined, true);
+      const trigger = renderer!.root.findByType(MessageMenu);
+      expect(trigger.props.selectOnLongPress).toBe(selectable);
+      expect(trigger.props.menu).toBeNull();
+      if (selectable) expect(trigger.props.label).toBe('chat.messageActions.selectText');
+      expect(mockSpeech).not.toHaveBeenCalled();
+    },
+  );
 
   test('only local inline results can enter the existing quote action, on request', () => {
     const text = 'Here\n\n~~~openui-lang\nroot = Card("",[Metric("Total", 90)])\n~~~';
@@ -712,6 +761,7 @@ describe('AssistantMessageToolbar', () => {
     message: MessageListItem,
     retryable = true,
     allowedModelIds?: UniqueModelId[],
+    inList = false,
   ) {
     act(() => {
       const messages: ConversationMessage[] = [
@@ -786,7 +836,11 @@ describe('AssistantMessageToolbar', () => {
           messages={messages}
         >
           <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-            <AssistantMessageToolbar message={message} />
+            {inList ? (
+              <AssistantMessageMenu message={message}>Reply</AssistantMessageMenu>
+            ) : (
+              <AssistantMessageToolbar message={message} />
+            )}
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );

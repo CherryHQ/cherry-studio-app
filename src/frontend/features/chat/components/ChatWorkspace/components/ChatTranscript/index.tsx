@@ -1,4 +1,5 @@
 import {
+  MessageMenu,
   Transcript,
   useComposerExpansion,
   useProgressiveBlurRescan,
@@ -22,7 +23,7 @@ import {
   useChatShareFooterHeight,
   useIsChatShareSelecting,
 } from '../../../../share/chatShareSelection';
-import type { ChatTurnNavigator } from '../../chatTurns';
+import { type ChatTurnNavigator, getReadingTurnId } from '../../chatTurns';
 import { useMessageListInitialRenderGate } from '../../hooks/useMessageListInitialRenderGate';
 import { ChatArtifactsDrawer } from '../ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from '../ChatHistoryErrorBanner';
@@ -39,6 +40,7 @@ type ChatTranscriptProps = Omit<
   hiddenUserTurnCount?: number;
   historyErrorTitle?: string;
   isLoadingMore: boolean;
+  isMessageMenuEnabled: boolean;
   isRetryingHistory?: boolean;
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
@@ -54,6 +56,7 @@ export function ChatTranscript({
   historyErrorTitle,
   requiresInitialLayout,
   isLoadingMore,
+  isMessageMenuEnabled,
   isRetryingHistory = false,
   onReady,
   onRetryHistory,
@@ -123,23 +126,29 @@ export function ChatTranscript({
         topInset={contentTopInset}
         bottomInset={isSelecting ? selectionFooterHeight : 0}
       >
-        <MessageList
-          {...list}
-          ref={listRef}
-          bottomAccessoryHeight={bottomAccessoryHeight}
-          contentTopInset={contentTopInset}
-          isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
-          visualBottomAccessoryHeight={
-            composer && !isSelecting ? visualBottomAccessoryHeight : undefined
-          }
-          selection={isSelecting}
-          scrollProgress={scrollProgress}
-          onReady={() => {
-            markListLoaded();
-            rescanBackdrop();
-            onReady?.();
-          }}
-        />
+        <MessageMenu.Provider
+          enabled={isMessageMenuEnabled}
+          topInset={contentTopInset}
+          bottomInset={visualBottomAccessoryHeight}
+        >
+          <MessageList
+            {...list}
+            ref={listRef}
+            bottomAccessoryHeight={bottomAccessoryHeight}
+            contentTopInset={contentTopInset}
+            isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
+            visualBottomAccessoryHeight={
+              composer && !isSelecting ? visualBottomAccessoryHeight : undefined
+            }
+            selection={isSelecting}
+            scrollProgress={scrollProgress}
+            onReady={() => {
+              markListLoaded();
+              rescanBackdrop();
+              onReady?.();
+            }}
+          />
+        </MessageMenu.Provider>
       </ChatShareDragSelection>
       {surface === 'default' && !composer?.state.isPresented ? (
         <TranscriptEdges
@@ -163,6 +172,16 @@ export function ChatTranscript({
       {showTurnDirectory && turnNavigator ? (
         <ChatTurnDirectory
           key={turnNavigator.scope}
+          getCurrentTurnId={() => {
+            const snapshot = listRef.current?.getVisibleRowSnapshot?.();
+            if (!snapshot || snapshot.dataKey !== list.dataKey) return;
+            return getReadingTurnId(
+              list.messages,
+              snapshot,
+              contentTopInset,
+              list.contentBottomInset + visualBottomAccessoryHeight.get(),
+            );
+          }}
           bottomAccessoryHeight={liveDockHeight ?? bottomAccessoryHeight}
           contentBottomInset={list.contentBottomInset}
           contentTopInset={contentTopInset}

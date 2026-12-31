@@ -10,6 +10,7 @@ export {
   parseChatPreviewSource,
 } from './chatRoute';
 export { useStartNewChat } from './useStartNewChat';
+export { createChatSearchHandoff, getChatSearchMatch } from './chatSearchHandoff';
 export {
   createChatComposerHandoff,
   getChatComposerHandoff,

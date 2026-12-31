@@ -19,10 +19,16 @@ describe('PartMarkdown', () => {
     isStreaming: boolean,
     isVisible: boolean,
     selectable?: boolean,
+    selecting?: boolean,
   ) => {
     const element = (
       <MessageListLiveTailProvider isVisible={isVisible}>
-        <PartMarkdown isStreaming={isStreaming} markdown={markdown} selectable={selectable} />
+        <PartMarkdown
+          isStreaming={isStreaming}
+          markdown={markdown}
+          selectable={selectable}
+          selecting={selecting}
+        />
       </MessageListLiveTailProvider>
     );
     act(() => {
@@ -50,6 +56,16 @@ describe('PartMarkdown', () => {
 
     render('abcde', true, true);
     expect(shown()).toBe('abcde');
+  });
+
+  test('keeps a selected passage stable through settlement and catches up on dismissal', () => {
+    render('First paragraph', true, true, false);
+    render('First paragraph and more', true, true, true, true);
+    expect(shown()).toBe('First paragraph');
+    render('First paragraph and more.', false, true, true, true);
+    expect(shown()).toBe('First paragraph');
+    render('First paragraph and more.', false, true, false, false);
+    expect(shown()).toBe('First paragraph and more.');
   });
 
   test('commits each visible chunk and resume exactly once', () => {

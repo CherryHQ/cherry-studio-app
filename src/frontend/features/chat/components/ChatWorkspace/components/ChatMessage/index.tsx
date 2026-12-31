@@ -1,15 +1,17 @@
 import {
   BackgroundPressExclusion,
+  ContextMenuExclusion,
   Button,
   Typography,
   MessageAuthor,
   MessageActions,
+  MessageMenu,
   MessageBubble,
   MessageFooter,
   PageControls,
 } from '@cherrystudio/ui/components';
 import { Inline, ContentStack, avatarMetrics } from '@cherrystudio/ui/layout';
-import { memo, type ReactNode } from 'react';
+import { memo, type ReactNode, useCallback } from 'react';
 
 import { AgentAvatar, ModelAvatar } from '@/frontend/components/Avatar';
 import {
@@ -31,7 +33,8 @@ import { useBrowserPreview } from '../../../BrowserPreviewProvider';
 import { useAssistantMessageActions } from '../../context/AssistantMessageActionsProvider';
 import type { ChatSubscriptionPrompt } from '../../context/ChatMessageRowContext';
 import { MessageTranslationContent } from '../../translation/MessageTranslationContent';
-import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+import { hasCopyableAssistantMessageText } from '../../utils/copyAssistantMessageText';
+import { AssistantMessageMenu, AssistantMessageToolbar } from '../AssistantMessageToolbar';
 import { MessageAnswerGroup } from '../MessageAnswerGroup';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
@@ -42,13 +45,16 @@ export type AssistantMessagePresentation = Readonly<{
   name: string;
 }>;
 
+export type MessageActionMode = 'none' | 'toolbar' | 'menu';
+
 type ChatMessageProps = {
   assistantPresentation: AssistantMessagePresentation;
-  isMessageActionsEnabled: boolean;
+  actionMode: MessageActionMode;
   message: MessageListItem;
   shouldShowDisclaimer?: boolean;
   subscriptionPrompt?: ChatSubscriptionPrompt;
   shouldShowTimestamp: boolean;
+  showsModelChange?: boolean;
   attachments?: ReactNode;
   accessories?: ReactNode;
   editingContext?: 'question' | 'continuation';
@@ -110,6 +116,8 @@ function AssistantChatMessage({
   attachments,
   message,
   presentation,
+  actionMode,
+  showsModelChange,
   renderUsage,
   shouldShowDisclaimer = false,
   subscriptionPrompt,
@@ -118,6 +126,8 @@ function AssistantChatMessage({
   attachments: ReactNode;
   message: MessageListItem;
   presentation: AssistantMessagePresentation;
+  actionMode: MessageActionMode;
+  showsModelChange?: boolean;
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   shouldShowDisclaimer?: boolean;
   subscriptionPrompt?: ChatSubscriptionPrompt;
@@ -126,7 +136,30 @@ function AssistantChatMessage({
   const isSelecting = useIsChatShareSelecting();
   const activity = useBrowserPreview(message);
   const isGrouped = Boolean(message.branch && selectBranch && !isSelecting);
-  const header = <AssistantMessageHeader message={message} presentation={presentation} />;
+  const showMenu = actionMode === 'menu' && !isSelecting;
+  const wrapAnswer = useCallback(
+    (body: ReactNode, preview = false) => (
+      <AssistantMessageMenu
+        key={message.id}
+        message={message}
+        renderUsage={renderUsage}
+        preview={preview}
+      >
+        {body}
+      </AssistantMessageMenu>
+    ),
+    [message, renderUsage],
+  );
+  const header = !showMenu ? (
+    <AssistantMessageHeader message={message} presentation={presentation} />
+  ) : showsModelChange && message.model && !message.branch ? (
+    <Inline gap="snug" testID="assistant-message-model">
+      <ModelAvatar model={message.model} size={avatarMetrics.attribution} />
+      <Typography.Caption numberOfLines={1} fit="compress">
+        {message.model.name}
+      </Typography.Caption>
+    </Inline>
+  ) : null;
   const extras = (
     <>
       {attachments ? (
@@ -136,40 +169,54 @@ function AssistantChatMessage({
       ) : null}
       {accessories}
       <AssistantMessageFooter
+        actions={
+          actionMode === 'toolbar' ? <AssistantMessageToolbar message={message} /> : undefined
+        }
         isSelecting={isSelecting}
         message={message}
-        renderUsage={renderUsage}
+        renderUsage={showMenu ? undefined : renderUsage}
         shouldShowDisclaimer={shouldShowDisclaimer}
         subscriptionPrompt={subscriptionPrompt}
       />
     </>
   );
 
+  const answer = (
+    <AssistantMessage message={message} activity={activity}>
+      {extras}
+    </AssistantMessage>
+  );
   return (
     <ContentStack gap="control" size="fullWidth">
       {header}
       {isGrouped ? (
         <ContentStack gap="control" size="fullWidth" pointerEvents={isSelecting ? 'none' : 'auto'}>
-          <MessageAnswerGroup message={message} activity={activity}>
+          <MessageAnswerGroup
+            message={message}
+            activity={activity}
+            wrapAnswer={showMenu ? wrapAnswer : undefined}
+          >
             {extras}
           </MessageAnswerGroup>
         </ContentStack>
+      ) : showMenu ? (
+        wrapAnswer(answer)
       ) : (
-        <AssistantMessage message={message} activity={activity}>
-          {extras}
-        </AssistantMessage>
+        answer
       )}
     </ContentStack>
   );
 }
 
 function AssistantMessageFooter({
+  actions,
   isSelecting,
   message,
   renderUsage,
   shouldShowDisclaimer,
   subscriptionPrompt,
 }: {
+  actions?: ReactNode;
   isSelecting: boolean;
   message: MessageListItem;
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
@@ -184,24 +231,31 @@ function AssistantMessageFooter({
     <MessageFooter
       id={id}
       phase={phase}
-      actions={<AssistantMessageToolbar message={message} />}
-      usage={phase === 'settled' ? renderUsage?.(message) : null}
+      actions={actions}
+      usage={phase === 'settled' ? renderUsage?.(message) : undefined}
       disclaimer={shouldShowDisclaimer ? t('chat.input.disclaimer') : undefined}
       disclaimerTestID="assistant-message-disclaimer"
       notice={
         subscriptionPrompt && phase === 'settled' ? (
-          <BackgroundPressExclusion>
-            <Inline gap="compact" wrap testID="chat-subscription-prompt">
-              <Typography.Caption>
-                {t('chat.subscription.switchNotice', {
-                  plan: subscriptionPrompt.planName || 'CherryAI',
-                })}
-              </Typography.Caption>
-              <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="secondary">
-                {t('cloud.subscription.useModel')}
-              </Button>
-            </Inline>
-          </BackgroundPressExclusion>
+          <ContextMenuExclusion>
+            <BackgroundPressExclusion>
+              <Inline gap="compact" wrap testID="chat-subscription-prompt">
+                <Typography.Caption>
+                  {t('chat.subscription.switchNotice', {
+                    plan: subscriptionPrompt.planName || 'CherryAI',
+                  })}
+                </Typography.Caption>
+                <Button
+                  onPress={subscriptionPrompt.open}
+                  shape="pill"
+                  size="xs"
+                  variant="secondary"
+                >
+                  {t('cloud.subscription.useModel')}
+                </Button>
+              </Inline>
+            </BackgroundPressExclusion>
+          </ContextMenuExclusion>
         ) : null
       }
     >
@@ -239,22 +293,20 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
 }
 
 function UserMessageFooter({
-  isMessageActionsEnabled,
   message,
+  actions,
 }: {
-  isMessageActionsEnabled: boolean;
   message: MessageListItem;
+  actions?: ReactNode;
 }) {
   const isSelecting = useIsChatShareSelecting();
   const { selectBranch } = useAssistantMessageActions();
-  if (isSelecting) return null;
-  const hasBranch = Boolean(selectBranch) && (message.questionBranch?.siblings.length ?? 0) >= 2;
-  const showToolbar = isMessageActionsEnabled && message.status !== 'pending';
-  if (!hasBranch && !showToolbar) return null;
+  const hasBranch = !!selectBranch && (message.questionBranch?.siblings.length ?? 0) >= 2;
+  if (isSelecting || (!hasBranch && !actions)) return null;
   return (
     <MessageActions.User>
       {hasBranch ? <UserQuestionBranch message={message} /> : null}
-      {showToolbar ? <UserMessageToolbar message={message} /> : null}
+      {actions}
     </MessageActions.User>
   );
 }
@@ -279,11 +331,12 @@ function formatMessageCreatedAt(createdAt: string | undefined): string | undefin
 
 export const ChatMessage = memo(function ChatMessage({
   assistantPresentation,
-  isMessageActionsEnabled,
+  actionMode,
   message,
   shouldShowDisclaimer = false,
   subscriptionPrompt,
   shouldShowTimestamp,
+  showsModelChange,
   attachments,
   accessories,
   renderUsage,
@@ -310,18 +363,53 @@ export const ChatMessage = memo(function ChatMessage({
       </ContentStack>
     );
   }
+  const canShowQuestionActions =
+    message.role === 'user' &&
+    actionMode !== 'none' &&
+    !isSelecting &&
+    message.status !== 'pending' &&
+    (hasCopyableAssistantMessageText(message.data.parts ?? []) ||
+      message.data.parts?.some((part) => part.type === 'file'));
+  const userMessage =
+    message.role === 'user' ? (
+      <UserMessage
+        variant={isSelecting ? 'selection' : 'default'}
+        editingContext={isSelecting ? undefined : editingContext}
+        attachments={attachments}
+        message={message}
+        quote={quoteFields?.quotes ? <MessageQuotePreview fields={quoteFields} /> : undefined}
+      />
+    ) : null;
   const content =
     message.role === 'user' ? (
       <ContentStack gap="tight">
-        <UserMessage
-          variant={isSelecting ? 'selection' : 'default'}
-          editingContext={isSelecting ? undefined : editingContext}
-          attachments={attachments}
-          message={message}
-          quote={quoteFields?.quotes ? <MessageQuotePreview fields={quoteFields} /> : undefined}
-        />
+        {canShowQuestionActions && actionMode === 'menu' ? (
+          <MessageMenu
+            key={message.id}
+            label={t('chat.messageActions.menu')}
+            testID="user-message-press"
+            menu={
+              <UserMessageToolbar
+                message={message}
+                variant="menu"
+                timestamp={formatMessageCreatedAt(message.createdAt)}
+              />
+            }
+          >
+            {userMessage}
+          </MessageMenu>
+        ) : (
+          userMessage
+        )}
         {accessories}
-        <UserMessageFooter isMessageActionsEnabled={isMessageActionsEnabled} message={message} />
+        <UserMessageFooter
+          message={message}
+          actions={
+            canShowQuestionActions && actionMode === 'toolbar' ? (
+              <UserMessageToolbar message={message} />
+            ) : undefined
+          }
+        />
       </ContentStack>
     ) : (
       <AssistantChatMessage
@@ -329,6 +417,8 @@ export const ChatMessage = memo(function ChatMessage({
         attachments={attachments}
         message={message}
         presentation={assistantPresentation}
+        actionMode={actionMode}
+        showsModelChange={showsModelChange}
         renderUsage={renderUsage}
         shouldShowDisclaimer={shouldShowDisclaimer}
         subscriptionPrompt={subscriptionPrompt}

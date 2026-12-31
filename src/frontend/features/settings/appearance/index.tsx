@@ -14,6 +14,7 @@ import { usePreference } from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
 import { ThemeMode } from '@/shared/data/preference';
 
+import { PreferenceSwitchItem } from '../components/PreferenceSwitchItem';
 import { useSettingPreferences } from '../hooks/useSettingPreferences';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
 import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSetting';
@@ -131,6 +132,12 @@ export function AppearanceSettingsScreen() {
             onValueChange={changeKeepScreenOn}
             testID="settings-keep-screen-on"
             value={isKeepScreenOnEnabled}
+          />
+          <PreferenceSwitchItem
+            preferenceKey="ui.chat.long_press_actions"
+            labelKey="settings.longPressActions.title"
+            failedKey="settings.longPressActions.saveFailed"
+            testID="settings-long-press-actions"
           />
           <MultiModelCardsSetting />
           <SessionBranchTreeSetting />

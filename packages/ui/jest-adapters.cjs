@@ -45,6 +45,7 @@ const adapters = {
   'menu-overlay': 'components/menu/menu-overlay',
   'message-list-disclosure': 'layout/message-list-disclosure',
   'message-part-value': 'components/message-part/utils/message-part-value',
+  'message-selection': 'components/message-row/message-selection',
   'morph-slot': 'components/morph-slot',
   'motion-presets': 'motion/presets',
   'motion-tokens': 'motion/tokens',

@@ -2,7 +2,13 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
-import { Button, Glyph, MessageActions } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Glyph,
+  MessageActions,
+  MessageMenu,
+  type MessageMenuItem,
+} from '@cherrystudio/ui/components';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
 
@@ -20,14 +26,14 @@ import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 
 type UserMessageToolbarProps = {
   message: MessageListItem;
+  variant?: 'toolbar' | 'menu';
+  timestamp?: string;
 };
 
-/**
- * Exposes copy, edit, and share directly beneath settled user messages so
- * message text keeps native selection without a competing long-press menu.
- */
 export const UserMessageToolbar = memo(function UserMessageToolbar({
   message,
+  variant = 'toolbar',
+  timestamp,
 }: UserMessageToolbarProps) {
   const { t } = useI18n();
   const { isAssistantToolbarEnabled } = useAssistantMessageActionsState();
@@ -35,6 +41,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =
     useAssistantMessageActions();
   const isCopied = useIsMessageCopied(message.id);
+  const busy = useMessageActionsBusy(variant === 'menu');
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
   const copyText = useMemo(
     () =>
@@ -54,6 +61,56 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
       ? () => editQuestion({ messageId: message.id })
       : undefined;
 
+  const onCopy = () =>
+    void copyAssistantMessage({
+      messageId: message.id,
+      text: copyText,
+      notifySuccess: variant === 'menu',
+    });
+  const onShare = () => shareAssistantMessage({ messageId: message.id });
+
+  if (variant === 'menu') {
+    const items: MessageMenuItem[] = [];
+    if (copyText) {
+      items.push({
+        id: 'copy',
+        label: t('common.copy'),
+        icon: <Glyph icon={CopyIcon} size="control" />,
+        onPress: onCopy,
+        testID: 'user-message-copy',
+      });
+    }
+    if (onEditQuestion) {
+      items.push({
+        id: 'edit',
+        label: t('chat.messageActions.editQuestionAction'),
+        icon: <Glyph icon={PencilIcon} size="control" />,
+        disabled: busy || isEditQuestionUnavailable,
+        onPress: onEditQuestion,
+        testID: 'user-message-edit',
+      });
+    }
+    items.push({
+      id: 'share',
+      label: t('chat.messageActions.share'),
+      icon: <Glyph icon={ShareIcon} size="control" />,
+      onPress: onShare,
+      testID: 'user-message-share',
+    });
+    return (
+      <MessageMenu.Panel
+        items={items}
+        selectTextLabel={
+          copyText && message.data.parts?.some((part) => part.type === 'text')
+            ? t('chat.messageActions.selectText')
+            : undefined
+        }
+        timestamp={timestamp}
+        testID="user-message-menu"
+      />
+    );
+  }
+
   return (
     <MessageActions testID="user-message-toolbar">
       {copyText ? (
@@ -68,7 +125,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
               )}
             </MorphSlot>
           }
-          onPress={() => void copyAssistantMessage({ messageId: message.id, text: copyText })}
+          onPress={onCopy}
           size="xs"
           testID="user-message-copy"
           variant="ghost"
@@ -84,7 +141,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
       <Button
         accessibilityLabel={t('chat.messageActions.share')}
         icon={<Glyph icon={ShareIcon} size="message" tone="muted" />}
-        onPress={() => shareAssistantMessage({ messageId: message.id })}
+        onPress={onShare}
         size="xs"
         testID="user-message-share"
         variant="ghost"

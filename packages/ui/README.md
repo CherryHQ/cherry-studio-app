@@ -1671,6 +1671,14 @@ key. Restoration uses each message's own `id` and a measured offset. Provide a s
 Use `selection` when a selection gutter surrounds the rows. The host handles pagination,
 content errors, data consistency and navigation to unloaded targets.
 
+Keep `MessageMenu.Provider` mounted around the transcript to share header and dock bounds. Set
+`enabled` only in menu mode to read Android's long-press configuration.
+Wrap an actionable row with `MessageMenu` in this mode. Its `menu` slot
+mounts on demand and supplies `MessageMenu.Panel` with the available actions, optional usage header
+and fixed management control. Mark body text with `MessageMenu.Text` for in-place native selection.
+Set `selectOnLongPress` with a null menu when text selection is the only available action.
+Keep sheets launched by actions in the owning row so they survive menu dismissal.
+
 Use `MessageBubble` for right-aligned input with optional attachments and notices. The
 `Group` slot draws a continuation edge without dimming its content. `MessageAuthor` allows
 the name to wrap and hides a secondary label before clipping the name. `MessageFooter` keeps

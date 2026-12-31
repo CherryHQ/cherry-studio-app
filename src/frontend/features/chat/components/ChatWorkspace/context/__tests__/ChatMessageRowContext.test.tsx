@@ -77,6 +77,22 @@ describe('ChatMessageRowContext', () => {
     renderer = undefined;
   });
 
+  test('only an answer changing models gets an attribution in the transcript', () => {
+    const model = { id: 'test::one' as const, providerId: 'test', modelId: 'one', name: 'One' };
+    const first = message('a', { display: { ...message('a').display, model } });
+    const question = message('q', { display: { ...message('q').display, role: 'user' } });
+    const reply = message('b', { display: { ...message('b').display, model } });
+    render([first, question, reply], new Set());
+    expect(latest('a')?.showsModelChange).toBe(false);
+    expect(latest('b')?.showsModelChange).toBe(false);
+    const changed = { ...model, id: 'test::two' as const, modelId: 'two', name: 'Two' };
+    render(
+      [first, question, { ...reply, display: { ...reply.display, model: changed } }],
+      new Set(),
+    );
+    expect(latest('b')?.showsModelChange).toBe(true);
+  });
+
   test('editing context follows the selected visible continuation and clears on exit', () => {
     const rows = [message('a'), message('b'), message('pending')];
     render(rows, new Set(), undefined, 'b');

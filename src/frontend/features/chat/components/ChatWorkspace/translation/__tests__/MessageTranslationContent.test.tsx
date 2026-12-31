@@ -55,6 +55,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: ({ children }: { children: ReactNode }) => children,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
+    ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     Button: ({ icon, ...props }: { icon?: ReactNode }) => <View {...props}>{icon}</View>,
     DisclosureContent: (props: {
       animateOnMount?: boolean;

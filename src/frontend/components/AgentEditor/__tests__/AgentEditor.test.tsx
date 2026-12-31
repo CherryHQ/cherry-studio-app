@@ -106,6 +106,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     TactilePressable: Pressable,
     Section: Object.assign(childrenOnly, {
       Header: childrenOnly,
+      DisclosureItem: jest.requireActual('@cherrystudio/ui/components').Section.DisclosureItem,
       Item: () => null,
       SelectItem: ({
         label,
@@ -404,6 +405,13 @@ test.each([
   },
 );
 
+function toggleConnections() {
+  const trigger = renderer.root
+    .findAllByProps({ testID: 'agent-editor-connections' })
+    .find((node) => typeof node.props.onPress === 'function')!;
+  act(() => trigger.props.onPress());
+}
+
 describe('default SSH profile', () => {
   const profile = {
     id: '00000000-0000-4000-8000-000000000001',
@@ -439,6 +447,7 @@ describe('default SSH profile', () => {
     act(() => {
       renderer = create(editor);
     });
+    toggleConnections();
     expect(value()).toBe('agent.form.defaultSshUnavailable');
   });
 
@@ -447,6 +456,7 @@ describe('default SSH profile', () => {
     act(() => {
       renderer = create(editor);
     });
+    toggleConnections();
     expect(value()).toBe('ssh.loading');
 
     mockSshProfiles = { isLoading: false, data: [profile] };
@@ -461,6 +471,7 @@ describe('default SSH profile', () => {
     act(() => {
       renderer = create(editor);
     });
+    toggleConnections();
     expect(value()).toBe('agent.form.defaultSshNone');
 
     act(() => row().props.onPress());
@@ -476,6 +487,7 @@ describe('default SSH profile', () => {
     act(() => {
       renderer = create(editor);
     });
+    toggleConnections();
     expect(value()).toBe(profile.name);
 
     mockDefaultSshProfileId = null;
@@ -490,6 +502,7 @@ describe('default SSH profile', () => {
     act(() => {
       renderer = create(editor);
     });
+    toggleConnections();
     act(() => row().props.onPress());
     act(() => renderer.root.findAllByProps({ testID: replacement.id })[0]!.props.onPress());
     expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', {
@@ -508,13 +521,16 @@ describe('default SSH profile', () => {
 describe('default workspace folder', () => {
   const root = { id: 'folder-root', name: 'Workspace', parentId: null, deletedAt: null };
   const child = { id: 'folder-child', name: 'Reports', parentId: root.id, deletedAt: null };
-  const renderEditor = () =>
+  const renderEditor = () => {
+    const opening = !mounted;
     act(() => {
       const editor = <AgentEditor agentId="agent-1" />;
       if (mounted) renderer.update(editor);
       else renderer = create(editor);
       mounted = true;
     });
+    if (opening) toggleConnections();
+  };
   let mounted: boolean;
   const pressable = (testID: string) =>
     renderer.root
@@ -532,6 +548,20 @@ describe('default workspace folder', () => {
     mockDefaultFolderId = child.id;
     mockFolderQuery.mockImplementation((id) => ({ data: id === child.id ? child : root }));
     mockWorkspaceFolders.mockReturnValue({ data: [root, child] });
+  });
+
+  test('the editor starts folded and keeps the chosen folder when the fields collapse', () => {
+    act(() => {
+      renderer = create(<AgentEditor agentId="agent-1" onClose={jest.fn()} presentation="sheet" />);
+    });
+    expect(row()).toBeUndefined();
+    expect(pressable('agent-editor-connections').props.summary).toContain('Reports');
+    toggleConnections();
+    expect(value()).toBe('Reports');
+    toggleConnections();
+    expect(row()).toBeUndefined();
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+    expect(mockWorkspaceFolders).not.toHaveBeenCalled();
   });
 
   test.each(['pure', 'minimal'])(
@@ -654,6 +684,7 @@ describe('default workspace folder', () => {
       mounted = true;
     });
     mockWorkspaceFolders.mockReturnValue({ data: [root], isRefreshing: false });
+    toggleConnections();
     act(() => row().props.onPress());
 
     expect(value()).toBe('Reports');

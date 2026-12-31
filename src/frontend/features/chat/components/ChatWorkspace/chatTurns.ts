@@ -1,5 +1,9 @@
 import type { HistoryPosition } from '@/frontend/appShell/conversation/remote';
-import type { MessageListHandle } from '@/frontend/components/Message';
+import type {
+  MessageListHandle,
+  MessageListItem,
+  MessageListVisibleRowSnapshot,
+} from '@/frontend/components/Message';
 
 export type ChatTurn = {
   id: string;
@@ -14,6 +18,28 @@ export type ChatTurnPage = {
   next?: HistoryPosition;
   totalCount?: number;
 };
+
+/** The directory is keyed by questions on the displayed branch, not by execution IDs. */
+export function getReadingTurnId(
+  messages: readonly Pick<MessageListItem, 'id' | 'role'>[],
+  snapshot: MessageListVisibleRowSnapshot,
+  topInset: number,
+  bottomInset: number,
+) {
+  const height = (snapshot.viewportHeight ?? 0) - topInset - bottomInset;
+  if (height <= 0) return;
+  const readingLine = snapshot.scrollOffset + topInset + height / 3;
+  const row = snapshot.rows.find(({ top, bottom }) => top <= readingLine && readingLine < bottom);
+  if (!row) return;
+
+  // A long answer can fill the entire viewport. Its question may be above the render window.
+  const index = messages.findIndex((message) => message.id === row.id);
+  if (index < 0 || messages[index]?.role === 'system') return;
+  for (let i = index; i >= 0; i--) {
+    const message = messages[i];
+    if (message?.role === 'user') return message.id;
+  }
+}
 
 export type ChatTurnNavigator = {
   scope: string;

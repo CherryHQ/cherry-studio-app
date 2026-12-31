@@ -24,7 +24,8 @@ import { spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { isMessageListAtBottom, type ReadingDockDrag, trackReadingDockDrag } from './list-metrics';
 import type { TranscriptAnchor } from './scroll-anchor';
-import { computeScrollAnchor, resolveRestoreTarget } from './scroll-anchor';
+import { computeScrollAnchor, getSearchViewOffset, resolveRestoreTarget } from './scroll-anchor';
+import type { SearchTargetHandle } from './search-target';
 import type { TranscriptItem, TranscriptListOptions, TranscriptMemory } from './types';
 import {
   type FollowingReason,
@@ -60,6 +61,7 @@ type MessageListScrollControllerInputs = {
   onTargetRestored?: TranscriptListOptions['onTargetRestored'];
   onReturnToLatest?: () => void;
   viewportHeight?: SharedValue<number>;
+  visualBottomInset: SharedValue<number>;
 };
 
 function getDismissingLift(inputs: MessageListScrollControllerInputs) {
@@ -94,6 +96,7 @@ function areScrollAnchorsEqual(a: TranscriptAnchor, b: TranscriptAnchor): boolea
 
 export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
   const inputsRef = useRef(inputs);
+  const searchTargetRef = useRef<SearchTargetHandle>(null);
   const { controller: follow, isFollowingForRender } = useViewportFollowState();
   const readingActions = use(ConversationReadingContext)?.actions;
   const dockDrag = useRef<ReadingDockDrag | null>(null);
@@ -437,6 +440,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
 
   const scrollToLiveEdge = useCallback(
     async (reason: FollowingReason, options: { animated: boolean }) => {
+      searchTargetRef.current?.clear();
       follow.enterFollowing(reason);
       cancelKeyboardDismissFallback();
       cancelScheduledStick(reason === 'local-send');
@@ -877,6 +881,39 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         viewOffset: -target.offset,
         viewPosition: 0,
       });
+      if (typeof explicitTarget === 'object' && explicitTarget.match) {
+        const { match, messageId } = explicitTarget;
+        // The first scroll mounts the row. Refine its position under the same history cover,
+        // before reporting ready, and never chase a measurement after a drag or a window change.
+        restore = restore.then(async () => {
+          const row = searchTargetRef.current;
+          const width = viewportRef.current.width;
+          const isCurrent = () =>
+            generation === restoreGenerationRef.current &&
+            row === searchTargetRef.current &&
+            inputsRef.current.listRef.current === list &&
+            width === viewportRef.current.width &&
+            !pendingEnteringMessageIdRef.current;
+          if (!row || !isCurrent()) return;
+          const rects = await row.locate(match).catch(() => undefined);
+          const hit = rects?.[0];
+          if (!rects || !hit || !isCurrent()) return;
+          const latest = inputsRef.current;
+          const index = latest.messages.findIndex((item) => item.id === messageId);
+          if (index < 0) return;
+          const state = list.getState();
+          const viewOffset = getSearchViewOffset(
+            hit.top,
+            Math.max(state.sizeAtIndex(index), hit.top + hit.height),
+            state.scrollLength - latest.contentTopInset - latest.visualBottomInset.get(),
+            latest.contentTopInset,
+          );
+          if (viewOffset !== undefined) {
+            await list.scrollToIndex({ animated: false, index, viewOffset, viewPosition: 0 });
+          }
+          if (isCurrent()) row.show(rects);
+        });
+      }
     } else {
       const enteringMessageId = pendingMessageId ?? current.enteringMessageId;
       if (enteringMessageId) {
@@ -948,6 +985,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
         return;
       }
       const previousWidth = viewport.width;
+      if (previousWidth && width !== previousWidth) searchTargetRef.current?.clear();
       if (width > 0) viewport.width = width;
       stickToBottomIfFollowing();
 
@@ -1000,6 +1038,7 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
 
   const enterReadingForUser = useCallback(
     (reason: ReadingReason) => {
+      searchTargetRef.current?.clear();
       dockDrag.current = null;
       lastScrollOffsetYRef.current = null;
       lastAnchorSampleAtRef.current = -Infinity;
@@ -1228,5 +1267,6 @@ export function useTranscriptScroll(inputs: MessageListScrollControllerInputs) {
     saveFinalScrollAnchor,
     scrollOffset,
     scrollToMessage,
+    searchTargetRef,
   };
 }

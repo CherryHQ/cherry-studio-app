@@ -7,6 +7,6 @@ export type DatabaseSeeder = {
   readonly version: string;
   /** Human-readable description for logging. */
   readonly description: string;
-  /** Execute the seed operation. */
-  run: (dbService: DbService) => Promise<void>;
+  /** The previous version is absent until this seeder first succeeds for this database. */
+  run: (dbService: DbService, previousVersion?: string) => Promise<void>;
 };

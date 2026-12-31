@@ -22,7 +22,7 @@ export class PreferenceSeeder implements DatabaseSeeder {
     this.version = preferenceDefaultsVersion ??= fnv1a32HexOfJson(PreferenceDefaults);
   }
 
-  async run(dbService: Parameters<DatabaseSeeder['run']>[0]) {
+  async run(dbService: Parameters<DatabaseSeeder['run']>[0], previousVersion?: string) {
     const stored = await dbService.withReadDb((db) =>
       db
         .select({ key: preferenceTable.key, value: preferenceTable.value })
@@ -31,6 +31,10 @@ export class PreferenceSeeder implements DatabaseSeeder {
     );
     const storedKeys = new Set(stored.map((preference) => preference.key));
     const defaults: PreferenceSchema = { ...PreferenceDefaults };
+    // Keep the familiar buttons on upgrade. An inherited or saved choice still wins.
+    if (previousVersion === undefined) {
+      defaults['ui.chat.long_press_actions'] = true;
+    }
     if (!storedKeys.has('chat.web_search.model_tools')) {
       const legacy = stored.find(
         (preference) => preference.key === 'chat.web_search.model_tools_preferred',

@@ -41,6 +41,7 @@ import {
   MESSAGE_ROW_VERTICAL_PADDING,
 } from './list-metrics';
 import { Row } from './row';
+import { SearchTarget } from './search-target';
 import type { TranscriptItem, TranscriptListProps, TranscriptVisibleRow } from './types';
 import { useTranscriptScroll } from './use-transcript-scroll';
 
@@ -220,6 +221,7 @@ export function TranscriptList<T extends TranscriptItem>({
     saveFinalScrollAnchor,
     scrollOffset,
     scrollToMessage,
+    searchTargetRef,
   } = useTranscriptScroll({
     memory,
     bottomAccessoryHeight,
@@ -238,6 +240,7 @@ export function TranscriptList<T extends TranscriptItem>({
     onTargetRestored,
     onReturnToLatest,
     viewportHeight,
+    visualBottomInset: scrollButtonBottom,
   });
   const attachList = useCallback(
     (list: LegendListRef | null) => {
@@ -265,7 +268,7 @@ export function TranscriptList<T extends TranscriptItem>({
         rows.push({ id: data[index]!.id, top, bottom: top + size });
       }
     }
-    return { dataKey, scrollOffset: state.scroll, rows };
+    return { dataKey, scrollOffset: state.scroll, viewportHeight: state.scrollLength, rows };
   });
   useImperativeHandle(
     ref,
@@ -400,13 +403,20 @@ export function TranscriptList<T extends TranscriptItem>({
     }),
     [contentBottomInset],
   );
+  const searchId =
+    typeof initialScrollTarget === 'object' && initialScrollTarget.match
+      ? initialScrollTarget.messageId
+      : undefined;
   const renderMessageRow = useCallback(
-    ({ extraData: rowExtraData, item }: LegendListRenderItemProps<T>) => (
-      <Row role={item.role} insets={rowInsets}>
-        {renderRow(item, rowExtraData)}
-      </Row>
-    ),
-    [renderRow, rowInsets],
+    ({ extraData: rowExtraData, item }: LegendListRenderItemProps<T>) => {
+      const row = (
+        <Row role={item.role} insets={rowInsets}>
+          {renderRow(item, rowExtraData)}
+        </Row>
+      );
+      return item.id === searchId ? <SearchTarget ref={searchTargetRef}>{row}</SearchTarget> : row;
+    },
+    [renderRow, rowInsets, searchId, searchTargetRef],
   );
   const listExtraData = useMemo(
     () => (rowInsets ? { content: extraData, rowInsets } : extraData),

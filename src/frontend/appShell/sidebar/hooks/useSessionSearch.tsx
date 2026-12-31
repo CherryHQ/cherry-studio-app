@@ -1,5 +1,4 @@
 import { Drawer, EmptyIllustration } from '@cherrystudio/ui/components';
-import * as Crypto from 'expo-crypto';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import {
@@ -7,7 +6,11 @@ import {
   ConversationReadError,
   useOptionalConversationSources,
 } from '@/frontend/appShell/conversation';
-import { chatHref, conversationHref } from '@/frontend/appShell/navigation/chat';
+import {
+  chatHref,
+  conversationHref,
+  createChatSearchHandoff,
+} from '@/frontend/appShell/navigation/chat';
 import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search';
 import { useApiClient } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
@@ -186,7 +189,7 @@ export function sessionSearchResultHref(result: SessionSearchResult) {
           kind: 'session',
           sessionId: result.item.sessionId,
           messageId: result.item.messageId,
-          messageRequestId: Crypto.randomUUID(),
+          messageRequestId: createChatSearchHandoff(result.item, result.query),
         },
   );
 }

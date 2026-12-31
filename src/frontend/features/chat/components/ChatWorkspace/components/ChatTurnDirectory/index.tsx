@@ -14,6 +14,7 @@ export const MAX_TRIGGER_TICKS = TurnDirectory.maxTicks;
 
 export function ChatTurnDirectory({
   navigator,
+  getCurrentTurnId,
   bottomAccessoryHeight,
   contentBottomInset,
   contentTopInset,
@@ -24,6 +25,7 @@ export function ChatTurnDirectory({
   turnCount,
 }: {
   navigator: ChatTurnNavigator;
+  getCurrentTurnId?: () => string | undefined;
   bottomAccessoryHeight: SharedValue<number>;
   contentBottomInset: number;
   contentTopInset: number;
@@ -36,7 +38,7 @@ export function ChatTurnDirectory({
   const { t } = useI18n();
   const { toast } = useToast();
 
-  const directory = useTurnDirectory(scrollProgress);
+  const directory = useTurnDirectory(scrollProgress, getCurrentTurnId);
   const { close, isOpen, select } = directory;
   useFocusedBackPress(close, isOpen);
 
@@ -65,6 +67,7 @@ export function ChatTurnDirectory({
     >
       <ChatTurnDirectoryPanel
         key={navigator.scope}
+        currentTurnId={directory.currentTurnId}
         navigator={navigator}
         onClose={close}
         onSelect={selectTurn}
@@ -75,10 +78,12 @@ export function ChatTurnDirectory({
 
 function ChatTurnDirectoryPanel({
   navigator,
+  currentTurnId,
   onClose,
   onSelect,
 }: {
   navigator: ChatTurnNavigator;
+  currentTurnId?: string;
   onClose(): void;
   onSelect(turn: ChatTurn, targetProgress?: number): Promise<void>;
 }) {
@@ -127,7 +132,10 @@ function ChatTurnDirectoryPanel({
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetching) void fetchNextPage({ cancelRefetch: false });
   }, [fetchNextPage, hasNextPage, isFetching]);
-  const listKey = useMemo(() => JSON.stringify(navigator.queryKey), [navigator.queryKey]);
+  const listKey = useMemo(
+    () => JSON.stringify([navigator.queryKey, currentTurnId]),
+    [navigator.queryKey, currentTurnId],
+  );
 
   const numbersFromLatest = Boolean(navigator.numbersFromLatest) && totalCount === undefined;
   const labels = useMemo(
@@ -177,6 +185,7 @@ function ChatTurnDirectoryPanel({
     >
       <TurnDirectory.List
         key={listKey}
+        currentTurnId={currentTurnId}
         labels={labels}
         hasNextPage={Boolean(turns.hasNextPage)}
         isFetchNextPageError={turns.isFetchNextPageError}

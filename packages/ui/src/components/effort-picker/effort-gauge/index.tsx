@@ -21,7 +21,7 @@ export function EffortGauge({
   ref,
 }: EffortGaugeProps) {
   return (
-    <View ref={ref} collapsable={false} className="size-8">
+    <View ref={ref} collapsable={false} className="h-8 w-11 shrink-0 items-center">
       <Composer.Action
         accessibilityLabel={accessibilityLabel}
         className="bg-transparent"

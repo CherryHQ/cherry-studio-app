@@ -38,7 +38,7 @@ Fork provenance stays on the Session, not in persisted Messages. When the copied
 is present in the paginated window, `ChatWorkspace` inserts a presentation-only system row after it;
 until that boundary loads, the divider remains absent rather than attaching to a page edge.
 
-Every successful local answer offers **Edit reply** in its toolbar menu, which opens the
+Every successful local answer offers **Edit reply** in its message menu, which opens the
 `/edit-reply` page owned by `features/chat/editReply`. The page lays the answer out in transcript
 order: prose between tool calls and the final result are editable cards, while reasoning and tool
 groups stay read-only rows. It loads the answer once, keeps its drafts while the transcript moves
@@ -83,14 +83,23 @@ While the workspace is elevated, the transcript is clipped above the measured co
 without resizing its viewport. The shrinking answer and fading scrim reveal the mounted composer
 during closing rather than leaving its area blank until the layer is released.
 
-Message rows do not attach a long-press context menu; long-pressing text belongs to native text
-selection. With message actions enabled, settled user messages render `UserMessageToolbar`
-right-aligned beneath the bubble (sharing one row with the question branch pager when sibling
-versions exist), exposing copy (when copyable text exists), edit question (when editable and text
-exists, disabled while the Session is busy or cannot accept edits), and share. Pending messages,
-preview mode, and share-selection mode hide the toolbar.
+The switch in General settings saves the choice in `ui.chat.long_press_actions`.
+Fresh installations use long press. Upgrades keep inline buttons. A saved or inherited choice
+takes precedence. With the switch off, questions and answers keep their inline actions,
+answers show the author and usage, and the system handles text selection.
 
-Deleting a turn is a toolbar action on the assistant toolbar. It shows on any row that carries a turn
+With long press on, the menu opens beside the question or the pressed line of a finished
+answer. The menu stays open after release. Only its action list scrolls.
+An answer's model icon, token count and elapsed seconds open the existing usage
+detail. Manage stays at the bottom. The list marks changes of model between answers and keeps
+model identities on multi-answer cards. The full-screen reader keeps its own toolbar.
+
+Questions offer copy, text selection, edit and share according to their content and the source's
+action policy. The question version pager stays in the row during generation. Once prose arrives,
+long-pressing a streaming answer selects text at the touch point without opening a menu.
+Share selection and read-only views keep their own controls.
+
+Deleting a turn is an assistant message action. It shows on any row that carries a turn
 id — a synthetic divider or a send that has not been reserved yet has none — and it confirms
 destructively before removing the pressed answer together with the question that produced it: a
 transcript replays tool calls paired with their results, so half a turn is not replayable. The button
@@ -100,15 +109,15 @@ For a question with multiple answers, the existing delete action targets the pre
 its descendants instead. Its shared question, sibling answers and independent fork Sessions remain.
 Single-answer deletion keeps the existing turn-removal behavior and confirmation presentation.
 
-Settled user and assistant rows keep attachments and action buttons as independently accessible
-controls outside message text nodes so screen readers can reach each control directly.
+In long-press mode, screen readers can activate the message actions button while retaining access to the
+text and individual attachment controls.
 
 
 ## Message translation
 
-The assistant toolbar offers translation for complete, successful text answers. It extracts only
+The assistant message actions offer translation for complete, successful text answers. Translation extracts only
 answer text and code parts; reasoning, tool output, errors, and existing translations are excluded.
-Before a translation exists, pressing translate in the toolbar's more menu opens the shared
+Before a translation exists, pressing Translate opens the shared
 language selection bottom sheet with no language preselected. Choosing a language starts
 translation through `Backend.translation` with the configured translation model
 (or the default model when unset).
@@ -118,7 +127,7 @@ provide no translation action or translation state provider.
 
 `translation/MessageTranslationStore` owns requests for the open Session, independently of virtualized
 row lifetimes. Button and result subscribe by message ID, so streamed translation does not rerender
-the transcript or original Markdown. The toolbar's more menu toggles an existing translation,
+the transcript or original Markdown. The message menu toggles an existing translation,
 and the translation footer provides a quick-collapse icon. Folding removes the complete result
 block while preserving its cached content and any in-flight request. The block has a plain separator
 without a duplicate title or language heading. Its footer aligns icon-only copy, language selection,
@@ -162,11 +171,12 @@ original-message copy, usage statistics or model history.
 
 `ChatMessageActionsProvider` reads `ui.chat.assistant_toolbar_actions` once for both local and
 remote conversations and shares the normalized configuration through its state context. The
-preference is included in backups and inherited by new profiles. Message rows render configured
-pinned and overflow actions in order, preserving message-specific availability and disabled states;
-unavailable pinned actions leave their slot unused rather than promoting overflow actions.
+preference is included in backups and inherited by new profiles. The long-press menu shows pinned
+actions first and appends the remaining actions in one scrollable list. The inline toolbar and
+full-screen reader put the remaining actions in More. Both presentations preserve the
+message-specific availability and disabled states.
 
-The overflow menu always ends with a separate **Manage** action. It opens the provider's single
+Both presentations keep **Manage** separate from the other actions. It opens the provider's single
 `AssistantToolbarManageSheet`, which previews the toolbar and uses CherryUI `Sortable` for
 within-section ordering. Pin/unpin and reorder changes persist immediately with optimistic
 preference updates; failed writes use the preference client's rollback and show a danger toast.
