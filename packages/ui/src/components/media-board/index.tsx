@@ -69,6 +69,12 @@ const MAX_SCALE = 2;
 const HEADER_SPACE = 64;
 const HEADER_FADE = 72;
 const COMPOSER_SPACE = 120;
+const EDGE_STROKE_PAD = 2;
+// Android `react-native-svg` rasterizes each `<Svg>` into a full-bounds ARGB_8888 Bitmap on the
+// UI thread, and RecordingCanvas throws above 100 MiB. Keep every edge bitmap far below both that
+// limit and common GPU texture limits.
+const MAX_EDGE_SVG_SIDE_PX = 2048;
+const MAX_EDGE_SVG_BYTES = 8 * 1024 * 1024;
 
 type Dimensions = { height: number; width: number };
 
@@ -94,10 +100,16 @@ export function MediaBoard({
   selectedId,
   testID,
 }: MediaBoardProps) {
-  const { fontScale, height: screenHeight, width: screenWidth } = useWindowDimensions();
+  const {
+    fontScale,
+    height: screenHeight,
+    scale: displayScale = 1,
+    width: screenWidth,
+  } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [pixelSizes, setPixelSizes] = useState<Record<string, Dimensions>>({});
   const scaledFont = Math.max(1, fontScale);
+  const density = Number.isFinite(displayScale) && displayScale > 0 ? displayScale : 1;
   const labelHeight = LABEL_HEIGHT * scaledFont;
   const captionPreviewHeight = Math.ceil(CAPTION_PREVIEW_HEIGHT * scaledFont);
 
@@ -218,12 +230,45 @@ export function MediaBoard({
     const y1 = from.y + labelHeight + fromImageHeight / 2;
     const x2 = to.x - 4;
     const y2 = to.y + labelHeight + toImageHeight / 2;
-    const middle = (x1 + x2) / 2;
+    const left = Math.min(x1, x2) - EDGE_STROKE_PAD;
+    const top = Math.min(y1, y2) - EDGE_STROKE_PAD;
+    const boxWidth = Math.abs(x2 - x1) + EDGE_STROKE_PAD * 2;
+    const boxHeight = Math.abs(y2 - y1) + EDGE_STROKE_PAD * 2;
+    const localX1 = x1 - left;
+    const localY1 = y1 - top;
+    const localX2 = x2 - left;
+    const localY2 = y2 - top;
+    const localMiddle = (localX1 + localX2) / 2;
+    const pixelWidth = boxWidth * density;
+    const pixelHeight = boxHeight * density;
+    const maxSide = Math.max(pixelWidth, pixelHeight);
+    const pixelBytes = pixelWidth * pixelHeight * 4;
+    const renderScale = Math.min(
+      1,
+      maxSide > MAX_EDGE_SVG_SIDE_PX ? MAX_EDGE_SVG_SIDE_PX / maxSide : 1,
+      pixelBytes > MAX_EDGE_SVG_BYTES ? Math.sqrt(MAX_EDGE_SVG_BYTES / pixelBytes) : 1,
+    );
+    const scaled = renderScale < 1;
+    const width = scaled ? Math.max(1, Math.floor(boxWidth * renderScale)) : boxWidth;
+    const height = scaled ? Math.max(1, Math.floor(boxHeight * renderScale)) : boxHeight;
+    const style = scaled
+      ? {
+          left: left + (boxWidth - width) / 2,
+          position: 'absolute' as const,
+          top: top + (boxHeight - height) / 2,
+          transform: [{ scaleX: boxWidth / width }, { scaleY: boxHeight / height }],
+        }
+      : { left, position: 'absolute' as const, top };
     return [
       {
-        d: `M${x1},${y1} C${middle},${y1} ${middle},${y2} ${x2},${y2}`,
+        d: `M${localX1},${localY1} C${localMiddle},${localY1} ${localMiddle},${localY2} ${localX2},${localY2}`,
+        height,
         isLive: nodeFrames.get(edge.to)?.pending,
         key: `${edge.from}>${edge.to}`,
+        preserveAspectRatio: scaled ? ('none' as const) : undefined,
+        style,
+        viewBox: scaled ? `0 0 ${boxWidth} ${boxHeight}` : undefined,
+        width,
       },
     ];
   });
@@ -243,24 +288,26 @@ export function MediaBoard({
           pointerEvents="box-none"
           style={[styles.canvasLayer, canvasFrameStyle, contentStyle]}
         >
-          <Svg
-            height={canvasHeight}
-            pointerEvents="none"
-            style={{ left: 0, position: 'absolute', top: 0 }}
-            width={layout.width}
-          >
-            {edges.map((edge) => (
+          {edges.map((edge) => (
+            <Svg
+              height={edge.height}
+              key={edge.key}
+              pointerEvents="none"
+              preserveAspectRatio={edge.preserveAspectRatio}
+              style={edge.style}
+              viewBox={edge.viewBox}
+              width={edge.width}
+            >
               <Path
                 d={edge.d}
                 fill="none"
-                key={edge.key}
                 stroke={edgeColor}
                 strokeDasharray={edge.isLive ? '4 4' : undefined}
                 strokeOpacity={edge.isLive ? 0.55 : 0.28}
                 strokeWidth={1.25}
               />
-            ))}
-          </Svg>
+            </Svg>
+          ))}
           {graph.nodes.map((ref) => {
             const node = ref.card;
             const position = layout.nodes.get(ref.id);

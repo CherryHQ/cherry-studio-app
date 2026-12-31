@@ -1,9 +1,10 @@
 import { findPressTarget } from '@ui/components/__tests__/_press-target';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { MediaBoard, type MediaBoardProps } from '..';
+import { MediaBoard, type MediaBoardNode, type MediaBoardProps } from '..';
 
 let mockShouldIgnorePress = false;
+let mockDisplayScale = 1;
 
 jest.mock('react-native', () => {
   const { createElement } = jest.requireActual('react');
@@ -14,7 +15,12 @@ jest.mock('react-native', () => {
       create: <T,>(styles: T) => styles,
     },
     Text: (props: object) => createElement('Text', props),
-    useWindowDimensions: () => ({ fontScale: 1, height: 844, width: 390 }),
+    useWindowDimensions: () => ({
+      fontScale: 1,
+      height: 844,
+      scale: mockDisplayScale,
+      width: 390,
+    }),
     View: (props: object) => createElement('View', props),
   };
 });
@@ -104,6 +110,7 @@ describe('MediaBoard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockShouldIgnorePress = false;
+    mockDisplayScale = 1;
     act(() => {
       renderer = create(
         <MediaBoard
@@ -162,5 +169,106 @@ describe('MediaBoard', () => {
     for (const command of [onInspectCaption, onCopyCaption, onActivate, onClearSelection]) {
       expect(command).not.toHaveBeenCalled();
     }
+  });
+
+  it('omits SVG views when a board has no edges', () => {
+    const nodes: MediaBoardProps['graph']['nodes'] = Array.from({ length: 30 }, (_, i) => ({
+      id: `n-${i}`,
+      card: { accessibilityLabel: `Image ${i}`, aspectRatio: 1 },
+    }));
+    act(() => {
+      renderer.update(
+        <MediaBoard
+          active
+          graph={{ nodes, edges: [] }}
+          selectedId={null}
+          labels={{ inspectCaption: 'Read more', copyCaptionHint: 'Copy', openHint: 'Open' }}
+          onActivate={onActivate}
+          onClearSelection={onClearSelection}
+        />,
+      );
+    });
+    expect(renderer.root.findAllByType('Svg' as never)).toHaveLength(0);
+  });
+
+  it('bounds every edge SVG bitmap well below Android RecordingCanvas limits on large high-DPR boards', () => {
+    // 4 columns x 25 rows at 3.5x DPR produces a full-canvas bitmap > 177 MB;
+    // a cross-board edge from column 0 row 0 to column 8 row 24 would also exceed 100 MB unscaled.
+    mockDisplayScale = 3.5;
+    const nodes: MediaBoardNode[] = [];
+    const edges: { from: string; to: string }[] = [];
+    for (let row = 0; row < 25; row += 1) {
+      nodes.push({
+        id: `c0-r${row}`,
+        card: { accessibilityLabel: `Root ${row}`, aspectRatio: 0.75, caption: `Prompt ${row}` },
+      });
+      for (let col = 1; col < 4; col += 1) {
+        const id = `c${col}-r${row}`;
+        nodes.push({
+          id,
+          card: { accessibilityLabel: id, aspectRatio: 0.75, caption: `Edit ${id}` },
+        });
+        edges.push({ from: `c${col - 1}-r${row}`, to: id });
+      }
+    }
+    // Add a deep chain ending in a long cross-canvas edge from c0-r0 to c8-r24.
+    for (let col = 4; col <= 8; col += 1) {
+      const id = `c${col}-r24`;
+      nodes.push({
+        id,
+        card: { accessibilityLabel: id, aspectRatio: 0.75, caption: `Deep ${id}` },
+      });
+      edges.push({ from: `c${col - 1}-r24`, to: id });
+    }
+    edges.push({ from: 'c0-r0', to: 'c8-r24' });
+
+    act(() => {
+      renderer.update(
+        <MediaBoard
+          active
+          graph={{ nodes, edges }}
+          selectedId={null}
+          labels={{ inspectCaption: 'Read more', copyCaptionHint: 'Copy', openHint: 'Open' }}
+          onActivate={onActivate}
+          onClearSelection={onClearSelection}
+        />,
+      );
+    });
+
+    const canvasLayer = renderer.root.findByType('AnimatedView' as never);
+    const canvasStyle = canvasLayer.props.style[1] as { width: number; height: number };
+    expect(
+      Math.ceil(canvasStyle.width * mockDisplayScale) *
+        Math.ceil(canvasStyle.height * mockDisplayScale) *
+        4,
+    ).toBeGreaterThan(100 * 1024 * 1024);
+
+    const svgs = renderer.root.findAllByType('Svg' as never);
+    expect(svgs).toHaveLength(edges.length);
+
+    let sawUnscaled = false;
+    let sawScaled = false;
+    for (const svg of svgs) {
+      const widthPx = Math.ceil((svg.props.width as number) * mockDisplayScale);
+      const heightPx = Math.ceil((svg.props.height as number) * mockDisplayScale);
+      expect(widthPx).toBeLessThanOrEqual(2048);
+      expect(heightPx).toBeLessThanOrEqual(2048);
+      expect(widthPx * heightPx * 4).toBeLessThanOrEqual(8 * 1024 * 1024);
+
+      if (svg.props.viewBox) {
+        sawScaled = true;
+        const [, , boxWidth, boxHeight] = (svg.props.viewBox as string).split(' ').map(Number);
+        const transform = svg.props.style.transform as [{ scaleX: number }, { scaleY: number }];
+        expect(svg.props.preserveAspectRatio).toBe('none');
+        expect((svg.props.width as number) * transform[0].scaleX).toBeCloseTo(boxWidth, 4);
+        expect((svg.props.height as number) * transform[1].scaleY).toBeCloseTo(boxHeight, 4);
+      } else {
+        sawUnscaled = true;
+        expect(svg.props.preserveAspectRatio).toBeUndefined();
+        expect(svg.props.style.transform).toBeUndefined();
+      }
+    }
+    expect(sawUnscaled).toBe(true);
+    expect(sawScaled).toBe(true);
   });
 });
