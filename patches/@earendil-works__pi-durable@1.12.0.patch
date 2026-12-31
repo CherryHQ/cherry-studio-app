@@ -1046,18 +1046,38 @@ index 047a2a4..f7a27b0 100644
      candidateNextId(writes) {
          let nextId = this.nextId;
 diff --git a/dist/tool-search/tool-search.js b/dist/tool-search/tool-search.js
-index be49e37..f0a67b4 100644
+index be49e37..fd2da8e 100644
 --- a/dist/tool-search/tool-search.js
 +++ b/dist/tool-search/tool-search.js
-@@ -29,7 +29,10 @@ export function createToolSearchTool() {
-                 description: tool.description,
-                 inputSchema: tool.parameters,
-             }));
+@@ -24,12 +24,25 @@
+             if (!Number.isInteger(max) || max <= 0)
+                 throw new Error("limit must be a positive integer");
+             const candidates = (await api.agent(context)).deferred;
+-            const tools = candidates.map((tool) => ({
+-                name: tool.name,
+-                description: tool.description,
+-                inputSchema: tool.parameters,
+-            }));
 -            const loaded = searchCatalog({ tools, namespaces: [] }, query, max).map((tool) => tool.name);
-+            // Explicit deferred names are admitted before ranked matches, even when their count exceeds limit.
-+            const named = [...new Set(query.split(/[\s,]+/))].filter((term) => candidates.some((tool) => tool.name === term));
-+            const ranked = searchCatalog({ tools, namespaces: [] }, query, max).map((tool) => tool.name);
-+            const loaded = [...named, ...ranked.filter((name) => !named.includes(name))].slice(0, Math.max(max, named.length));
++            const terms = [...new Set(query.split(/[\s,]+/).filter(Boolean))];
++            const available = new Set(candidates.map((tool) => tool.name));
++            const named = terms.filter((term) => available.has(term));
++            // Without an explicit limit, a complete list of exact names needs no ranked neighbors.
++            const exactOnly = limit === undefined && named.length > 0 && named.length === terms.length;
++            const loaded = [...named];
++            if (!exactOnly && loaded.length < max) {
++                const tools = candidates.map((tool) => ({
++                    name: tool.name,
++                    description: tool.description,
++                    inputSchema: tool.parameters,
++                }));
++                for (const tool of searchCatalog({ tools, namespaces: [] }, query, max)) {
++                    if (!loaded.includes(tool.name))
++                        loaded.push(tool.name);
++                    if (loaded.length === max)
++                        break;
++                }
++            }
              const text = loaded.length === 0
                  ? "No matching tools found."
                  : `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded

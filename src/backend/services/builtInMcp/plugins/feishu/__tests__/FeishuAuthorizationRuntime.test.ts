@@ -78,6 +78,39 @@ async function authorized(runtime: FeishuAuthorizationRuntime) {
   return state.attemptId;
 }
 
+it('cancelling a chat attempt during validation prevents a late grant commit', async () => {
+  const runtime = createRuntime();
+  await registered(runtime);
+  const owner = new AbortController();
+  const attempt = await runtime.begin(owner.signal);
+  if (attempt.status !== 'waiting') throw new Error('Expected authorization');
+  await runtime.poll(attempt.attemptId);
+  const prepared = await runtime.prepare(attempt.attemptId);
+  owner.abort();
+  expect(prepared.signal.aborted).toBe(true);
+  await expect(
+    runtime.commit(attempt.attemptId, prepared.accountLabel, prepared.signal),
+  ).rejects.toThrow();
+  expect(await runtime.getState()).toEqual(applicationReady);
+  expect(stored()).not.toContain('private-access');
+});
+
+it('does not cancel an attempt borrowed from settings or a newer attempt', async () => {
+  const runtime = createRuntime();
+  const settings = await runtime.begin();
+  const borrowed = new AbortController();
+  expect(await runtime.begin(borrowed.signal)).toEqual(settings);
+  borrowed.abort();
+  expect(await runtime.getState()).toEqual(settings);
+  await runtime.cancel();
+  const original = new AbortController();
+  await runtime.begin(original.signal);
+  await runtime.cancel();
+  const next = await runtime.begin();
+  original.abort();
+  expect(await runtime.getState()).toEqual(next);
+});
+
 it('keeps attempt secrets in memory and starts over after a process interruption', async () => {
   const runtime = createRuntime();
   const state = await runtime.begin();

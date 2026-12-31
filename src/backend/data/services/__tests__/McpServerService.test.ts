@@ -67,6 +67,29 @@ describe('McpServerService', () => {
     ).rejects.toBeDefined();
   });
 
+  it('rolls back new credentials if card approval is lost during a write', async () => {
+    function expireDuringWrite() {
+      return jest
+        .fn((): void => {
+          throw new Error('expired');
+        })
+        .mockImplementationOnce(() => undefined);
+    }
+    const headers = { 'X-Secret': 'replacement' };
+    await expect(service.create({ ...oauthInput, headers }, expireDuringWrite())).rejects.toThrow(
+      'expired',
+    );
+    expect((await service.list()).items).toHaveLength(0);
+    const before = await service.create(oauthInput);
+    await expect(
+      service.update(before.id, { headers }, { check: expireDuringWrite() }),
+    ).rejects.toThrow('expired');
+    await expect(
+      service.saveOAuthConnection(oauthInput, oauth, before, undefined, expireDuringWrite()),
+    ).rejects.toThrow('expired');
+    expect(await service.getById(before.id)).toEqual(before);
+  });
+
   it('rejects stale Agent configuration edits without overwriting a newer saved value', async () => {
     const before = await service.create({
       name: 'Versioned',

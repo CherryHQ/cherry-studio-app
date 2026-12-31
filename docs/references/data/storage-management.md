@@ -15,7 +15,7 @@ The cache paths below are relative to `Paths.cache`. Inspection never modifies f
 | --- | --- | --- |
 | Conversations | Active `cherry.db`, `cherry.db-wal` and `cherry.db-shm`, user/Agent/Provider avatars, profile chat backgrounds, `RemoteAgentAvatars`, `FilePreviewImages` and `FilePreview` | Read only |
 | Files | Active store's `Data/Files` and installed `Data/Skills`, plus `RemoteAttachments` and `SshPreviews` | Read only |
-| Voice Models | SenseVoice directory under the native voice model root | Read only |
+| Voice Models | Native voice model root, including incomplete downloads | Manage in Settings → Voice → Offline models |
 | Mini Apps | Active store's `Data/MiniApps` when present | Read only |
 | Browser Data | `AgentBrowserCache` when present | Read only |
 | Temporary Cache | Rebuildable Agent working storage and [allowlisted cache entries](../../../src/backend/services/storage/tempCacheTargets.ts) | Confirm Clear Cache |

@@ -32,6 +32,31 @@ describe('AgentSessionService persistence', () => {
     sqlite.close();
   });
 
+  test('tool lists separate deleted, hidden and active sessions and compare saved model overrides', async () => {
+    for (const id of ['visible', 'trash', 'hidden']) {
+      insertSession(sqlite, {
+        agentId: id === 'hidden' ? 'agent-2' : 'agent-1',
+        id,
+        lastActivityAt: 100,
+      });
+    }
+    sqlite.exec(
+      "UPDATE agent_session SET deleted_at=130 WHERE id='trash'; UPDATE agent SET deleted_at=125 WHERE id='agent-2'",
+    );
+    const rows = await agentSessionService.listForTools({ limit: 10, from: 100, before: 101 });
+    expect(rows.items.map((row) => row.id)).toEqual(['visible']);
+    expect((await agentSessionService.listForTools({ limit: 10, before: 100 })).items).toEqual([]);
+    expect(
+      (await agentSessionService.listForTools({ limit: 10, trash: true, from: 130 })).items.map(
+        (row) => row.id,
+      ),
+    ).toEqual(['trash']);
+    await expect(agentSessionService.setModel('visible', null, 'old::value')).rejects.toThrow();
+    await expect(agentSessionService.setModel('visible', null, null)).resolves.toMatchObject({
+      id: 'visible',
+    });
+  });
+
   test('lists by recency with stable cursor pagination and an optional agent filter', async () => {
     insertSession(sqlite, { agentId: 'agent-1', id: 'session-a', lastActivityAt: 100 });
     insertSession(sqlite, { agentId: 'agent-1', id: 'session-b', lastActivityAt: 300 });

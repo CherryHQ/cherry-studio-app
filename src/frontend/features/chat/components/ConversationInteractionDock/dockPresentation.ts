@@ -132,13 +132,34 @@ export function extractDockPreview(form: InteractionForm): DockPreviewSummary | 
   return undefined;
 }
 
+export function formatToolApprovalTitle(approval: PendingToolApproval, t: Translate): string {
+  if (approval.mcp) {
+    const { serverName: server, binding } = approval.mcp;
+    if (!binding) return t('chat.tool.approval.mcpCall', { server, tool: approval.displayName });
+    if (binding.state === 'enabled') return t('chat.tool.approval.mcpEnable', { server });
+    if (binding.state === 'disabled') return t('chat.tool.approval.mcpDisable', { server });
+    return t('chat.tool.approval.mcpRemove', { server });
+  }
+  if (approval.toolName === 'agent_set_avatar') return t('agent.form.setAvatar');
+  const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
+  return titleKey ? t(titleKey) : approval.displayName;
+}
+
 /** Summarizes a local tool approval payload into a compact 1–2 line dock preview. */
 export function summarizeToolApproval(
   approval: PendingToolApproval,
   t: Translate,
 ): (DockPreviewSummary & { hasDetails: boolean; title: string }) | undefined {
-  const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
-  const title = titleKey ? t(titleKey) : approval.displayName;
+  const title = formatToolApprovalTitle(approval, t);
+  if (approval.mcp?.binding) {
+    const { agentId } = approval.mcp.binding;
+    return {
+      kind: 'summary',
+      text: agentId === 'current' ? t('chat.tool.approval.currentAgent') : agentId,
+      hasDetails: true,
+      title,
+    };
+  }
 
   const presentation = parseLocalApprovalPresentation(approval);
   switch (presentation.kind) {
@@ -201,6 +222,14 @@ export function summarizeToolApproval(
 
   if (typeof approval.input === 'object') {
     const record = approval.input as Record<string, unknown>;
+    if (!approval.mcp && approval.toolName === 'diagnose_issue') {
+      return {
+        kind: 'summary',
+        text: t('chat.tool.approval.diagnose'),
+        hasDetails: true,
+        title,
+      };
+    }
     if (
       approval.toolName === 'run_workspace' &&
       Array.isArray(record.args) &&
@@ -287,8 +316,7 @@ export function formatCollapsedToolApprovalTitle(
   approval: PendingToolApproval,
   t: Translate,
 ): string {
-  const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
-  const title = titleKey ? t(titleKey) : approval.displayName;
+  const title = formatToolApprovalTitle(approval, t);
   const project = workspaceApprovalName(approval);
   if (project) return `${project} · ${title}`;
   const presentation = parseLocalApprovalPresentation(approval);

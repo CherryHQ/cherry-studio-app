@@ -95,6 +95,27 @@ describe('SqliteAgentSessionStore conformance', () => {
     harness.cleanup();
   });
 
+  test('tool renames preserve activity and roll back every title on any conflict', async () => {
+    const first = await harness.createEmptySession({ agentId, name: 'one' });
+    const second = await harness.createEmptySession({ agentId, name: 'two' });
+    const changes = [
+      { id: first.id, expected: 'one', title: 'revised one' },
+      { id: second.id, expected: 'stale', title: 'revised two' },
+    ];
+    const saved = harness.raw.prepare(
+      'SELECT name, last_activity_at AS activity, is_name_manually_edited AS manual FROM agent_session WHERE id = ?',
+    );
+    const before = saved.get(first.id);
+    await expect(store.renameSessionsForTool(changes)).rejects.toThrow();
+    expect(saved.get(first.id)).toEqual(before);
+    changes[1].expected = 'two';
+    await expect(store.renameSessionsForTool(changes)).resolves.toMatchObject([
+      { name: 'revised one' },
+      { name: 'revised two' },
+    ]);
+    expect(saved.get(first.id)).toEqual({ ...before, name: 'revised one', manual: 1 });
+  });
+
   test('saves sparse completed parts without indexing or changing recency until settlement', async () => {
     const session = await harness.createEmptySession({ agentId });
     const { turnId, assistantMessage } = await store.reserveSubmission({

@@ -4,7 +4,7 @@ import { downloadFile, FileDownloadError } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/hash';
 import type { NetworkRegion } from '@/backend/services/region';
 
-import { SENSE_VOICE_ASSETS, SENSE_VOICE_BYTES, SENSE_VOICE_DIRECTORY } from '../senseVoiceAssets';
+import { SENSE_VOICE_MANIFEST as manifest } from '../senseVoiceAssets';
 import { createVoiceModel } from '../voiceModel';
 
 jest.mock('../../../../../modules/voice-input', () => ({
@@ -31,28 +31,31 @@ beforeEach(() => {
 test.each(['CN', 'GLOBAL'] as const)(
   'partial model installs are never ready and %s assets keep pinned integrity',
   async (region) => {
-    const model = createVoiceModel(async () => region);
-    await expect(model.isReady(new AbortController().signal)).resolves.toBe(false);
+    const model = createVoiceModel(manifest, async () => region);
+    await expect(model.status(new AbortController().signal)).resolves.toBe('needs-model');
     await model.module.download();
     expect(model.module.getState()).toMatchObject({
       status: 'ready',
-      receivedBytes: SENSE_VOICE_BYTES,
+      hasLocalFiles: true,
+      receivedBytes: 239_549_735,
     });
-    for (const asset of SENSE_VOICE_ASSETS)
+    for (const asset of manifest.files)
       expect(downloadFile).toHaveBeenCalledWith(
         expect.objectContaining({
-          url: region === 'CN' ? asset.url : expect.stringMatching(/^https:\/\/huggingface\.co\//),
+          url: expect.stringMatching(
+            region === 'CN' ? /^https:\/\/www\.modelscope\.cn\// : /^https:\/\/huggingface\.co\//,
+          ),
           sha256: asset.sha256,
           bytes: asset.bytes,
           maxBytes: asset.bytes,
-          destination: `file:///models/${SENSE_VOICE_DIRECTORY}/${asset.name}`,
+          destination: `file:///models/${manifest.directory}/${asset.name}`,
         }),
       );
   },
 );
 
 test('model deletion is rejected for the entire native-use lease', async () => {
-  const model = createVoiceModel(async () => 'CN');
+  const model = createVoiceModel(manifest, async () => 'CN');
   await model.module.download();
   const lease = await model.acquire(new AbortController().signal);
   await expect(model.module.remove()).rejects.toMatchObject({ code: 'busy' });
@@ -62,28 +65,102 @@ test('model deletion is rejected for the entire native-use lease', async () => {
   expect(model.module.getState()).toMatchObject({ status: 'not-downloaded', receivedBytes: 0 });
 });
 
-test('a corrupt cached model cannot be admitted after restarting the app', async () => {
+test('an interrupted file is removable after restart without admitting it for recognition', async () => {
+  const directory = `file:///models/${manifest.directory}/`;
+  const partial = directory + manifest.files[0].name + '.part';
+  jest
+    .mocked(FileSystem.getInfoAsync)
+    .mockImplementation(async (uri) =>
+      uri === partial
+        ? { exists: true, isDirectory: false, uri, size: 150, modificationTime: 0 }
+        : { exists: false, isDirectory: false, uri },
+    );
+  const model = createVoiceModel(manifest, async () => 'CN');
+  await expect(model.status(new AbortController().signal)).resolves.toBe('needs-model');
+  expect(model.module.getState()).toMatchObject({ receivedBytes: 0, hasLocalFiles: true });
+  expect(hashLocalFile).not.toHaveBeenCalled();
+  await model.module.remove();
+  expect(FileSystem.deleteAsync).toHaveBeenCalledWith(directory, { idempotent: true });
+  expect(model.module.getState().hasLocalFiles).toBe(false);
+});
+
+test('a failed second transfer leaves the first file removable without a restart', async () => {
+  const first = manifest.files[0];
+  const model = createVoiceModel(manifest, async () => 'CN');
+  jest
+    .mocked(downloadFile)
+    .mockImplementationOnce(async ({ destination }) => {
+      jest
+        .mocked(FileSystem.getInfoAsync)
+        .mockImplementation(async (uri) =>
+          uri === destination
+            ? { exists: true, isDirectory: false, uri, size: first.bytes, modificationTime: 0 }
+            : { exists: false, isDirectory: false, uri },
+        );
+      return destination;
+    })
+    .mockRejectedValueOnce(new FileDownloadError('download', undefined, 'disk-space'));
+  await expect(model.module.download()).rejects.toMatchObject({ reason: 'disk-space' });
+  expect(model.module.getState()).toMatchObject({
+    status: 'failed',
+    failure: 'model-storage-failed',
+    hasLocalFiles: true,
+  });
+  await model.module.remove();
+  expect(model.module.getState().hasLocalFiles).toBe(false);
+});
+
+function mockInstalledModel() {
   jest.mocked(FileSystem.getInfoAsync).mockImplementation(async (uri) => ({
     exists: true,
     isDirectory: false,
     uri,
-    size: SENSE_VOICE_ASSETS.find((asset) => uri.endsWith(asset.name))!.bytes,
+    size: manifest.files.find((asset) => uri.endsWith(asset.name))!.bytes,
     modificationTime: 1,
   }));
+}
+
+test('a failed checksum read blocks recognition but leaves installed files removable', async () => {
+  mockInstalledModel();
+  jest.mocked(hashLocalFile).mockRejectedValueOnce(new Error('Cannot read model file'));
+  const model = createVoiceModel(manifest, async () => 'CN');
+  const { signal } = new AbortController();
+  await expect(model.status(signal)).resolves.toBe('model-storage-failed');
+  await expect(model.acquire(signal)).rejects.toMatchObject({ code: 'model-storage-failed' });
+  expect(model.module.getState()).toMatchObject({ status: 'failed', hasLocalFiles: true });
+  await model.module.remove();
+  expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`file:///models/${manifest.directory}/`, {
+    idempotent: true,
+  });
+  expect(model.module.getState()).toMatchObject({ status: 'not-downloaded', hasLocalFiles: false });
+  expect(downloadFile).not.toHaveBeenCalled();
+});
+
+test('a corrupt cached model cannot be admitted after restarting the app', async () => {
+  mockInstalledModel();
   jest.mocked(hashLocalFile).mockResolvedValue('bad-checksum');
-  const model = createVoiceModel(async () => 'CN');
-  await expect(model.isReady(new AbortController().signal)).resolves.toBe(false);
+  const model = createVoiceModel(manifest, async () => 'CN');
+  await expect(model.status(new AbortController().signal)).resolves.toBe(
+    'model-verification-failed',
+  );
+  expect(model.module.getState().hasLocalFiles).toBe(true);
   await expect(model.acquire(new AbortController().signal)).rejects.toMatchObject({
-    code: 'model-not-downloaded',
+    code: 'model-verification-failed',
   });
 });
 
 test('download failures remain visible until retry and cannot become ready through status reads', async () => {
   jest.mocked(downloadFile).mockRejectedValue(new FileDownloadError('verification'));
-  const model = createVoiceModel(async () => 'CN');
+  const model = createVoiceModel(manifest, async () => 'CN');
   await expect(model.module.download()).rejects.toMatchObject({ code: 'verification' });
-  await expect(model.isReady(new AbortController().signal)).resolves.toBe(false);
-  expect(model.module.getState()).toMatchObject({ status: 'failed', failure: 'verification' });
+  await expect(model.status(new AbortController().signal)).resolves.toBe(
+    'model-verification-failed',
+  );
+  expect(model.module.getState()).toMatchObject({
+    status: 'failed',
+    failure: 'model-verification-failed',
+    hasLocalFiles: false,
+  });
   jest.mocked(downloadFile).mockImplementation(async ({ destination }) => destination);
   await model.module.download();
   expect(model.module.getState().status).toBe('ready');
@@ -100,7 +177,7 @@ test.each(['cancel', 'dispose'] as const)(
     const requested = new Promise<void>((resolve) => {
       regionRequested = resolve;
     });
-    const model = createVoiceModel(() => {
+    const model = createVoiceModel(manifest, () => {
       regionRequested();
       return region;
     });
@@ -137,7 +214,7 @@ test.each(['cancel', 'dispose'] as const)(
 
 test('immediate cancellation does not start a region lookup', async () => {
   const getRegion = jest.fn(async (): Promise<NetworkRegion> => 'CN');
-  const model = createVoiceModel(getRegion);
+  const model = createVoiceModel(manifest, getRegion);
   const downloading = model.module.download();
   await model.module.cancel();
   await downloading;
@@ -155,7 +232,7 @@ test('disposal cancels and joins downloads before rejecting new work', async () 
       rejectDownload = reject;
     });
   });
-  const model = createVoiceModel(async () => 'CN');
+  const model = createVoiceModel(manifest, async () => 'CN');
   const downloading = model.module.download();
   await new Promise((resolve) => setTimeout(resolve, 0));
   let disposed = false;

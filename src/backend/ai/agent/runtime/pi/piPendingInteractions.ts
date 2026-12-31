@@ -3,7 +3,33 @@ import { z } from 'zod';
 
 import type { RuntimePendingApproval, RuntimePendingQuestion } from '../durableTypes';
 
+const ApprovedRangeSchema = z.object({
+  from: z.iso.datetime(),
+  through: z.iso.datetime(),
+  time_zone: z.string(),
+});
+
+export function requiresHistoryRange(
+  ref: RuntimePendingApproval['toolRef'],
+  input: RuntimePendingApproval['input'],
+) {
+  return (
+    ref.source === 'builtin' &&
+    (ref.capabilityId === 'history_search' ||
+      (ref.capabilityId === 'history_read' &&
+        !(input && typeof input === 'object' && 'message_id' in input && input.message_id)))
+  );
+}
+
+export function approvedHistoryRange(
+  ref: RuntimePendingApproval['toolRef'],
+  preview: RuntimePendingApproval['input'],
+) {
+  if (requiresHistoryRange(ref, preview)) return ApprovedRangeSchema.safeParse(preview).data;
+}
+
 export const ToolApprovalDecisionSchema = z.strictObject({
+  approvedRange: ApprovedRangeSchema.optional(),
   decision: z.enum(['approve', 'deny']),
   executionSettingsKey: z.string().optional(),
 });

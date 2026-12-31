@@ -257,7 +257,11 @@ export class TrashService {
     return rows.map(toTrashItem);
   }
 
-  async restoreSession(id: string, signal?: AbortSignal): Promise<void> {
+  async restoreSession(
+    id: string,
+    signal?: AbortSignal,
+    expected?: { deletedAt: number; restoreOwner: boolean },
+  ): Promise<void> {
     signal?.throwIfAborted();
     const { restoredAgentId } = await this.dbService.withWriteTx(async (tx) => {
       signal?.throwIfAborted();
@@ -285,6 +289,15 @@ export class TrashService {
         .from(agentTable)
         .where(eq(agentTable.id, session.agentId))
         .limit(1);
+      if (
+        expected &&
+        (session.deletedAt !== expected.deletedAt ||
+          !owner ||
+          owner.purgedAt !== null ||
+          (owner.deletedAt !== null) !== expected.restoreOwner)
+      ) {
+        throw DataApiErrorFactory.conflict('The deleted session or its owner changed.');
+      }
       // If the owning Agent is also in trash, restore it so the restored Session is runnable again,
       // and detach its other grouped sessions into independent trash entries so none are lost.
       if (owner && owner.deletedAt !== null && owner.purgedAt === null) {

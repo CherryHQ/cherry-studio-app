@@ -18,16 +18,16 @@ function updateBothThemes(variables: Record<string, string | number>) {
 }
 
 export function applyThemeMode(themeMode: Mode) {
-  Uniwind.setTheme(themeMode);
+  const activeMode = Uniwind.hasAdaptiveThemes ? 'system' : Uniwind.currentTheme;
+  if (themeMode !== activeMode) Uniwind.setTheme(themeMode);
 }
-let hasCustomizedTypography = false;
+
+let appliedFontSizeStep: TypographySizeStep = 0;
 
 export function applyFontSizeStep(fontSizeStep: TypographySizeStep) {
-  if (fontSizeStep === 0 && !hasCustomizedTypography) {
-    return;
-  }
-  hasCustomizedTypography = fontSizeStep !== 0;
+  if (fontSizeStep === appliedFontSizeStep) return;
   updateBothThemes(createTypographyCSSVariables(fontSizeStep));
+  appliedFontSizeStep = fontSizeStep;
 }
 
 export function applyTheme(themeMode: Mode, fontSizeStep: TypographySizeStep) {

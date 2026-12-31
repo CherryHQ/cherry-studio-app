@@ -527,6 +527,7 @@ it('cancels dictation during startup and releases the microphone for the next re
   const confirm = jest.fn(async () => {});
   const first = voice.invoke(record, 'voice.dictate', {}, signal, confirm);
   await started;
+  expect(confirm).toHaveBeenCalledWith('voice.dictate', { voiceEngine: 'system' });
   await voice.invoke(record, 'voice.stopDictation', {}, signal, confirm);
   await expect(first).rejects.toMatchObject({ code: 'Cancelled' });
   expect(startDictation.mock.calls[0]![0].signal.aborted).toBe(true);
@@ -535,3 +536,41 @@ it('cancels dictation during startup and releases the microphone for the next re
   });
   expect(startDictation).toHaveBeenCalledTimes(2);
 });
+
+it.each([
+  ['system', false],
+  ['deepseek', true],
+] as const)(
+  'uses the same %s engine for voice consent and playback',
+  async (engine, requiresConsent) => {
+    const { store } = createStore();
+    const speak = jest.fn();
+    const voice = new MiniAppVoice(store, () => ({
+      module: {
+        getActivity: () => ({ kind: 'idle' as const }),
+        getEffectiveEngine: async () => engine,
+        getEngineStatus: async () => 'ready' as const,
+        startDictation: jest.fn(),
+        speak,
+        stopSpeaking: jest.fn(),
+        listVoices: jest.fn(),
+      },
+      transcribePrivate: jest.fn(),
+    }));
+    const confirm = jest.fn(async () => {});
+    await voice.invoke(
+      makeRecord({ grantedPermissions: ['voice.speak'] }),
+      'voice.speak',
+      { text: 'Hello' },
+      new AbortController().signal,
+      confirm,
+    );
+    if (requiresConsent)
+      expect(confirm).toHaveBeenCalledWith('voice.speak', { voiceEngine: engine });
+    else expect(confirm).not.toHaveBeenCalled();
+    expect(speak).toHaveBeenCalledWith(
+      'Hello',
+      expect.objectContaining({ expectedEngine: engine }),
+    );
+  },
+);

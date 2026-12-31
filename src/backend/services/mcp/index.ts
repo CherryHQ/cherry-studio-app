@@ -77,6 +77,7 @@ const GrantSchema = z.object({
 });
 type Grant = z.infer<typeof GrantSchema>;
 type Attempt = {
+  check?: () => void;
   abort: AbortController;
   expiresAt: number;
   input: McpOAuthStartInput;
@@ -357,7 +358,7 @@ export class McpOAuthRuntime {
     }
   }
 
-  async begin(input: McpOAuthStartInput, previous?: McpServer) {
+  async begin(input: McpOAuthStartInput, previous?: McpServer, check?: () => void) {
     const endpoint = assertMcpOAuthUrl(input.endpointUrl, 'configuration');
     if (!input.name.trim())
       throw new McpAuthorizationError('configuration', { stage: 'configuration' });
@@ -527,7 +528,9 @@ export class McpOAuthRuntime {
     }))
       url.searchParams.set(key, value);
     const attemptId = randomUUID();
+    check?.();
     this.attempts.set(attemptId, {
+      check,
       abort,
       input: { ...input, headers: { ...input.headers } },
       previous,
@@ -613,6 +616,7 @@ export class McpOAuthRuntime {
     }
     attempt.completing = true;
     try {
+      attempt.check?.();
       const startedAt = Date.now();
       const tokens = await this.network('token_exchange', attempt.abort.signal, (fetchFn) =>
         exchangeAuthorization(attempt.metadata.issuer, {
@@ -627,6 +631,7 @@ export class McpOAuthRuntime {
         }),
       );
       attempt.abort.signal.throwIfAborted();
+      attempt.check?.();
       const authorizationId = randomUUID();
       const grant = this.withTokens(
         {
@@ -650,6 +655,7 @@ export class McpOAuthRuntime {
         clientId: attempt.configuredClientId,
         input: attempt.input,
         previous: attempt.previous,
+        ...(attempt.check ? { check: attempt.check } : {}),
       };
     } finally {
       this.attempts.delete(attemptId);

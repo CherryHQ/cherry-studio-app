@@ -105,6 +105,11 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
   editMessage: AgentProtocol['editMessage'] = (input) => this.host.editMessage(input);
   selectMessage: AgentProtocol['selectMessage'] = (input) => this.host.selectMessage(input);
   deleteTurn: AgentProtocol['deleteTurn'] = (input) => this.host.deleteTurn(input);
+  renameSessionsForTool: DurableAgentHost['renameSessionsForTool'] = (...args) =>
+    this.host.renameSessionsForTool(...args);
+  trashSessionForTool: DurableAgentHost['trashSessionForTool'] = (...args) =>
+    this.host.trashSessionForTool(...args);
+
   deleteSession: AgentProtocol['deleteSession'] = (input) => this.host.deleteSession(input);
   renameSession: AgentProtocol['renameSession'] = (input) => this.host.renameSession(input);
   cancelTurn: AgentProtocol['cancelTurn'] = (input) => this.host.cancelTurn(input);
@@ -114,6 +119,8 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
     this.host.steerQueuedInput(input);
   cancelSubmission: AgentProtocol['cancelSubmission'] = (input) =>
     this.host.cancelSubmission(input);
+  pendingServiceApproval: DurableAgentHost['pendingServiceApproval'] = (...args) =>
+    this.host.pendingServiceApproval(...args);
   respondApproval: AgentProtocol['respondApproval'] = (input) => this.host.respondApproval(input);
   respondQuestion: AgentProtocol['respondQuestion'] = (input) => this.host.respondQuestion(input);
   observeSession = (sessionId: string, listener: (event: AgentEvent) => void) =>

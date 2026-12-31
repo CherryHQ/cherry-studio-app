@@ -300,6 +300,21 @@ it.each([
   expect(accounts.get('first')?.credential.refresh).toBe('refresh-fixture');
 });
 
+it('restores the previous account if the user cancels during the login write', async () => {
+  await login('first');
+  const previous = accounts.get('first');
+  const controller = new AbortController();
+  jest.mocked(xaiOAuth.login).mockResolvedValueOnce({ ...credential, access: 'replacement' });
+  jest.mocked(providerAccountStorage.writePiAccount).mockImplementationOnce(async (id, value) => {
+    accounts.set(id, value!);
+    controller.abort();
+  });
+  await expect(login('first', controller.signal)).rejects.toEqual(
+    new ProviderAccountError('cancelled'),
+  );
+  expect(accounts.get('first')).toEqual(previous);
+});
+
 it('does not save a late login result after the user cancels', async () => {
   const finish = deferred<OAuthCredential>();
   const started = deferred<void>();

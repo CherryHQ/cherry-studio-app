@@ -1,6 +1,11 @@
 import * as z from 'zod';
 
-import { VoiceError, type VoiceEngineId, type VoiceModule } from '@/shared/contracts/voice';
+import {
+  voiceProvider,
+  VoiceError,
+  type VoiceEngineId,
+  type VoiceModule,
+} from '@/shared/contracts/voice';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
 import type { RuntimeTool, RuntimeToolResult } from '../../runtime';
@@ -30,10 +35,10 @@ export function createTranscribeAudioTool(
   access: Pick<WorkspaceFileAccess, 'resolveRead' | 'folderId'>,
   engine: VoiceEngineId,
 ): RuntimeTool {
-  const processing =
-    engine === 'deepseek'
-      ? 'Audio windows are sent to DeepSeek for cloud transcription.'
-      : 'The selected on-device engine transcribes the audio locally.';
+  const provider = voiceProvider(engine);
+  const processing = provider
+    ? `Audio windows are sent to ${provider.name} for cloud transcription.`
+    : 'The selected on-device engine transcribes the audio locally.';
   return {
     ref: { source: 'builtin', capabilityId: 'transcribe_audio' },
     providerName: 'transcribe_audio',

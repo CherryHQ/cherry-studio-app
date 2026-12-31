@@ -66,14 +66,16 @@ or model catalogs.
 
 `src/backend/services/voice` owns the implementation:
 
-- `engines.ts` declares the `DictationEngine` and `SpeechEngine` ports. An engine may serve only one
-  capability; a missing entry is unsupported.
-- `VoiceRuntime.ts` chooses the engine from the registered `VOICE_ENGINES` IDs. With no valid
-  selection, dictation is off and speech uses the first supported local entry. `system`, `sensevoice`
-  and `deepseek` serve recognition; `system` and `deepseek` read aloud. Cloud engines are never an
-  automatic fallback. The runtime allows one activity at a time:
-  dictation stops reading, reading replaces
-  reading, and reading cannot start during dictation or file transcription. Replacement waits for
+- The shared `VOICE_ENGINE_DEFINITIONS` catalog declares capabilities, provider setup,
+  voice presets and downloadable model metadata. Engine IDs, voice preference keys
+  and preset validation follow the catalog. The existing system and DeepSeek preference keys stay
+  unchanged. System voice selections stay on the device and DeepSeek presets are portable.
+- `engines.ts` checks that the backend binds each declared capability to an adapter. A registered
+  adapter can still report that the device does not support it.
+- `VoiceRuntime.ts` reads preferences for each operation. With no selection, dictation is off,
+  speech uses the system engine and file transcription uses SenseVoice. Cloud engines always
+  require an explicit selection. Dictation stops reading. A new reading replaces the current one
+  and cannot start during dictation or file transcription. Replacement waits for
   the previous native operation to settle before configuring another audio use. Backgrounding aborts
   capture. Both iOS and Android users can opt into background reading via the dedicated `feature.voice.background_reading` preference under **Settings → Voice → Read aloud** (migrated once on upgrade from legacy `app.background_audio.consent` via `PreferenceSeeder` without runtime coupling to iOS silent audio keep-alive). The runtime is the single authority for playback phase, user intent, and interruption vs. user pause reason across the native media card and speech engines, awaiting full native slot release before admitting a replacement reading.
   File transcription follows its caller’s cancellation signal so Agent work can
@@ -105,7 +107,7 @@ or model catalogs.
   native inference and model-use leases with `senseVoiceTranscription.ts`, which decodes and
   recognizes bounded file windows. `transcribeAudioFile.ts` validates managed sources and publishes
 the generated text through the existing file commit boundary.
-  `voiceModel.ts` owns the optional model's download, integrity and deletion through `localModel`.
+  `voiceModel.ts` owns the shared model's download, integrity checks and deletion.
 - `deepseekRecognition.ts` consumes recorded/decoded WAV windows through ASR.
   `deepseekSpeech.ts` synthesizes up to 140 UTF-16 units for the first utterance and 400 for
   subsequent utterances. It keeps at most one next validated WAV in memory during playback. On
@@ -116,8 +118,11 @@ the generated text through the existing file commit boundary.
   Missing cloud configuration reports `needs-service` and links to the DeepSeek model Provider's
   settings. Voice engine and voice selection stay in Settings → Voice. See
   [DeepSeek Services](./deepseek-services.md) for batch recognition and settled-answer boundaries.
-- [`voice/index.ts`](../../src/backend/services/voice/index.ts) assembles the engines, model owner and background listener for the host. Adding a
-  future engine requires an adapter, a `VOICE_ENGINES` entry and registration here.
+- [`voice/index.ts`](../../src/backend/services/voice/index.ts) registers each engine once with
+  its adapters and any model owner. The runtime looks up a capability on that engine. The same
+  bindings supply the settings downloads and disposal list. Mini App consent shows the selected
+  engine's localized label and binds the request to that engine. The Agent describes cloud
+  transcription using the registered provider name.
 
 The frontend uses `useBackendModule('voice')`. Chat owns the dictation and read-aloud hooks in
 `src/frontend/features/chat/voice`; settings owns `src/frontend/features/settings/voice`.
@@ -181,9 +186,12 @@ SenseVoiceSmall INT8 supports iOS and Android through `@siteed/sherpa-onnx.rn` 1
 unsupported while system voice remains available. The Expo packaging plugin uses this app's SDK 58
 config-plugin version; its installation script downloads prebuilt libraries rather than compiling.
 
-The user selects **Settings → Voice → Input method → Offline**, then downloads the model from its
-row. The row groups the model name, size or current status, and download/cancel/delete action. The pinned
-`senseVoiceAssets.ts` manifest pins byte-identical ModelScope and Hugging Face revisions, exact sizes and SHA-256 values for
+**Settings → Voice → Offline models** always shows SenseVoiceSmall for dictation and transcription.
+The Voice Models row in local storage opens the same settings page. Changing an engine leaves the
+files intact. Downloading a model leaves the selected engines intact. The model row shows progress,
+availability and retry actions. A partial or corrupt download can be deleted after an app restart.
+The model owner records file presence before reading checksums so even an unreadable installation
+can be removed. The `senseVoiceAssets.ts` manifest pins byte-identical ModelScope and Hugging Face revisions, exact sizes and SHA-256 values for
 `model.int8.onnx` and `tokens.txt`, totaling 239,549,735 bytes (about 240 MB). The model source is
 [pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue](https://www.modelscope.cn/models/pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue);
 the overseas mirror is

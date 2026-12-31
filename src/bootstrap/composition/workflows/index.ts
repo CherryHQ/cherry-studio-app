@@ -81,7 +81,10 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice' | 'configureProjects'>;
+    agentHostDependencies: Pick<
+      AgentHostDependencies,
+      'configureVoice' | 'configureProjects' | 'configureApplicationTools'
+    >;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -170,7 +173,8 @@ export function createBackend(
     }: typeof import('@/backend/services/models') = require('@/backend/services/models');
     return createModelsModule({
       ai: {
-        listModels: async (input) => {
+        listModels: async (input, candidate) => {
+          if (candidate) return services.ai.listModels(input, candidate);
           const provider = await services.provider.getByProviderId(input.providerId);
           const catalog = await getLanguageServing().listAuthenticatedModels?.(
             provider,
@@ -502,6 +506,28 @@ export function createBackend(
     });
   });
 
+  const getServiceSetup = deferModule(() => {
+    const {
+      createServiceSetup,
+    }: typeof import('@/backend/services/serviceSetup') = require('@/backend/services/serviceSetup');
+    const {
+      getBuiltInPluginCatalog,
+    }: typeof import('@/backend/services/builtInMcp') = require('@/backend/services/builtInMcp');
+    return createServiceSetup({
+      pending: (sessionId, approvalId) =>
+        services.agent.pendingServiceApproval(sessionId, approvalId),
+      providers: getProviders(),
+      providerData: services.provider,
+      modelData: services.model,
+      models: getModels(),
+      mcp: services.mcpRuntime,
+      servers: services.mcpServer,
+      mutations: getMcpServerMutations(),
+      plugins: getBuiltInPluginCatalog,
+      connections: () => services.mcpRuntime.pluginAuthorizations.listConnections(),
+    });
+  });
+
   let configuredAgent: MobileAgentHost | undefined;
   const acceptingListeners = new Set<() => void>();
   const notifyAccepting = () => {
@@ -513,6 +539,16 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureApplicationTools({
+      host: agent,
+      support: getSystemModelSupport(),
+      providerStatus: (id) => getProviders().getSetupStatus(id),
+      serviceSetup: {
+        plan: (...args) => getServiceSetup().plan(...args),
+        receipt: (...args) => getServiceSetup().receipt(...args),
+      },
+      diagnostics: { createSession: (context) => getDiagnostics().module.createSession(context) },
+    });
     infrastructure.agentHostDependencies.configureProjects(() => getRuntimePlugins().projects);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
@@ -920,6 +956,7 @@ export function createBackend(
       miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
       modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
+      serviceSetup: createLazyServicePort<Backend['serviceSetup']>(getServiceSetup),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
       get plugins() {

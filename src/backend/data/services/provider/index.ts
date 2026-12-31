@@ -51,6 +51,7 @@ import {
   DEFAULT_API_FEATURES as DEFAULT_FEATURES,
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
+import { deepEqual } from '@/shared/utils/deepEqual';
 import { fnv1a32 } from '@/shared/utils/fnv1a';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
 import { normalizeProviderLogoKey } from '@/shared/utils/providerLogo';
@@ -713,7 +714,12 @@ export class ProviderService {
     return rowToProvider(row);
   }
 
-  async update(providerId: string, input: UpdateProviderInput): Promise<Provider> {
+  async update(
+    providerId: string,
+    input: UpdateProviderInput,
+    initialKeyFor?: Provider,
+    check?: () => void,
+  ): Promise<Provider> {
     const updates: Partial<InsertUserProviderRow> = {};
 
     if (input.apiKeys !== undefined) {
@@ -751,6 +757,14 @@ export class ProviderService {
 
       if (!current) {
         throw DataApiErrorFactory.notFound('Provider', providerId);
+      }
+
+      // A private form may have been open while another editor changed the account or endpoint.
+      if (
+        initialKeyFor &&
+        (current.apiKeys?.length || !deepEqual(rowToProvider(current), initialKeyFor))
+      ) {
+        throw DataApiErrorFactory.conflict('Provider configuration changed', 'Provider');
       }
 
       if (
@@ -820,11 +834,14 @@ export class ProviderService {
         }
       }
 
-      return tx
+      check?.();
+      const result = await tx
         .update(userProviderTable)
         .set(updates)
         .where(eq(userProviderTable.providerId, providerId))
         .returning();
+      check?.();
+      return result;
     });
 
     if (!row) {

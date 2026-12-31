@@ -16,6 +16,17 @@ import { managedFileResolver, type TurnToolResources } from '../../resources/man
 import type { RuntimeTool } from '../../runtime';
 import { createAgentConfigurationTools } from '../agent/configuration';
 import { createAgentManagementTools } from '../agent/management';
+import {
+  type ApplicationContext,
+  createHistoryTools,
+  createSessionTools,
+  createModelTools,
+  createSettingsTools,
+  createUsageTools,
+  createWorkspaceTools,
+  createDiagnosticTools,
+  createConnectionTools,
+} from '../application';
 import { type AskUserQuestion, createAskUserQuestionTool } from '../askUserQuestion';
 import { createBrowserTools } from '../browser';
 import {
@@ -64,6 +75,7 @@ import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 const logger = loggerService.withContext('BuiltInToolRegistry');
 
 export type BuiltInToolFactoryContext = {
+  readonly application?: ApplicationContext;
   readonly services: SystemCapabilityServices;
   readonly deps: SystemCapabilitySourceDependencies;
   readonly scope: BuiltInToolScope;
@@ -485,6 +497,60 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ...createSshFileTools(ctx.services.ssh, ctx.sessionId, target, ctx.fileAccess),
       ];
     },
+  },
+  {
+    id: 'appHistory',
+    capabilities: ['history_search', 'history_read'],
+    delegated: false,
+    create: ({ application }) => (application ? createHistoryTools(application) : []),
+  },
+  {
+    id: 'appSession',
+    capabilities: [
+      'session_list',
+      'session_rename',
+      'session_set_model',
+      'session_trash',
+      'session_restore',
+    ],
+    delegated: false,
+    create: ({ application }) => (application ? createSessionTools(application) : []),
+  },
+  {
+    id: 'appModel',
+    capabilities: ['model_list', 'provider_list'],
+    delegated: false,
+    create: ({ application }) => (application ? createModelTools(application) : []),
+  },
+  {
+    id: 'appSettings',
+    capabilities: ['settings_get', 'settings_update'],
+    delegated: false,
+    create: ({ application }) => (application ? createSettingsTools(application) : []),
+  },
+  {
+    id: 'appUsage',
+    capabilities: ['usage_summary'],
+    delegated: false,
+    create: ({ application }) => (application ? createUsageTools(application) : []),
+  },
+  {
+    id: 'appWorkspace',
+    capabilities: ['workspace_get', 'workspace_set'],
+    delegated: false,
+    create: ({ application }) => (application ? createWorkspaceTools(application) : []),
+  },
+  {
+    id: 'appDiagnostic',
+    capabilities: ['diagnose_issue'],
+    delegated: false,
+    create: ({ application }) => (application ? createDiagnosticTools(application) : []),
+  },
+  {
+    id: 'appConnection',
+    capabilities: ['service_connect'],
+    delegated: false,
+    create: ({ application }) => (application ? createConnectionTools(application) : []),
   },
 ];
 

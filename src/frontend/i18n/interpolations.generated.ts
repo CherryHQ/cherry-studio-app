@@ -32,6 +32,7 @@ export type Interpolations = {
   'backup.details.sourceValue': 'platform' | 'version';
   'browser.returnToSite': 'site';
   'chat.agentTool.chatWithAgent': 'name';
+  'chat.application.selectable': 'value';
   'chat.attachments.dropFailed': 'count';
   'chat.attachments.importFailed': 'count';
   'chat.branch.length': 'length';
@@ -41,6 +42,9 @@ export type Interpolations = {
   'chat.builtinTool.file.editExcerpt': 'filename' | 'line';
   'chat.builtinTool.file.recognizing': 'completed' | 'total';
   'chat.compaction.compacted': 'count';
+  'chat.connection.header': 'index';
+  'chat.connection.model': 'model';
+  'chat.connection.removeHeader': 'index';
   'chat.contextUsage.accessibilityLabel': 'percent';
   'chat.contextUsage.capacityShort': 'value';
   'chat.contextUsage.summary': 'capacity' | 'percent';
@@ -91,6 +95,10 @@ export type Interpolations = {
   'chat.sources.count': 'count';
   'chat.subagent.progress': 'completed' | 'count';
   'chat.subscription.switchNotice': 'plan';
+  'chat.tool.approval.mcpCall': 'server' | 'tool';
+  'chat.tool.approval.mcpDisable': 'server';
+  'chat.tool.approval.mcpEnable': 'server';
+  'chat.tool.approval.mcpRemove': 'server';
   'chat.tool.approval.pendingCount': 'count';
   'chat.tool.approval.sessionInstall': 'manager';
   'chat.toolActivity.editFile': 'target';

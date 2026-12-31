@@ -57,6 +57,7 @@ import { managedFileResolver, type TurnToolResources } from '../../resources/man
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
 import type { AgentConfigurationAccess } from '../agent/configuration';
 import type { AgentManagementData } from '../agent/management';
+import type { ApplicationToolServices } from '../application';
 import type { AskUserQuestion } from '../askUserQuestion';
 import type { BrowserAccess } from '../browser';
 import type { DesktopDispatchAccess } from '../desktopDispatch';
@@ -120,6 +121,7 @@ export type SystemCapabilitySource = {
     workspaceFolderId?: string | null;
     sessionId?: string;
     agentId?: string;
+    modelSource?: 'turn' | 'session' | 'agent';
     /** Delegated subagents omit main-conversation capabilities without querying their backends. */
     delegated?: boolean;
     /** Read-only turns omit approval-gated built-ins such as `library_authorize_file`. */
@@ -164,6 +166,7 @@ export type SystemCapabilitySourceDependencies = DeviceToolDependencies & {
  * generations, so reaching for one here would capture a stale binding.
  */
 export type SystemCapabilityServices = {
+  application?: ApplicationToolServices;
   projects?: ProjectRunner;
   github?: GithubConnection;
   mcpManagement?: McpManagementAccess;
@@ -221,6 +224,7 @@ export function createSystemCapabilitySource(
       approvedLibraryReads,
       askUser,
       model,
+      modelSource,
       acceptsImages,
       resources,
       dispatchedDesktopSessions,
@@ -253,6 +257,17 @@ export function createSystemCapabilitySource(
       const folder = workspaceFolderId ? await fileAccess.library.folder(workspaceFolderId) : null;
       const transcriptionEngine = await deps.voice?.getReadyTranscriptionEngine().catch(() => null);
       const catalog = await collectRegisteredBuiltInTools({
+        application:
+          services.application && agentId && sessionId && !delegated
+            ? {
+                services: services.application,
+                agentId,
+                sessionId,
+                model: createUniqueModelId(model.providerId, model.modelId),
+                modelSource,
+                workspaceFolderId: workspaceFolderId ?? null,
+              }
+            : undefined,
         workspaceTargets,
         services,
         deps,

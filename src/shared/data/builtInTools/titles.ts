@@ -16,6 +16,22 @@ export type BuiltInToolTitleName = BuiltInToolCapabilityId | HostToolName;
 
 /** Title keys shared by the chat transcript and background activity surfaces. */
 export const BUILT_IN_TOOL_TITLE_KEYS = {
+  history_search: 'chat.builtinTool.app.history.search',
+  history_read: 'chat.builtinTool.app.history.read',
+  session_list: 'chat.builtinTool.app.session.list',
+  session_rename: 'chat.builtinTool.app.session.rename',
+  session_set_model: 'chat.builtinTool.app.session.setModel',
+  session_trash: 'chat.builtinTool.app.session.trash',
+  session_restore: 'chat.builtinTool.app.session.restore',
+  model_list: 'chat.builtinTool.app.model.list',
+  provider_list: 'chat.builtinTool.app.provider.list',
+  settings_get: 'chat.builtinTool.app.settings.get',
+  settings_update: 'chat.builtinTool.app.settings.update',
+  usage_summary: 'chat.builtinTool.app.usage.summary',
+  workspace_get: 'chat.builtinTool.app.workspace.get',
+  workspace_set: 'chat.builtinTool.app.workspace.set',
+  service_connect: 'chat.builtinTool.app.connect',
+  diagnose_issue: 'chat.builtinTool.app.diagnose.issue',
   ssh_list_connections: 'ssh.listConnections',
   ssh_execute: 'ssh.command.run',
   ssh_list_files: 'ssh.files.list',

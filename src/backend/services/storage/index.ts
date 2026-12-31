@@ -11,7 +11,6 @@ import {
   storageDirectory,
 } from '@/backend/data/storage/storagePaths';
 import { getActiveDownloadDestinations } from '@/backend/services/download';
-import { SENSE_VOICE_DIRECTORY } from '@/backend/services/voice/senseVoiceAssets';
 import { getActiveDiagnosticTemporaryRootUri } from '@/backend/utils/diagnosticTemporaryFiles';
 import {
   type ClearTempCacheResult,
@@ -283,11 +282,7 @@ export function createStorageModule(deps: StorageModuleDependencies): StorageMod
 
   async function measureVoiceModels(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {
     const base = await paths.getVoiceModelBaseDirectoryUri();
-    return measureReadOnlyDirectory(
-      'voiceModels',
-      base ? joinFileUri(base, SENSE_VOICE_DIRECTORY) : null,
-      signal,
-    );
+    return measureReadOnlyDirectory('voiceModels', base, signal);
   }
 
   async function measureTempCache(signal?: AbortSignal): Promise<StorageCategoryBreakdown> {

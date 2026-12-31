@@ -1,3 +1,4 @@
+import type { VoiceEngineId } from '@/shared/contracts/voice';
 import type {
   MiniAppAiChatChunk,
   MiniAppCapabilityMethod,
@@ -16,10 +17,12 @@ export type MiniAppInstallOptions = {
   signal?: AbortSignal;
 };
 
+export type MiniAppConfirmationDetail = string | { voiceEngine: VoiceEngineId };
+
 export type MiniAppHostCallbacks = {
   runtimeKey: string;
   isForegroundVisible(): boolean;
-  confirm?(permission: MiniAppPermissionLeaf, detail: string): Promise<boolean>;
+  confirm?(permission: MiniAppPermissionLeaf, detail: MiniAppConfirmationDetail): Promise<boolean>;
   pickMedia?(
     method: 'media.pickImage' | 'media.pickFile' | 'media.takePhoto',
   ): Promise<{ bytes: Uint8Array; extension: string; mediaType: string } | null>;

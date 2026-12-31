@@ -1,7 +1,9 @@
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import {
-  automaticVoiceEnginesForCapability,
+  DEFAULT_SPEECH_ENGINE,
+  DEFAULT_TRANSCRIPTION_ENGINE,
   isSameSpeechSource,
+  isVoiceModelFailure,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
   VoiceError,
@@ -18,13 +20,7 @@ import {
 import type { AppLanguage } from '@/shared/utils/languages';
 import { speakableText } from '@/shared/utils/speechText';
 
-import type {
-  DictationEngine,
-  SpeechEngine,
-  SpeechPlaybackControls,
-  TranscriptionEngine,
-  VoiceEngines,
-} from './engines';
+import type { SpeechPlaybackControls, VoiceEngines } from './engines';
 
 export type BackgroundPlaybackHandlers = {
   onPause(): void;
@@ -50,7 +46,7 @@ export type VoiceRuntimeDependencies = {
     get(): SpeechPlaybackRate;
     subscribe(listener: () => void): () => void;
   };
-  /** Reading aloud and its voices follow the app language. */
+  /** The system speech engine resolves installed voices in the app language. */
   language(): AppLanguage;
   dictationLanguage(): AppLanguage;
   /** Subscribes to the app entering the background. */
@@ -105,7 +101,7 @@ export function createVoiceRuntime({
     expectedEngine: VoiceEngineId,
     signal: AbortSignal,
   ): Promise<{ text: string; durationSeconds: number }>;
-  module: Omit<VoiceModule, 'localModel'>;
+  module: Omit<VoiceModule, 'modelPackages'>;
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -252,33 +248,26 @@ export function createVoiceRuntime({
     applyResume(owner);
   }
 
-  function registry(capability: VoiceCapability) {
-    return engines[capability] as Partial<
-      Record<VoiceEngineId, DictationEngine | SpeechEngine | TranscriptionEngine>
-    >;
-  }
-
-  /** Dictation is opt-in; transcription defaults to SenseVoice; speech finds a supported engine. */
-  async function effectiveEngine(capability: VoiceCapability, signal: AbortSignal) {
+  async function effectiveEngine<C extends VoiceCapability>(capability: C, signal: AbortSignal) {
     const stored = await preference.get(VOICE_ENGINE_PREFERENCE[capability]);
     signal.throwIfAborted();
-    const selected =
-      VOICE_ENGINES.find((engine) => engine === stored) ??
-      (capability === 'transcription' ? 'sensevoice' : undefined);
+    const selected = VOICE_ENGINES.find((engine) => engine === stored);
     if (capability === 'dictation' && !selected) return null;
-    for (const id of selected ? [selected] : automaticVoiceEnginesForCapability(capability)) {
-      const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
-      signal.throwIfAborted();
-      if (status !== 'unsupported' || selected) return { id, status };
-    }
-    return null;
+    const id =
+      selected ??
+      (capability === 'transcription' ? DEFAULT_TRANSCRIPTION_ENGINE : DEFAULT_SPEECH_ENGINE);
+    const adapter = engines[id]?.[capability];
+    const status = (await adapter?.status(signal)) ?? 'unsupported';
+    signal.throwIfAborted();
+    if (!selected && capability === 'speech' && status === 'unsupported') return null;
+    return { id, status, adapter };
   }
 
-  async function resolve<T extends DictationEngine | SpeechEngine | TranscriptionEngine>(
-    capability: VoiceCapability,
+  async function resolve<C extends VoiceCapability>(
+    capability: C,
     signal: AbortSignal,
     expectedEngine?: VoiceEngineId,
-  ): Promise<T> {
+  ) {
     const effective = await effectiveEngine(capability, signal);
     if (expectedEngine && effective?.id !== expectedEngine)
       throw new VoiceError(
@@ -292,7 +281,10 @@ export function createVoiceRuntime({
     if (effective?.status === 'needs-service')
       throw new VoiceError(
         'service-not-configured',
-        'Configure the selected DeepSeek service first.',
+        'Configure the selected voice service first.',
+        {
+          engine: effective.id,
+        },
       );
     if (effective?.status === 'needs-setup')
       throw new VoiceError(
@@ -301,12 +293,14 @@ export function createVoiceRuntime({
           : 'recognition-not-configured',
         'Configure system speech recognition for the selected language first.',
       );
+    if (effective && isVoiceModelFailure(effective.status))
+      throw new VoiceError(effective.status, 'The selected offline voice model is unavailable.');
     if (effective?.status === 'needs-model')
       throw new VoiceError(
         'model-not-downloaded',
         'Download the offline voice model in voice settings.',
       );
-    if (effective?.status === 'ready') return registry(capability)[effective.id] as T;
+    if (effective?.status === 'ready' && effective.adapter) return effective.adapter;
     throw new VoiceError('unsupported', `No ${capability} engine is available on this device.`);
   }
 
@@ -340,7 +334,7 @@ export function createVoiceRuntime({
     current?.controller.abort();
   });
 
-  const module: Omit<VoiceModule, 'localModel'> = {
+  const module: Omit<VoiceModule, 'modelPackages'> = {
     getTranscriptionStatus: (options) =>
       run(
         options,
@@ -364,7 +358,7 @@ export function createVoiceRuntime({
         await activity.ready;
         activity.signal.throwIfAborted();
         const transcription = await track(
-          resolve<TranscriptionEngine>('transcription', activity.signal, options?.expectedEngine),
+          resolve('transcription', activity.signal, options?.expectedEngine),
         );
         activity.signal.throwIfAborted();
         return await track(
@@ -384,13 +378,13 @@ export function createVoiceRuntime({
     getEngineStatus: (capability, engine, options) =>
       run(
         options,
-        async (signal) => (await registry(capability)[engine]?.status(signal)) ?? 'unsupported',
+        async (signal) => (await engines[engine]?.[capability]?.status(signal)) ?? 'unsupported',
       ),
     getEffectiveEngine: (capability, options) =>
       run(options, async (signal) => (await effectiveEngine(capability, signal))?.id ?? null),
     listVoices: (engine, options) =>
       run(options, async (signal) => {
-        const speech = engines.speech[engine];
+        const speech = engines[engine]?.speech;
         if (!speech) throw new VoiceError('unsupported', `The ${engine} engine cannot speak.`);
         return speech.listVoices(language(), signal);
       }),
@@ -402,9 +396,7 @@ export function createVoiceRuntime({
       try {
         await activity.ready;
         activity.signal.throwIfAborted();
-        const engine = await track(
-          resolve<DictationEngine>('dictation', activity.signal, options?.expectedEngine),
-        );
+        const engine = await track(resolve('dictation', activity.signal, options?.expectedEngine));
         const session = await track(
           engine.start({
             language: dictationLanguage(),
@@ -496,11 +488,7 @@ export function createVoiceRuntime({
           }
         }
         const engine = await track(
-          resolve<SpeechEngine>(
-            'speech',
-            activity.signal,
-            preview?.engine ?? options?.expectedEngine,
-          ),
+          resolve('speech', activity.signal, preview?.engine ?? options?.expectedEngine),
         );
         await track(
           engine.speak({
@@ -607,9 +595,7 @@ export function createVoiceRuntime({
       const activity = claim({ kind: 'transcribing', fileEntryId: null }, signal);
       try {
         await activity.ready;
-        const engine = await track(
-          resolve<TranscriptionEngine>('transcription', activity.signal, expectedEngine),
-        );
+        const engine = await track(resolve('transcription', activity.signal, expectedEngine));
         activity.signal.throwIfAborted();
         if (!engine.transcribePrivate)
           throw new VoiceError('unsupported', 'Private transcription is unavailable.');

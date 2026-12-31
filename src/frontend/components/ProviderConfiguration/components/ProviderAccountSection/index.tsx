@@ -18,13 +18,18 @@ export function ProviderAccountSection({
   account,
   children,
   importPreset,
+  browserPolicy,
   onSignedIn,
   providerId,
   providerName,
 }: {
   account: ProviderConfigurationAccount;
-  children?: (section: ReactNode) => ReactNode;
-  importPreset?: () => Promise<{ id: string } | null>;
+  children?: (
+    section: ReactNode,
+    signIn?: { onPress(): void; busy: boolean; error?: string },
+  ) => ReactNode;
+  browserPolicy?: 'automatic';
+  importPreset?: (signal: AbortSignal) => Promise<{ id: string } | null>;
   onSignedIn?: () => void;
   providerId: string;
   providerName: string;
@@ -36,6 +41,7 @@ export function ProviderAccountSection({
     onSignedIn,
     onBusyChange: account.onBusyChange,
     interactive,
+    browserPolicy,
     importPreset,
   });
   const status = importPreset ? undefined : state.status.data;
@@ -44,11 +50,10 @@ export function ProviderAccountSection({
     <Spinner accessibilityLabel={t('settings.provider.loading')} size="sm" />
   ) : undefined;
 
+  const login = () => void state.login();
+  const error = state.error ? t(`settings.provider.account.errors.${state.error}`) : undefined;
   const section = (
-    <Section
-      footer={state.error ? t(`settings.provider.account.errors.${state.error}`) : undefined}
-      title={t('settings.provider.config.account')}
-    >
+    <Section footer={error} title={t('settings.provider.config.account')}>
       {pending ? (
         <Section.Item
           label={t('settings.provider.account.title', { name: providerName })}
@@ -93,7 +98,7 @@ export function ProviderAccountSection({
             <Section.Item
               disabled={state.busy}
               label={t('settings.provider.account.login', { name: providerName })}
-              onPress={() => void state.login()}
+              onPress={login}
             />
           ) : null}
         </>
@@ -106,7 +111,7 @@ export function ProviderAccountSection({
           )}
           disabled={state.busy}
           label={t('settings.provider.account.login', { name: providerName })}
-          onPress={() => void state.login()}
+          onPress={login}
           testID="provider-account-login"
           trailing={busyIndicator}
         />
@@ -158,5 +163,13 @@ export function ProviderAccountSection({
       ) : null}
     </Section>
   );
-  return children ? children(section) : section;
+  if (!children) return section;
+  // A single login can occupy the host's primary action. Keep multi-step prompts in the section.
+  const canStart =
+    !pending &&
+    !status?.signedIn &&
+    !state.loginPrompt &&
+    !state.loginEvent &&
+    !account.capabilities.enterpriseDomain;
+  return children(section, canStart ? { onPress: login, busy: state.busy, error } : undefined);
 }

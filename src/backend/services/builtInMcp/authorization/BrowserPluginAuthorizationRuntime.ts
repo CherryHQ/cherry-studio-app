@@ -140,13 +140,14 @@ export class BrowserPluginAuthorizationRuntime<
     return this.lifecycle.attemptSignal;
   }
 
-  begin() {
+  begin(owner?: AbortSignal) {
     const signal = this.attemptSignal;
     return this.authorizationQueue.run(async () => {
       signal.throwIfAborted();
       this.project();
       if (this.pending && ['callback', 'review', 'ready'].includes(this.pending.status))
         return this.project();
+      this.lifecycle.bindAttempt(owner, () => this.cancel());
       const registration = this.adapter.getApplication(this.store, signal);
       const application = registration instanceof Promise ? await registration : registration;
       const previousId = await this.store.getCurrentAuthorizationId();

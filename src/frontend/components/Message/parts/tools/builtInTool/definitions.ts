@@ -15,6 +15,22 @@ export type BuiltInToolIconName =
   | 'web';
 
 export const builtInToolIconNames = {
+  history_search: 'fileText',
+  history_read: 'fileText',
+  session_list: 'fileText',
+  session_rename: 'fileEdit',
+  session_set_model: 'fileEdit',
+  session_trash: 'fileEdit',
+  session_restore: 'fileEdit',
+  model_list: 'fileText',
+  provider_list: 'fileText',
+  settings_get: 'fileText',
+  settings_update: 'fileEdit',
+  usage_summary: 'fileText',
+  workspace_get: 'fileText',
+  workspace_set: 'fileEdit',
+  service_connect: 'fileEdit',
+  diagnose_issue: 'web',
   ssh_list_connections: 'fileText',
   ssh_execute: 'code',
   ssh_list_files: 'fileText',

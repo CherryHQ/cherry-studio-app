@@ -1,4 +1,5 @@
 import {
+  VOICE_ENGINE_DEFINITIONS,
   VoiceError,
   type AudioTranscriptionOptions,
   type AudioTranscriptionResult,
@@ -79,12 +80,16 @@ function setup({
   let background: (() => void) | undefined;
   const runtime = createVoiceRuntime({
     engines: {
-      dictation,
-      speech,
-      transcription: {
-        sensevoice: transcription,
-        system: systemTranscription,
-        deepseek: cloudTranscription,
+      system: {
+        dictation: dictation.system,
+        speech: speech.system,
+        transcription: systemTranscription,
+      },
+      sensevoice: { dictation: dictation.sensevoice, transcription },
+      deepseek: {
+        dictation: dictation.deepseek,
+        speech: speech.deepseek,
+        transcription: cloudTranscription,
       },
     },
     preference: {
@@ -321,17 +326,46 @@ test('publishes transcription progress for its file and caller without reviving 
 });
 
 describe('engine choice', () => {
-  test('offline voice needs a downloaded model and never falls back to a network-capable system service', async () => {
-    const local = dictationEngine('needs-model');
-    const system = dictationEngine();
-    const { module } = setup({
-      dictation: { system: system.engine, sensevoice: local.engine },
-      selected: { dictation: 'sensevoice' },
-    });
-    await expect(module.startDictation()).rejects.toMatchObject({ code: 'model-not-downloaded' });
-    expect(system.engine.start).not.toHaveBeenCalled();
-    expect(local.engine.start).not.toHaveBeenCalled();
+  test('a missing system voice never opts the user into a cloud service', async () => {
+    const system = speechEngine('unsupported');
+    const cloud = speechEngine();
+    const runtime = setup({ speech: { system: system.engine, deepseek: cloud.engine } });
+    await expect(runtime.module.getEffectiveEngine('speech')).resolves.toBeNull();
+    expect(cloud.engine.status).not.toHaveBeenCalled();
+    await runtime.dispose();
   });
+
+  test('an unconfigured voice service identifies the provider that blocked the request', async () => {
+    const cloud = speechEngine('needs-service');
+    const runtime = setup({ speech: { deepseek: cloud.engine }, selected: { speech: 'deepseek' } });
+    await expect(runtime.module.speak('Hello')).rejects.toMatchObject({
+      code: 'service-not-configured',
+      provider: VOICE_ENGINE_DEFINITIONS.deepseek.provider,
+    });
+    expect(cloud.engine.speak).not.toHaveBeenCalled();
+    await runtime.dispose();
+  });
+
+  test.each([
+    ['needs-model', 'model-not-downloaded'],
+    ['model-verification-failed', 'model-verification-failed'],
+    ['model-storage-failed', 'model-storage-failed'],
+    ['model-download-failed', 'model-download-failed'],
+  ] as const)(
+    'offline dictation reports %s without falling back to a network service',
+    async (status, code) => {
+      const local = dictationEngine(status);
+      const system = dictationEngine();
+      const { module } = setup({
+        dictation: { system: system.engine, sensevoice: local.engine },
+        selected: { dictation: 'sensevoice' },
+      });
+      await expect(module.startDictation()).rejects.toMatchObject({ code });
+      expect(system.engine.start).not.toHaveBeenCalled();
+      expect(local.engine.start).not.toHaveBeenCalled();
+    },
+  );
+
   test('a missing device default preserves the choice and reports actionable setup', async () => {
     const system = dictationEngine('needs-setup');
     const { module } = setup({
