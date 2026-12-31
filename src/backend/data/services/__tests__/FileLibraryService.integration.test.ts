@@ -323,6 +323,40 @@ describe('file library folders, versions, and workspaces', () => {
     });
   });
 
+  it('refreshes affected creation receipts when an older file version is purged', async () => {
+    const folder = await library.createFolder(null, 'Source');
+    await create(1, { folderId: folder.id });
+    await create(2, { baseFileEntryId: id(1) });
+    database.sqlite
+      .exec(`INSERT INTO creation(id,kind,provider_id,prompt,order_key,created_at,updated_at)
+      VALUES ('take','video','studio','coast','a0',1,1)`);
+    database.sqlite
+      .prepare(`INSERT INTO creation_file_ref(id,file_entry_id,source_id,role,created_at,updated_at)
+      VALUES ('input',?,'take','input',1,1)`)
+      .run(id(1));
+    await library.trashFolder(folder.id);
+    const deletedAt = (await library.folder(folder.id))!.deletedAt!;
+    const changed = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      await library.purge({
+        kind: 'folder',
+        id: folder.id,
+        title: folder.name,
+        size: 10,
+        thumbnailEntryId: null,
+        deletedAt,
+      });
+      expect(changed).toHaveBeenCalledWith(
+        expect.arrayContaining(['/creations', '/creations/take']),
+      );
+      expect(database.sqlite.prepare('SELECT id FROM creation_file_ref').all()).toEqual([]);
+      expect(database.sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'take' }]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it('restores the entire subtree and its history, keeping Session bindings and Agent defaults until purge', async () => {
     const root = await library.createFolder(null, 'Workspace');
     const child = await library.createFolder(root.id, 'Reports');

@@ -6,6 +6,7 @@ import {
   readVideoTask,
   VIDEO_JOB_TYPE,
   VideoIntentSchema,
+  videoJobKey,
   type VideoCheckpoint,
   type VideoIntent,
   type VideoReviewFile,
@@ -41,7 +42,7 @@ function reviewToken(intent: VideoIntent, fingerprint: string) {
 
 export function createVideosModule(deps: VideoDependencies): VideosModule {
   async function admit(input: VideoIntent, checkpoint: VideoCheckpoint, resuming?: string) {
-    const idempotencyKey = `${VIDEO_JOB_TYPE}:${input.intentId}`;
+    const idempotencyKey = videoJobKey(input.intentId);
     storageMutationGate.assertWritable();
     return deps.withWriteTx(async (tx) => {
       storageMutationGate.assertWritable();

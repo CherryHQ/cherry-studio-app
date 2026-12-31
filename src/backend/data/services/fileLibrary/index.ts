@@ -3,12 +3,14 @@ import * as z from 'zod';
 
 import { application } from '@/backend/core/application';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { creationChangePaths } from '@/backend/data/creationChanges';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
 import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionTable,
   agentTable,
+  creationFileRefTable,
   fileEntryTable,
   fileFolderTable,
   libraryFileTable,
@@ -694,6 +696,22 @@ export class FileLibraryService {
             .from(fileEntryTable)
             .where(inArray(fileEntryTable.libraryFileId, fileIds))
         : [];
+      // Resolve affected receipts before the file foreign key removes the only links to them.
+      if (rows.length) {
+        const owners = await tx
+          .selectDistinct({ id: creationFileRefTable.sourceId })
+          .from(creationFileRefTable)
+          .where(
+            inArray(
+              creationFileRefTable.fileEntryId,
+              tx
+                .select({ id: fileEntryTable.id })
+                .from(fileEntryTable)
+                .where(inArray(fileEntryTable.libraryFileId, fileIds)),
+            ),
+          );
+        paths.push(...creationChangePaths(owners.map((item) => item.id)));
+      }
       for (const row of rows) await entries.deleteTx(tx, row.id);
       if (fileIds.length)
         await tx.delete(libraryFileTable).where(inArray(libraryFileTable.id, fileIds));

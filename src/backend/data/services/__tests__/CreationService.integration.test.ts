@@ -2,7 +2,9 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
-import { fileEntryTable } from '@/backend/data/db/schemas';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
+import { fileEntryTable, jobTable } from '@/backend/data/db/schemas';
+import { VIDEO_JOB_TYPE, videoJobKey } from '@/shared/contracts/videos';
 
 import { creationService } from '../creation';
 import { paintingService } from '../painting';
@@ -80,8 +82,15 @@ it('uses board order for surviving file members and does not restore a removed r
 });
 
 it('publishes neither half of a failed write', async () => {
-  db.failWriteTxCommit(new Error('disk full'));
-  await expect(creationService.create(video)).rejects.toThrow('disk full');
+  const changed = jest.fn();
+  const unsubscribe = subscribeDataApiChanges(changed);
+  try {
+    db.failWriteTxCommit(new Error('disk full'));
+    await expect(creationService.create(video)).rejects.toThrow('disk full');
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+  }
   await expect(
     creationService.create({ ...video, files: { ...video.files, output: ['missing'] } }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -145,4 +154,47 @@ it('only attributes a video through a unique confirmed output relationship', asy
   });
   await creationService.create({ ...video, id: 'other' });
   await expect(creationService.findUniqueVideoByOutput('out')).resolves.toBeNull();
+});
+
+it('deletes only the chosen video receipt and its memberships after finalization', async () => {
+  await creationService.create(video);
+  await creationService.create({ ...video, id: 'other' });
+  await db.database.insert(jobTable).values({
+    id: 'active',
+    type: VIDEO_JOB_TYPE,
+    queue: 'generation',
+    idempotencyKey: videoJobKey(video.id),
+    input: {},
+    scheduledAt: 0,
+    status: 'running',
+  });
+  await expect(creationService.deleteVideo(video.id)).rejects.toMatchObject({ code: 'CONFLICT' });
+  db.sqlite.exec("UPDATE job SET status='completed' WHERE id='active'");
+  await creationService.deleteVideo(video.id);
+  await expect(creationService.getById(video.id)).resolves.toBeNull();
+  await expect(creationService.getById('other')).resolves.toMatchObject({
+    files: { input: ['first'], output: ['out'] },
+  });
+  expect(db.sqlite.prepare('SELECT DISTINCT source_id FROM creation_file_ref').all()).toEqual([
+    { source_id: 'other' },
+  ]);
+  expect(db.sqlite.prepare('SELECT count(*) AS n FROM file_entry').get()).toEqual({ n: 3 });
+  expect(db.sqlite.prepare('SELECT id FROM job').all()).toEqual([{ id: 'active' }]);
+});
+
+it('does not let video history orphan a painting or remove an image', async () => {
+  const painting = await paintingService.create({
+    kind: 'video',
+    providerId: 'island',
+    modelId: 'tide',
+    prompt: 'legacy',
+  });
+  await paintingService.replaceOutputs(painting.id, ['out']);
+  await expect(creationService.deleteVideo(painting.id)).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
+  await creationService.create({ ...video, kind: 'image' });
+  await expect(creationService.deleteVideo(video.id)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(creationService.getById(painting.id)).resolves.toMatchObject({ kind: 'video' });
+  await expect(creationService.getById(video.id)).resolves.toMatchObject({ kind: 'image' });
 });

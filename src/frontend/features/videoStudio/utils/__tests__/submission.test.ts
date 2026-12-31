@@ -15,7 +15,8 @@ import {
   restoreTask,
   type Reviewed,
 } from '../submission';
-import { taskState } from '../taskState';
+import { taskState, visibleOutputs } from '../taskState';
+import { versionsFor } from '../versions';
 
 jest.mock('uuid', () => ({ v7: mockRandomUUID, v4: mockRandomUUID }));
 const uniqueModelId = createUniqueModelId('provider', 'model');
@@ -125,8 +126,50 @@ test('partial results remain downloadable and restored tasks are not duplicated'
     files: receipt.files.output,
   });
   expect(taskState(row)).toBe('partial');
+  expect(visibleOutputs(row)).toEqual(receipt.files.output);
   expect(row.canResume).toBe(true);
   const added = restoreTask(board, row, { x: 0, y: 300 });
   expect(restoreTask(added, row, { x: 0, y: 0 }).nodes).toBe(added.nodes);
   expect(recipeFromReceipt(receipt).inputs).toEqual([]);
+});
+
+test('deleting a receipt or its output never restores files from the last completed checkpoint', () => {
+  const row = task(
+    {
+      phase: 'downloading',
+      accountFingerprint: fingerprint,
+      taskId: 'cloud',
+      count: 1,
+      files: receipt.files.output,
+    },
+    'completed',
+  );
+  const missing = { ...receipt, files: { ...receipt.files, output: [] } };
+  expect(taskState(undefined, missing)).toBe('recorded');
+  expect(visibleOutputs(row, missing)).toEqual([]);
+  expect(visibleOutputs(row)).toEqual([]);
+  expect(visibleOutputs(undefined, receipt)).toEqual(receipt.files.output);
+});
+
+test('compare only sibling takes with live output membership, even when prompts match', () => {
+  const submissions = [order(), order(), order()].map((item) => ({
+    ...item,
+    jobId: mockRandomUUID(),
+  }));
+  const next = recordSubmissions(board, submissions);
+  const receipts = new Map<string, Creation>(
+    submissions.map(({ intentId }) => [
+      intentId,
+      { ...receipt, id: intentId, files: { input: [], output: [mockRandomUUID()] } },
+    ]),
+  );
+  const other = draftVideo({ x: 400, y: 400 }, source.recipe);
+  const foreign = { ...other, run: { intentId: receipt.id, jobId: mockRandomUUID() } };
+  const combined = insertNode(next, foreign);
+  receipts.set(receipt.id, { ...receipt, files: { input: [], output: [mockRandomUUID()] } });
+  receipts.delete(submissions[2].intentId);
+  expect(versionsFor(combined, receipts, source.id).map((take) => take.receipt.id)).toEqual(
+    submissions.slice(0, 2).map((item) => item.intentId),
+  );
+  expect(versionsFor(combined, receipts, foreign.id)).toHaveLength(1);
 });

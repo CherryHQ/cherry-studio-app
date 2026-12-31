@@ -1,13 +1,11 @@
-import { Button, useAlert } from '@cherrystudio/ui/components';
+import { Button } from '@cherrystudio/ui/components';
 
 import { useI18n } from '@/frontend/i18n';
-import type { Creation } from '@/shared/data/types/creation';
 import { inputKind } from '@/shared/data/types/videoBoard';
 
 import type { StudioPage } from '../../hooks/useStudioNavigation';
 import type { StudioSession } from '../../hooks/useStudioSession';
 import { mediaForNode } from '../../utils/links';
-import { recipeFromReceipt, recipeFromTask } from '../../utils/submission';
 import { AssetBrowser } from '../AssetBrowser';
 import { AssetDetail } from '../AssetDetail';
 import { ResultActions } from '../ResultActions';
@@ -23,7 +21,6 @@ export function StudioAssets({
   page: Extract<StudioPage, { kind: 'assets' | 'preview' }>;
 }) {
   const { t } = useI18n();
-  const { alert } = useAlert();
   const {
     jobs,
     document: { board },
@@ -33,18 +30,6 @@ export function StudioAssets({
     select,
     reference,
   } = session;
-  function remix(receipt: Creation) {
-    const task = jobs.tasks.get(receipt.id);
-    if (task) return actions.editDraft(recipeFromTask(task));
-    const open = () => actions.editDraft(recipeFromReceipt(receipt));
-    if (!receipt.files.input.length) return open();
-    alert.confirm({
-      title: t('videoStudio.remix'),
-      description: t('videoStudio.rolesMissing'),
-      confirmLabel: t('videoStudio.remix'),
-      onConfirm: open,
-    });
-  }
 
   switch (page.kind) {
     case 'assets':
@@ -70,7 +55,11 @@ export function StudioAssets({
         <AssetDetail
           asset={page.asset}
           onFrame={page.target ? undefined : (asset) => nav.push({ kind: 'preview', asset })}
-          onRemix={page.target || page.reference ? undefined : remix}
+          onRemix={
+            page.target || page.reference
+              ? undefined
+              : (receipt) => actions.remix(receipt, jobs.tasks.get(receipt.id))
+          }
         >
           {!page.target ? <ResultActions session={session} asset={page.asset} /> : null}
           <Button

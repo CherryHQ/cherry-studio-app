@@ -16,7 +16,7 @@ import {
   swapFrames,
 } from '../board';
 import { changeDocument, hasEdits, openDocument } from '../document';
-import { connectNodes, detachInput } from '../links';
+import { connectNodes, detachInput, followVideo } from '../links';
 import { changeMode, inputSlots } from '../recipe';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -166,4 +166,21 @@ test('coalesces one text edit and isolates edits after saving', () => {
   const saved = changeDocument(b, { type: 'saved', fileId: mockRandomUUID(), snapshot: b.board });
   const c = changeDocument(saved, { type: 'edit', board: { ...board, title: 'Seas' }, group });
   expect(changeDocument(c, { type: 'undo' }).board).toBe(b.board);
+});
+
+test('continuing a movie links an explicit source once and leaves the existing clip untouched', () => {
+  const video = { fileId: mockRandomUUID(), media: 'video' as const };
+  const start = emptyBoard('Coast');
+  const point = { x: 80, y: 70 };
+  const extend = followVideo(start, new Map(), video, point, 'extend')!;
+  const edit = followVideo(extend, new Map(), video, point, 'edit')!;
+  expect(edit.nodes).toHaveLength(3);
+  const inputs = [{ role: 'sourceVideo', fileId: video.fileId, nodeId: edit.nodes[0].id }];
+  expect(edit.nodes[1]).toMatchObject({ recipe: { mode: 'extend', inputs } });
+  expect(edit.nodes[2]).toMatchObject({ recipe: { mode: 'edit', inputs } });
+  expect(VideoBoardSchema.safeParse(edit).success).toBe(true);
+  expect(start.nodes).toEqual([]);
+  expect(
+    followVideo(start, new Map(), { ...video, media: 'image' }, point, 'edit'),
+  ).toBeUndefined();
 });
