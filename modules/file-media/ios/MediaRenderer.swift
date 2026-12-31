@@ -43,7 +43,7 @@ enum MediaRenderer {
       let generator = AVAssetImageGenerator(asset: asset)
       generator.appliesPreferredTrackTransform = true
       generator.maximumSize = CGSize(width: job.edge, height: job.edge)
-      generator.requestedTimeToleranceBefore = .zero
+      generator.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 30)
       generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 15)
       return UIImage(cgImage: try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image)
     }

@@ -1,6 +1,14 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
+
+export type VideoPreviewHandle = {
+  /** Pause and read the native presentation time in milliseconds. */
+  freeze(): number | undefined;
+};
 
 export type VideoPreviewProps = {
+  ref?: Ref<VideoPreviewHandle>;
+  suspended?: boolean;
+  layout?: { width: number; height: number; fit: 'contain' | 'cover' };
   uri: string | undefined;
   accessibilityLabel: string;
   fallback: ReactNode;
@@ -10,6 +18,7 @@ export type VideoPreviewProps = {
     inMs: number;
     outMs: number;
     muted: boolean;
+    paused?: boolean;
     onEnd(): void;
   };
   onPosition?(milliseconds: number): void;

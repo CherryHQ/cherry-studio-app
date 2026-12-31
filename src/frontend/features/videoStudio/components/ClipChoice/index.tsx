@@ -13,9 +13,11 @@ export function ClipChoice({
   fileId,
   previous,
   onUse,
+  onTrim,
 }: {
   fileId: string;
   previous?: BoardSequenceItem;
+  onTrim: () => void;
   onUse: (clip: BoardClip) => void;
 }) {
   const { t, format } = useI18n();
@@ -46,6 +48,9 @@ export function ClipChoice({
       </Typography.Description>
       <Button onPress={() => onUse(fullClip(source, previous))} testID="video-clip-accept">
         <Button.Label>{t('videoStudio.useClip')}</Button.Label>
+      </Button>
+      <Button variant="secondary" onPress={onTrim}>
+        <Button.Label>{t('videoStudio.trim')}</Button.Label>
       </Button>
       {retain ? (
         <Button variant="secondary" onPress={() => onUse({ ...retain, fileId })}>

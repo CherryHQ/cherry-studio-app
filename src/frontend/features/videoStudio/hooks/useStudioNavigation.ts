@@ -11,6 +11,8 @@ import type { StudioAsset } from '../utils/assets';
 import type { Proposal } from '../utils/submission';
 
 export type StudioPage =
+  | { kind: 'trim'; fileId: string; replaceId?: string }
+  | { kind: 'playlist' }
   | { kind: 'timeline' }
   | { kind: 'scenes' }
   | { kind: 'pickClip'; replaceId?: string }

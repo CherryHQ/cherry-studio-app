@@ -67,7 +67,11 @@ export function StudioAssets({
         (n) => mediaForNode(n, receipts)?.fileId === page.asset.fileId,
       );
       return (
-        <AssetDetail asset={page.asset} onRemix={page.target || page.reference ? undefined : remix}>
+        <AssetDetail
+          asset={page.asset}
+          onFrame={page.target ? undefined : (asset) => nav.push({ kind: 'preview', asset })}
+          onRemix={page.target || page.reference ? undefined : remix}
+        >
           {!page.target ? <ResultActions session={session} asset={page.asset} /> : null}
           <Button
             onPress={() => {

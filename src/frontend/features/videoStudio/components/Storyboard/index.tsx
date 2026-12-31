@@ -131,7 +131,13 @@ export function Storyboard({
           <Section title={title} key={item.id}>
             {isClip(item) ? (
               <Section.Item
-                label={seconds(format, clipDuration(item) / 1000)}
+                label={[
+                  t('videoStudio.trim'),
+                  seconds(format, clipDuration(item) / 1000),
+                  item.muted ? t('videoStudio.mute') : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
                 description={[
                   seconds(format, item.inMs / 1000),
                   seconds(format, item.outMs / 1000),

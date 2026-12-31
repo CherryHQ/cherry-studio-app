@@ -1,4 +1,4 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState } from '@cherrystudio/ui/components';
 
 import { useI18n } from '@/frontend/i18n';
 
@@ -6,8 +6,11 @@ import type { StudioPage } from '../../hooks/useStudioNavigation';
 import type { StudioSession } from '../../hooks/useStudioSession';
 import type { StudioAsset } from '../../utils/assets';
 import { acceptClip, addScene, newScene } from '../../utils/storyboard';
+import { splitClip } from '../../utils/timeline';
 import { AssetBrowser } from '../AssetBrowser';
 import { ClipChoice } from '../ClipChoice';
+import { ClipEditor } from '../ClipEditor';
+import { Playlist } from '../Playlist';
 import { ScenePicker } from '../ScenePicker';
 import { Storyboard } from '../Storyboard';
 
@@ -16,7 +19,10 @@ export function StudioTimeline({
   page,
 }: {
   session: Pick<StudioSession, 'nav' | 'document' | 'receipts' | 'actions' | 'jobs'>;
-  page: Extract<StudioPage, { kind: 'timeline' | 'scenes' | 'pickClip' | 'clip' }>;
+  page: Extract<
+    StudioPage,
+    { kind: 'timeline' | 'scenes' | 'pickClip' | 'clip' | 'trim' | 'playlist' }
+  >;
 }) {
   const { t } = useI18n();
   const { document, nav, receipts, actions, jobs } = session;
@@ -48,12 +54,31 @@ export function StudioTimeline({
         />
       );
     }
+    case 'playlist':
+      return <Playlist board={board} />;
+    case 'trim':
     case 'clip': {
       const previous = board.sequence.find((item) => item.id === page.replaceId);
       if (page.replaceId && !previous)
         return <ContentState.Error title={t('videoStudio.linkError')} />;
+      if (page.kind === 'trim')
+        return (
+          <ClipEditor
+            fileId={page.fileId}
+            previous={previous}
+            onCommit={(clip, splitAt) => {
+              actions.edit(
+                splitAt === undefined
+                  ? acceptClip(board, clip, previous)
+                  : splitClip(board, clip, splitAt),
+              );
+              nav.showTimeline();
+            }}
+          />
+        );
       return (
         <ClipChoice
+          onTrim={() => nav.push({ ...page, kind: 'trim' })}
           fileId={page.fileId}
           previous={previous}
           onUse={(clip) => {
@@ -78,14 +103,18 @@ export function StudioTimeline({
             if (next.focus) nav.push({ kind: 'video', id: next.focus });
           }}
           onOpen={(node) => nav.push({ kind: 'video', id: node.id })}
-          onClip={(clip) =>
-            nav.push({ kind: 'preview', asset: { fileId: clip.fileId, media: 'video' } })
-          }
+          onClip={(clip) => nav.push({ kind: 'trim', fileId: clip.fileId, replaceId: clip.id })}
           onAdopt={choose}
           onReview={(proposals) => nav.push({ kind: 'review', proposals })}
           undo={document.canUndo ? () => dispatch({ type: 'undo' }) : undefined}
           redo={document.canRedo ? () => dispatch({ type: 'redo' }) : undefined}
-        />
+        >
+          {board.sequence.some((item) => 'fileId' in item) ? (
+            <Button onPress={() => nav.push({ kind: 'playlist' })} testID="video-preview-sequence">
+              <Button.Label>{t('videoStudio.playlist')}</Button.Label>
+            </Button>
+          ) : null}
+        </Storyboard>
       );
   }
 }

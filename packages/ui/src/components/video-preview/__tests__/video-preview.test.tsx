@@ -1,7 +1,8 @@
+import { createRef } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { VideoPreview } from '..';
+import { VideoPreview, type VideoPreviewHandle } from '..';
 
 const mockEvents = new Map<string, (event?: unknown) => void>();
 const mockPlayer = {
@@ -9,6 +10,7 @@ const mockPlayer = {
   play: jest.fn(),
   pause: jest.fn(),
   currentTime: 0,
+  duration: 6,
   muted: false,
 };
 const mockNative = jest.fn();
@@ -68,4 +70,20 @@ test('seeks each clip instance and advances only once at a coincident trim and m
     renderer.update(<VideoPreview {...props} segment={{ ...segment, id: 'two' }} />);
   });
   expect(mockPlayer.play).toHaveBeenCalledTimes(2);
+});
+
+test('resumes a suspended segment in place and freezes to a valid presentation time', async () => {
+  mockNative.mockReturnValue({});
+  const ref = createRef<VideoPreviewHandle>();
+  const segment = { id: 'cut', inMs: 1000, outMs: 6000, muted: false, onEnd: jest.fn() };
+  await act(async () => {
+    renderer = create(<VideoPreview {...props} segment={segment} ref={ref} />);
+  });
+  mockPlayer.currentTime = 3.26;
+  act(() => renderer.update(<VideoPreview {...props} segment={segment} suspended ref={ref} />));
+  expect(mockPlayer.pause).toHaveBeenCalled();
+  act(() => renderer.update(<VideoPreview {...props} segment={segment} ref={ref} />));
+  expect(ref.current?.freeze()).toBe(3260);
+  mockPlayer.currentTime = 6;
+  expect(ref.current?.freeze()).toBe(5999);
 });
