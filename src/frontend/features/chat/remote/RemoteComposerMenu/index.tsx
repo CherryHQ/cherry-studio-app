@@ -75,6 +75,9 @@ export function RemoteComposerMenu({
   const { t } = useI18n();
   const confirmRisk = useConfirmRemoteRiskAction();
   const workspaceRef = useRef<ViewInstance>(null);
+  const configNodesRef = useRef(new Map<string, ViewInstance>());
+  const activeConfigIdRef = useRef<string | null>(null);
+  const activeConfigRowRef = useRef<ViewInstance | null>(null);
 
   const handleToggleBooleanOption = (
     option: Extract<RemoteSessionConfigOption, { type: 'boolean' }>,
@@ -127,9 +130,7 @@ export function RemoteComposerMenu({
             ) : null}
             {configOptions?.map((option) => {
               if (option.type === 'boolean') {
-                const labelValue = t(
-                  option.currentValue ? 'teamAgent.enabled' : 'teamAgent.disabled',
-                );
+                const labelValue = t(option.currentValue ? 'common.enabled' : 'common.disabled');
                 return (
                   <ActionList.Row
                     key={option.configId}
@@ -156,9 +157,21 @@ export function RemoteComposerMenu({
                   value={currentChoice?.name ?? option.currentValue}
                   onPress={
                     canChangeConfigOptions && onSelectConfigOption
-                      ? () => menu.openPanel(`config:${option.configId}`)
+                      ? () => {
+                          activeConfigIdRef.current = option.configId;
+                          activeConfigRowRef.current =
+                            configNodesRef.current.get(option.configId) ?? null;
+                          menu.openPanel(`config:${option.configId}`);
+                        }
                       : undefined
                   }
+                  ref={(node) => {
+                    if (node) configNodesRef.current.set(option.configId, node);
+                    else configNodesRef.current.delete(option.configId);
+                    if (activeConfigIdRef.current === option.configId) {
+                      activeConfigRowRef.current = node;
+                    }
+                  }}
                   testID={`remote-composer-config-${option.configId}`}
                 />
               );
@@ -195,9 +208,15 @@ export function RemoteComposerMenu({
           return (
             <BottomSheet
               onClose={menu.closePanel}
-              onClosed={menu.onPanelClosed}
+              onClosed={() => {
+                if (activeConfigIdRef.current === option.configId) {
+                  activeConfigIdRef.current = null;
+                }
+                menu.onPanelClosed();
+              }}
               open={menu.open}
               presentation="overlay"
+              returnFocusRef={activeConfigRowRef}
               sizes={['medium', 'large']}
               testID={`remote-config-sheet-${option.configId}`}
               title={option.name}

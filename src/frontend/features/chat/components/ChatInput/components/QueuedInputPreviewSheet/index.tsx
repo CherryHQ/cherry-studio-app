@@ -24,6 +24,7 @@ export function useRetainedFocusedItem<T>(item: T | undefined) {
 
 /** Shared large preview sheet frame for local and remote queued chat inputs. */
 export function QueuedInputPreviewSheetFrame({
+  loadingAction,
   open,
   pending,
   presentation,
@@ -35,6 +36,7 @@ export function QueuedInputPreviewSheetFrame({
   onClosed,
   onRemove,
 }: {
+  loadingAction?: 'primary' | 'remove' | 'none';
   open: boolean;
   pending: boolean;
   presentation?: 'default' | 'overlay';
@@ -47,6 +49,8 @@ export function QueuedInputPreviewSheetFrame({
   onRemove: () => void;
 }) {
   const { t } = useI18n();
+  const primaryLoading = pending && (loadingAction === undefined || loadingAction === 'primary');
+  const removeLoading = pending && loadingAction === 'remove';
 
   return (
     <BottomSheet
@@ -64,7 +68,7 @@ export function QueuedInputPreviewSheetFrame({
             <Button
               accessibilityLabel={primaryAction.label}
               disabled={pending}
-              loading={pending}
+              loading={primaryLoading}
               onPress={primaryAction.onPress}
               testID={primaryAction.testID}
             >
@@ -74,6 +78,7 @@ export function QueuedInputPreviewSheetFrame({
           <Button
             accessibilityLabel={t('common.remove')}
             disabled={pending}
+            loading={removeLoading}
             onPress={onRemove}
             variant="ghost"
             testID={removeTestID}
@@ -91,6 +96,7 @@ export function QueuedInputPreviewSheetFrame({
 /** Self-contained focus-retaining preview sheet for queued inputs that do not need extra hook reads. */
 export function QueuedInputPreviewSheet<T>({
   item,
+  loadingAction,
   pending,
   presentation,
   primaryAction,
@@ -101,6 +107,7 @@ export function QueuedInputPreviewSheet<T>({
   onRemove,
 }: {
   item?: T;
+  loadingAction?: 'primary' | 'remove' | 'none';
   pending: boolean;
   presentation?: 'default' | 'overlay';
   primaryAction?: (displayed: T) => QueuedInputPreviewPrimaryAction | undefined;
@@ -115,6 +122,7 @@ export function QueuedInputPreviewSheet<T>({
 
   return (
     <QueuedInputPreviewSheetFrame
+      loadingAction={loadingAction}
       open={open}
       pending={pending}
       presentation={presentation}

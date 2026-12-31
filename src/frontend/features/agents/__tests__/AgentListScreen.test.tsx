@@ -132,9 +132,15 @@ jest.mock('@/frontend/components/Selection', () => ({
   }),
 }));
 jest.mock('@/frontend/data', () => ({ useReorder: () => ({ reorder: jest.fn() }) }));
+const mockUseAgentsApi = jest.fn((_options?: { enabled?: boolean }) => ({
+  agents: [],
+  error: null,
+  isLoading: false,
+  refetch: jest.fn(),
+}));
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentMutations: () => ({ deleteAgents: jest.fn() }),
-  useAgentsApi: () => ({ agents: [], error: null, isLoading: false, refetch: jest.fn() }),
+  useAgentsApi: (options?: { enabled?: boolean }) => mockUseAgentsApi(options),
   useHasReplyingAgentSessions: () => () => false,
 }));
 jest.mock('@/frontend/hooks/useDesktopConnections', () => ({
@@ -191,6 +197,7 @@ describe('AgentListScreen environment switching', () => {
     expect(header.props.title).toBe('MacBook Pro');
     expect(header.props.rightActions).toBeUndefined();
     expect(renderer!.root.findAllByType('Tabs' as never)).toHaveLength(0);
+    expect(mockUseAgentsApi).toHaveBeenLastCalledWith({ enabled: false });
 
     const remoteSection = renderer!.root.findByType('RemoteAgentListSection' as never);
     expect(remoteSection.props.connectionId).toBe('conn-mac');
@@ -217,6 +224,7 @@ describe('AgentListScreen environment switching', () => {
 
     expect(renderer!.root.findAllByType('TeamAgentListSection' as never)).toHaveLength(1);
     expect(renderer!.root.findByType('RouteHeader' as never).props.rightActions).toBeUndefined();
+    expect(mockUseAgentsApi).toHaveBeenLastCalledWith({ enabled: false });
 
     mockChatSource = {
       source: 'local',
@@ -231,5 +239,6 @@ describe('AgentListScreen environment switching', () => {
 
     expect(renderer!.root.findAllByType('LocalAgentList' as never)).toHaveLength(1);
     expect(renderer!.root.findByType('RouteHeader' as never).props.rightActions).toHaveLength(1);
+    expect(mockUseAgentsApi).toHaveBeenLastCalledWith({ enabled: true });
   });
 });

@@ -61,10 +61,10 @@ function TaskList({ connectionId }: { connectionId: string }) {
   useAutoLoadNextPage({
     needsMore: focused && missingAgent,
     hasNextPage: agents.hasNextPage,
-    isFetching: agents.isFetchingNextPage,
+    isFetching: agents.isFetching,
     hasError: agents.isError,
     progress: agents.data,
-    fetchNextPage: agents.fetchNextPage,
+    fetchNextPage: () => agents.fetchNextPage({ cancelRefetch: false }),
   });
   const dates = useMemo(
     () =>

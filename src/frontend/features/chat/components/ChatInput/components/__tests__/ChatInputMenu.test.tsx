@@ -166,6 +166,9 @@ test('keeps workspace selection available in the image-only tools menu', async (
   expect(workspace.address).toEqual({ sessionId: 'image-session' });
   act(() => workspace.onClose());
   expect(menu().open).toBe(true);
+  expect(menu().active).toBe(true);
+  expect(renderer.root.findByType('WorkspaceSheet' as never).props.open).toBe(false);
+  act(() => renderer.root.findByType('WorkspaceSheet' as never).props.onClosed());
   expect(renderer.root.findAllByType('WorkspaceSheet' as never)).toHaveLength(0);
 });
 

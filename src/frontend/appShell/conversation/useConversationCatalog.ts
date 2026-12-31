@@ -3,21 +3,37 @@ import { useEffect, useId, useMemo, useSyncExternalStore } from 'react';
 
 import type {
   AgentRef,
+  Availability,
   CatalogCursor,
   CatalogPage,
-  ConversationRef,
   ConversationListStatus,
+  ConversationPreview,
+  ConversationRef,
+  ConversationSource,
+  Readable,
 } from './contracts';
 import { useConversationSource, useConversationSourceState } from './ConversationSourceBoundary';
 import {
   catalogEventKind,
-  CATALOG_INVALIDATION_DELAY_MS,
   isUnobservedSnapshot,
-  retainLocalCatalogSubscription,
+  retainCatalogSubscription,
 } from './localCatalogSubscription';
 const LOCAL_CATALOG_GC_TIME_MS = 30 * 60_000;
 const SHARED_CATALOG_GC_TIME_MS = 5 * 60_000;
 const SHARED_CATALOG_STALE_TIME_MS = 30_000;
+const emptyPreview: ConversationPreview = {};
+const emptyStatus: Readable<ConversationListStatus | undefined> = {
+  getSnapshot: () => undefined,
+  subscribe: () => () => {},
+};
+const emptyBoolean: Readable<boolean> = {
+  getSnapshot: () => false,
+  subscribe: () => () => {},
+};
+const emptyNumber: Readable<number> = {
+  getSnapshot: () => 0,
+  subscribe: () => () => {},
+};
 
 export function useCatalog<T>(
   key: readonly string[],
@@ -38,15 +54,25 @@ export function useCatalog<T>(
     ? ['conversation-catalog', source.ref, source.catalog.cacheScope ?? source.scope, ...key]
     : ['conversation', source.scope, 'catalog', ...key, consumer];
   const serializedKey = JSON.stringify(queryKey);
-  const agentKey = key[0] === 'sessions' ? key[1] : undefined;
   const retired =
     availability.state === 'disabled' &&
     ['retired', 'needs-repair', 'not-authorized'].includes(availability.reason);
   const active = enabled && availability.state === 'enabled';
-  // Desktop-created conversations have no catalog notification; other catalogs own their policy.
+  const incrementalSyncStore =
+    source.ref.kind === 'desktop' && key[0] === 'sessions'
+      ? (source.catalog.incrementalSyncActive ?? emptyBoolean)
+      : emptyBoolean;
+  const isIncrementalSyncActive = useSyncExternalStore(
+    incrementalSyncStore.subscribe,
+    incrementalSyncStore.getSnapshot,
+    incrementalSyncStore.getSnapshot,
+  );
+  // Desktop-created conversations fall back to periodic polling only when incremental catalog sync is inactive.
   const refetchInterval =
     options.refetchInterval ??
-    (source.ref.kind === 'desktop' && key[0] === 'sessions' ? 15_000 : false);
+    (source.ref.kind === 'desktop' && key[0] === 'sessions' && !isIncrementalSyncActive
+      ? 15_000
+      : false);
   const retainLongLocalCache = isEventDrivenLocal && (key[0] === 'agents' || key[0] === 'sessions');
   const query = useInfiniteQuery({
     queryKey,
@@ -89,28 +115,9 @@ export function useCatalog<T>(
     return shared ? undefined : release;
   }, [queryClient, serializedKey, retired, shared]);
   useEffect(() => {
-    if (!isEventDrivenLocal) return;
-    return retainLocalCatalogSubscription(queryClient, source);
-  }, [isEventDrivenLocal, queryClient, source]);
-  useEffect(() => {
-    if (isEventDrivenLocal) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = source.catalog.subscribe?.((changed, changedAgent) => {
-      if (changed !== kind) return;
-      if (kind === 'sessions' && changedAgent && agentKey && agentKey !== changedAgent) return;
-      timer ??= setTimeout(() => {
-        timer = undefined;
-        void queryClient.invalidateQueries(
-          { queryKey: JSON.parse(serializedKey), exact: true },
-          { cancelRefetch: source.ref.kind === 'team' },
-        );
-      }, CATALOG_INVALIDATION_DELAY_MS);
-    });
-    return () => {
-      unsubscribe?.();
-      clearTimeout(timer);
-    };
-  }, [agentKey, isEventDrivenLocal, source, kind, queryClient, serializedKey]);
+    if (!shared || !source.catalog.subscribe) return;
+    return retainCatalogSubscription(queryClient, source);
+  }, [queryClient, shared, source]);
   const items = useMemo(
     () => (retired ? [] : (query.data?.pages.flatMap((page) => page.items) ?? [])),
     [query.data, retired],
@@ -193,28 +200,43 @@ export function useConversationWorkspaces(agent?: AgentRef) {
   );
 }
 
-const emptyStatus = {
-  getSnapshot: (): ConversationListStatus | undefined => undefined,
-  subscribe: () => () => {},
-};
-const emptySearchSupported = {
-  getSnapshot: (): boolean => false,
-  subscribe: () => () => {},
-};
+function readConversationPreview(
+  source: ConversationSource,
+  ref: ConversationRef,
+  includeDescendants: boolean,
+  availability: Availability,
+  _actionsRevision: number,
+): ConversationPreview {
+  const next = source.catalog.previewSession?.(ref, { includeDescendants });
+  if (!next) return emptyPreview;
+  if (availability.state === 'disabled' && source.ref.kind === 'desktop') {
+    return {
+      ...(next.status ? { status: next.status } : {}),
+      ...(next.rename ? { rename: { ...next.rename, availability } } : {}),
+      ...(next.pin ? { pin: { ...next.pin, availability } } : {}),
+      ...(next.setCompleted ? { setCompleted: { ...next.setCompleted, availability } } : {}),
+      ...(next.remove ? { remove: { ...next.remove, availability } } : {}),
+    };
+  }
+  return next;
+}
 
 export function useConversationPreview(
   ref: ConversationRef,
   { includeDescendants = false }: { includeDescendants?: boolean } = {},
 ) {
   const source = useConversationSource();
-  useConversationSourceState();
-  const searchSupported = source.catalog.searchSupported ?? emptySearchSupported;
-  useSyncExternalStore(
-    searchSupported.subscribe,
-    searchSupported.getSnapshot,
-    searchSupported.getSnapshot,
+  const { availability } = useConversationSourceState();
+  const actionsRevisionStore = source.catalog.sessionActionsRevision ?? emptyNumber;
+  const actionsRevision = useSyncExternalStore(
+    actionsRevisionStore.subscribe,
+    actionsRevisionStore.getSnapshot,
+    actionsRevisionStore.getSnapshot,
   );
-  const preview = source.catalog.previewSession?.(ref, { includeDescendants }) ?? {};
+  const preview = useMemo(
+    () => readConversationPreview(source, ref, includeDescendants, availability, actionsRevision),
+    [actionsRevision, availability, includeDescendants, ref, source],
+  );
   const state = preview.status ?? emptyStatus;
   const status = useSyncExternalStore(state.subscribe, state.getSnapshot, state.getSnapshot);
   return { ...preview, status };
