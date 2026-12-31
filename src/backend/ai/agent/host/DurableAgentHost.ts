@@ -3528,20 +3528,25 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async writeInOrder<T>(
-    { scope, resources }: WriteTarget,
+    targets: WriteTarget[],
     signal: AbortSignal,
     write: () => Promise<T>,
   ) {
-    // A structural write waits for all active resources and becomes a barrier for future ones.
-    const keys = resources.length ? resources.map((resource) => scope + ':' + resource) : [scope];
-    const previous = Promise.all(
-      resources.length
-        ? [scope, ...keys].map((key) => this.workspaceWrites.get(key))
-        : [...this.workspaceWrites].flatMap(([key, tail]) =>
-            key === scope || key.startsWith(scope + ':') ? [tail] : [],
-          ),
-    );
-    const result = previous.then(() => {
+    // Reserve project and plugin writes together so neither queue can overtake the other.
+    const keys: string[] = [];
+    const previous = targets.flatMap(({ scope, resources }) => {
+      if (resources.length) {
+        const paths = resources.map((resource) => scope + ':' + resource);
+        keys.push(...paths);
+        return [scope, ...paths].map((key) => this.workspaceWrites.get(key));
+      }
+      // A structural write waits for all active resources and becomes a barrier for future ones.
+      keys.push(scope);
+      return [...this.workspaceWrites].flatMap(([key, tail]) =>
+        key === scope || key.startsWith(scope + ':') ? [tail] : [],
+      );
+    });
+    const result = Promise.all(previous).then(() => {
       signal.throwIfAborted();
       return write();
     });
@@ -3717,8 +3722,12 @@ export class DurableAgentHost implements AgentProtocol {
         try {
           // Nested Code Mode calls acquire their own slot. Never hold a slot while waiting for them.
           const target = !call.run && resolveWriteTarget(plan, tool, call.input);
+          const connection = target && tool.connectionTarget?.(call.input);
+          const plugin = connection && resolveWriteTarget(plan, connection, call.input);
           const output = target
-            ? await this.writeInOrder(target, call.signal, () => tool.execute(call))
+            ? await this.writeInOrder(plugin ? [target, plugin] : [target], call.signal, () =>
+                tool.execute(call),
+              )
             : await tool.execute(call);
           if (span) {
             const diagnostic = toolResultDiagnostics(tool.ref, output);

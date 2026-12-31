@@ -1,4 +1,5 @@
 import type { ProjectRunner, WorkspaceConnection } from '@/backend/services/runtimePlugins';
+import { RuntimePluginError } from '@/shared/contracts/runtimePlugins';
 
 import { createWorkspaceTool } from '..';
 import { selectTurnTools } from '../../../host/turnToolPolicy';
@@ -48,8 +49,8 @@ function setup(tools: RuntimeTool[], native = true, auto = false) {
         {},
       ).tools
     : [base, ...tools];
-  const [workspace] = bindWorkspaceTargets(targets, selected, guides);
-  return { workspace, execute, github, api };
+  bindWorkspaceTargets(targets, selected, guides);
+  return { workspace: selected[0]!, execute, github, api };
 }
 
 test.each(['ssh_execute', 'ssh_download_file'] as const)(
@@ -79,6 +80,47 @@ test.each(['ssh_execute', 'ssh_download_file'] as const)(
   },
 );
 
+test('plain workspace approvals keep the project identity across plugin changes', () => {
+  const get = plugin('get_me');
+  const plain = setup([]).workspace;
+  const connected = setup([get]).workspace;
+  expect(connected.executionSettingsKey).toBe(plain.executionSettingsKey);
+  expect(connected.sessionApproval?.(input)).toBe(plain.sessionApproval?.(input));
+  expect(
+    connected.sessionApproval?.({ ...input, connection: { name: 'github:get_me' } }),
+  ).toBeUndefined();
+});
+
+test.each([
+  ['mcp_tool_input_invalid', false],
+  ['mcp_tool_write_outcome_unknown', false],
+  ['mcp_tool_write_outcome_unknown', true],
+] as const)(
+  'keeps %s when the shell masks the failure (local save failed: %s)',
+  async (code, saveFailed) => {
+    const write = plugin('add_issue_comment');
+    write.execute = jest
+      .fn()
+      .mockRejectedValue(
+        Object.assign(new Error('private provider text'), { code, retryable: false }),
+      );
+    const { workspace, execute } = setup([write]);
+    execute.mockImplementationOnce(async (_folder, _job, _signal, _files, connection) => {
+      await connection!.request('GET', '/call', new Uint8Array(), signal).catch(() => undefined);
+      if (saveFailed) throw new RuntimePluginError('failed');
+      return { stdout: 'done', stderr: '', exitCode: 0 };
+    });
+    const result = await workspace.execute({
+      ...call,
+      input: { ...input, connection: { name: 'github:add_issue_comment' } },
+    });
+    expect(result.value).toMatchObject(saveFailed ? { code: 'failed' } : { exitCode: 0 });
+    expect(result.failure).toMatchObject({ scope: 'call', error: { code, retryable: false } });
+    expect(JSON.stringify(result)).not.toContain('private provider text');
+    expect(write.execute).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('executes only the approved plugin request once and retains artifacts', async () => {
   const destination = 'Get file contents';
   const file = {
@@ -101,9 +143,6 @@ test('executes only the approved plugin request once and retains artifacts', asy
   expect(workspace.approvalInput?.(command)).toMatchObject({ ...command, destination });
   expect(workspace.sessionApproval?.(command)).toBeUndefined();
   expect(workspace.connectionTarget?.(command)).toBe(remote);
-  expect(workspace.executionSettingsKey).not.toBe(
-    setup([{ ...remote, executionSettingsKey: 'other' }]).workspace.executionSettingsKey,
-  );
   execute.mockImplementationOnce(async (_folder, _job, _signal, _files, connection) => {
     const bytes = new Uint8Array();
     const send = (method: 'GET' | 'POST', path: string) =>
@@ -146,10 +185,30 @@ test.each([
       requiredInstructions,
     );
     await workspace.execute({ ...call, input: command });
-    expect(github).toHaveBeenCalledWith('official', 'grant', 'org/repo', write);
+    expect(github).toHaveBeenCalledWith('official', 'grant', 'org/repo', {
+      read: !write,
+      push: write,
+    });
     expect(execute.mock.calls[0][4]).toBe(api);
   },
 );
+
+test('allows a fetch before push only with the same GitHub account and an admitted read', async () => {
+  for (const read of [
+    plugin('get_file_contents'),
+    { ...plugin('get_file_contents'), executionSettingsKey: 'other' },
+  ]) {
+    const { workspace, github } = setup([plugin('push_files'), read]);
+    await workspace.execute({
+      ...call,
+      input: { ...input, connection: { name: 'push:org/repo' } },
+    });
+    expect(github).toHaveBeenCalledWith('official', 'grant', 'org/repo', {
+      read: read.executionSettingsKey === 'grant',
+      push: true,
+    });
+  }
+});
 
 test('disabled, unbound, redirected, missing, old-client and malformed requests fail before Linux starts', async () => {
   const { workspace, execute } = setup([

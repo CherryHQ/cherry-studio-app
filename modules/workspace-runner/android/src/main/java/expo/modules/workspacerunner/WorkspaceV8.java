@@ -48,7 +48,9 @@ public final class WorkspaceV8 implements AutoCloseable {
       if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
       if (interactive && current != null && hostDigest.equals(host)) {
         bridge.files = files;
-        try (V8Value reply = current.getGlobalObject().invoke("workspaceResume", request)) {
+        V8ValueGlobalObject global = current.getGlobalObject();
+        requireConnectionSupport(global);
+        try (V8Value reply = global.invoke("workspaceResume", request)) {
           if (!(reply instanceof V8ValueBoolean)) throw new IOException("Invalid resume result");
           if (((V8ValueBoolean) reply).asBoolean()) return waitForResult(current);
         }
@@ -63,6 +65,7 @@ public final class WorkspaceV8 implements AutoCloseable {
       V8ValueGlobalObject global = runtime.getGlobalObject();
       global.bind(bridge);
       runtime.getExecutor(files.hostSource()).executeVoid();
+      requireConnectionSupport(global);
       global.invokeVoid("workspaceStart", request);
       return waitForResult(runtime);
     } finally {
@@ -71,6 +74,12 @@ public final class WorkspaceV8 implements AutoCloseable {
         bridge.files = null;
       }
     }
+  }
+
+  // A retained host can predate connections and silently run the command without one.
+  private void requireConnectionSupport(V8ValueGlobalObject global) throws Exception {
+    if (exchange != null && !global.has("workspaceReply"))
+      throw new IOException("Workspace host does not support plugin connections");
   }
 
   private String waitForResult(V8Runtime runtime) throws Exception {

@@ -12,6 +12,7 @@ import {
   connectionSchema,
   findWorkspaceTarget,
   type GithubConnection,
+  type PluginOutput,
 } from './connections';
 
 const schema = z.strictObject({
@@ -130,12 +131,11 @@ export function createWorkspaceTool(
         const folder = await access.library.folder(folderId);
         if (!folder || folder.deletedAt !== null) return error('workspace_unavailable');
       }
-      const artifacts: RuntimeToolResult['artifacts'] = [];
+      const plugin: PluginOutput = { artifacts: [] };
       const request = parsed.data.connection;
-      const target = request && connections && findWorkspaceTarget(connections, request.name);
       const connection =
-        action === 'run' && target && request
-          ? connectWorkspace(request, target, call, github, artifacts)
+        action === 'run' && connections && request
+          ? connectWorkspace(request, connections, call, github, plugin)
           : undefined;
       if (request && !connection)
         return {
@@ -164,40 +164,24 @@ export function createWorkspaceTool(
       } catch (cause) {
         signal.throwIfAborted();
         if (!(cause instanceof RuntimePluginError)) throw cause;
+        let message;
         if (cause.code === 'project-dependencies' && mounted && action === 'npm')
-          return {
-            value: {
-              status: 'error',
-              code: cause.code,
-              message:
-                'The linked project already owns node_modules. No packages were installed. Use the run action with npm install in /workspace to update the project directly. Do not retry the npm shortcut.',
-            },
-            artifacts: [],
-          };
+          message =
+            'The linked project already owns node_modules. No packages were installed. Use the run action with npm install in /workspace to update the project directly. Do not retry the npm shortcut.';
         if (cause.code === 'conflict' && mounted && action === 'run')
-          return {
-            value: {
-              status: 'error',
-              code: 'conflict',
-              message:
-                'The project changed. No Cherry files were published. Inspect current files before deciding how to proceed. Do not replay the command automatically.',
-            },
-            artifacts: [],
-          };
+          message =
+            'The project changed. No Cherry files were published. Inspect current files before deciding how to proceed. Do not replay the command automatically.';
         if (cause.code === 'failed')
-          return {
-            value: {
-              status: 'error',
-              code: cause.code,
-              message:
-                'The phone could not complete the Linux operation. Check the environment and current files before retrying. Do not replay automatically.',
-            },
-            artifacts: [],
-          };
-        return error(cause.code);
+          message =
+            'The phone could not complete the Linux operation. Check the environment and current files before retrying. Do not replay automatically.';
+        return {
+          ...plugin,
+          value: { status: 'error', code: cause.code, ...(message && { message }) },
+        };
       }
       signal.throwIfAborted();
       return {
+        ...plugin,
         value: {
           ...result,
           ...(mounted && projectFiles && action !== 'run' && result.exitCode === 0
@@ -205,7 +189,7 @@ export function createWorkspaceTool(
             : {}),
         },
         artifacts: [
-          ...artifacts,
+          ...plugin.artifacts,
           ...(result.published?.files
             .filter(({ path }) => !path.split('/').includes('.git'))
             .map<RuntimeToolResult['artifacts'][number]>(({ fileEntryId, mediaType, path }) => ({

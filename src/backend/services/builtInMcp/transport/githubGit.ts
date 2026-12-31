@@ -13,6 +13,8 @@ const origin = 'https://github.com';
 const limit = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 
+export type GithubGitAccess = { read: boolean; push: boolean };
+
 function failure(status: number) {
   return {
     status,
@@ -27,9 +29,9 @@ function failure(status: number) {
 // Neither the guest's headers nor an upstream redirect can select a credential destination.
 export function createGithubGitConnection(
   repository: string,
-  push: boolean,
+  access: GithubGitAccess,
   authorizations: PluginClientAuthorizations,
-  resolveGrant: (tool: 'push_files' | 'get_file_contents') => Promise<string>,
+  resolveGrant: (tool: 'push_files' | 'get_file_contents', signal: AbortSignal) => Promise<string>,
 ): WorkspaceConnection {
   if (!/^[a-zA-Z0-9-]+\/[a-zA-Z0-9_.-]+$/.test(repository) || /\/\.{1,2}$/.test(repository))
     throw new PluginError('authorization', 'Invalid GitHub repository.');
@@ -52,13 +54,13 @@ export function createGithubGitConnection(
       const service = match[2];
       const write = service === 'git-receive-pack';
       if (
-        (write && !push) ||
+        !(write ? access.push : access.read) ||
         (name !== repository.toLowerCase() && name !== repository.toLowerCase() + '.git')
       )
         return failure(403);
       signal.throwIfAborted();
       const tool = write ? 'push_files' : 'get_file_contents';
-      const id = await resolveGrant(tool);
+      const id = await resolveGrant(tool, signal);
       const context = await createPluginClientContext('github', id, signal, authorizations);
       const credential = await context.getCredential(signal);
       const headers = new Headers();
@@ -69,7 +71,7 @@ export function createGithubGitConnection(
         'Basic ' + fromByteArray(encoder.encode('x-access-token:' + bearer.slice(7)));
       const type = 'application/x-' + service;
       await context.assertAuthorized();
-      if ((await resolveGrant(tool)) !== id) return failure(403);
+      if ((await resolveGrant(tool, signal)) !== id) return failure(403);
       signal.throwIfAborted();
       const response = await http.request<ArrayBuffer>({
         path: '/' + repository + '.git/' + (discovery ? 'info/refs' : service),

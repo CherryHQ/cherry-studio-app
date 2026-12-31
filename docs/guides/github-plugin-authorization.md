@@ -9,6 +9,9 @@ an application, install a GitHub App, or select an installation's repositories i
 
 A connected `run_workspace` command reuses the active GitHub grant for one repository.
 The Agent needs the enabled GitHub `get_file_contents` tool for reads and `push_files` for pushes.
+A fetch followed by a push in one command requires both tools on the same account.
+Cherry refreshes a cached GitHub catalog when the app's requested tool list changes. The
+first Git operation using a restored catalog confirms tool availability with the service.
 A requested repository creation goes through the plugin's `create_repository` tool when available.
 Direct Git pushes preserve commit IDs. The temporary Git URL rewrite accepts GitHub HTTPS,
 `git@github.com:` and `ssh://git@github.com/` remotes. Git may print a virtual HTTP URL during

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
+import type { GithubGitAccess, PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import type { WorkspaceConnection } from '@/backend/services/runtimePlugins';
+import { normalizeAiErrorSource } from '@/backend/utils/normalizeAiError';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import type { RuntimeTool, RuntimeToolCall, RuntimeToolResult } from '../../runtime';
@@ -10,7 +11,7 @@ export type GithubConnection = (
   serverId: string,
   binding: string,
   repository: string,
-  push: boolean,
+  access: GithubGitAccess,
 ) => WorkspaceConnection;
 
 export const connectionSchema = z.strictObject({
@@ -44,9 +45,8 @@ export function bindWorkspaceTargets(
       tool.ref.capabilityId === 'run_workspace' &&
       tool.connectionTarget,
   );
-  if (!workspace) return tools;
+  if (!workspace) return;
   const plugins = new Map(guides.map((guide) => [guide.serverId, guide.pluginId]));
-  const settings = new Set<string>();
   for (const tool of tools) {
     const { ref } = tool;
     if (
@@ -61,20 +61,7 @@ export function bindWorkspaceTargets(
     const id = plugins.get(ref.serverId);
     if (!id) continue;
     targets.set(id + ':' + ref.rawToolName, tool);
-    settings.add(JSON.stringify([id, ref.serverId, tool.executionSettingsKey]));
   }
-  if (!settings.size) return tools;
-  return tools.map((tool) =>
-    tool === workspace
-      ? {
-          ...tool,
-          executionSettingsKey: JSON.stringify([
-            tool.executionSettingsKey,
-            ...Array.from(settings).sort(),
-          ]),
-        }
-      : tool,
-  );
 }
 
 function gitTarget(name: string) {
@@ -88,18 +75,28 @@ export function findWorkspaceTarget(targets: ReadonlyMap<string, RuntimeTool>, n
   return targets.get(git ? (git.push ? 'github:push_files' : 'github:get_file_contents') : name);
 }
 
+export type PluginOutput = Pick<RuntimeToolResult, 'artifacts' | 'failure'>;
+
 export function connectWorkspace(
   connection: ConnectionInput,
-  target: RuntimeTool,
+  targets: ReadonlyMap<string, RuntimeTool>,
   call: RuntimeToolCall,
   github: GithubConnection | undefined,
-  artifacts: RuntimeToolResult['artifacts'],
+  output: PluginOutput,
 ): WorkspaceConnection | undefined {
-  if (target.ref.source !== 'mcp' || !target.executionSettingsKey) return;
+  const target = findWorkspaceTarget(targets, connection.name);
+  if (target?.ref.source !== 'mcp' || !target.executionSettingsKey) return;
   const git = gitTarget(connection.name);
   if (git) {
     if (connection.input !== undefined) return;
-    return github?.(target.ref.serverId, target.executionSettingsKey, git.repository, git.push);
+    const read = targets.get('github:get_file_contents');
+    return github?.(target.ref.serverId, target.executionSettingsKey, git.repository, {
+      push: git.push,
+      read:
+        read?.ref.source === 'mcp' &&
+        read.ref.serverId === target.ref.serverId &&
+        read.executionSettingsKey === target.executionSettingsKey,
+    });
   }
   const json = safeParseJson(connection.input ?? '{}');
   if (!json.ok) return;
@@ -115,13 +112,26 @@ export function connectWorkspace(
         return { status: 403, type: 'text/plain', body: new Uint8Array() };
       used = true;
       signal.throwIfAborted();
-      const result = await target.execute({
-        input: args.data,
-        turnId: call.turnId,
-        toolCallId: call.toolCallId,
-        signal,
-      });
-      artifacts.push(...result.artifacts);
+      let result;
+      try {
+        result = await target.execute({
+          input: args.data,
+          turnId: call.turnId,
+          toolCallId: call.toolCallId,
+          signal,
+        });
+      } catch (cause) {
+        signal.throwIfAborted();
+        // A script can ignore the HTTP failure. Keep the outcome with the app's tool result.
+        const { code, retryable } = normalizeAiErrorSource(cause);
+        const message =
+          code === 'mcp_tool_write_outcome_unknown'
+            ? 'The plugin write outcome is unknown. Check the service before retrying.'
+            : 'The plugin call failed. Check the operation and connection in Cherry.';
+        output.failure = { scope: 'call', error: { code, retryable, message, origin: 'tool' } };
+        throw cause;
+      }
+      output.artifacts.push(...result.artifacts);
       signal.throwIfAborted();
       return {
         status: 200,

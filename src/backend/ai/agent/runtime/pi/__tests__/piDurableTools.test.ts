@@ -2754,6 +2754,43 @@ describe('durable capability boundary', () => {
     },
   );
 
+  test('blocks a recovered workspace call if its connected plugin account changed', async () => {
+    const execute = jest.fn(async () => ({ value: 'must not run', artifacts: [] }));
+    const workspace = capability({ approval: 'auto', executionSettingsKey: 'folder' });
+    const plugin = capability({
+      ref: { source: 'mcp', serverId: 'server', rawToolName: 'issue_write' },
+      providerName: 'mcp_issue_write',
+      approval: 'auto',
+      executionSettingsKey: 'original',
+    });
+    const extension = createPiDurableToolExtension({
+      name: 'cherry',
+      tools: [workspace, plugin],
+      resolve: async () => ({
+        tool: {
+          ...workspace,
+          connectionTarget: () => ({ ...plugin, executionSettingsKey: 'other' }),
+          execute,
+        },
+        turnId: 'turn',
+      }),
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      await harness.waitForTask(await toolTask(conversation), BACKGROUND_CONTEXT);
+      expect(execute).not.toHaveBeenCalled();
+      expect(
+        JSON.stringify((await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)),
+      ).toContain('Tool settings changed');
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   test('blocks a recovered tool call when the stored and resolved processing engines differ', async () => {
     const execute = jest.fn(async () => ({ value: 'must not run', artifacts: [] }));
     const local = capability({ approval: 'auto', executionSettingsKey: 'sensevoice' });

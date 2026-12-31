@@ -1332,7 +1332,7 @@ export async function prepareResolvedTurn(
       ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
     ]);
   }
-  tools = bindWorkspaceTargets(workspaceTargets, tools, pluginGuides);
+  bindWorkspaceTargets(workspaceTargets, tools, pluginGuides);
   const hasSubagentHistory =
     policy.canUseSubagents && dependencies.store.subagents?.list
       ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0

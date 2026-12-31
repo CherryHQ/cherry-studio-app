@@ -91,8 +91,10 @@ shows the captured folder name and literal arguments. The command runs as Linux 
 A connected run uses the Agent's existing approval mode once. Its manual preview includes the
 destination and operation. An approval remembered for a plain Linux command cannot authorize
 a connected run. Each turn binds the enabled built-in plugin tools after tool policy and workflow
-selection. A change to plugin identity invalidates a pending decision. Native builds without
-the request and reply bridge retain the original command schema.
+selection. Switching the selected plugin account invalidates a pending decision. Unrelated
+plugins leave ordinary workspace approvals intact. Native builds without the request and
+reply bridge retain the original command schema. Both platforms check that the signed host
+can reply before starting or resuming a connected command.
 
 - For a plugin operation, supply `connection` with a `name` such as `github:search_repositories`
   and optional JSON object arguments encoded as a string in `input`, such as `{"query":"game"}`.
@@ -108,7 +110,9 @@ Only a transport mode reaches the native job. The worker exchanges one request a
 time, identified by job and request. Completion and cancellation detach the handler. Commands
 can persist returned data in Linux. Plugin credentials stay in Cherry and never enter the
 guest, its disk, or its installer snapshot. A local failure cannot roll back a remote write.
-Verify remote state after an ambiguous failure.
+Direct and connected writes to the same plugin server share the Agent's write queue. An
+exception from the plugin stays on the tool result even if the shell exits successfully or
+the project fails to save. Verify remote state after an ambiguous failure.
 
 ### Project files
 

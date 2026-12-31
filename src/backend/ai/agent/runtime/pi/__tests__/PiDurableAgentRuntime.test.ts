@@ -100,7 +100,12 @@ import type {
   RuntimeSqlDatabase,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
-import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
+import {
+  laneKey,
+  RuntimeCorruptLaneError,
+  runtimeLane,
+  RuntimeToolDiscoveryError,
+} from '../../durableTypes';
 import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -1547,6 +1552,75 @@ describe('durable human interactions', () => {
             : { kind: 'install', manager: action, packages: args.args },
           expect.anything(),
         );
+      } finally {
+        await observed.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
+
+  test.each(['selected account', 'unrelated plugin', 'temporary discovery failure'])(
+    'rechecks only the selected account after a workspace approval (%s)',
+    async (changed) => {
+      const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+      const plugin: RuntimeTool = {
+        ref: { source: 'mcp', serverId: 'server', rawToolName: 'issue_write' },
+        providerName: 'mcp_issue_write',
+        displayName: 'Edit issue',
+        description: '',
+        inputSchema: { type: 'object', properties: {} },
+        approval: 'ask',
+        executionSettingsKey: 'original',
+        execute: jest.fn(),
+      };
+      const targets = new Map([['github:issue_write', plugin]]);
+      const workspace = createWorkspaceTool(
+        { sharedLinux: () => true, connections: () => true, available: async () => true, execute },
+        {
+          folderId: 'folder',
+          library: {
+            folder: async () => ({
+              id: 'folder',
+              name: 'test',
+              parentId: null,
+              deletedAt: null,
+              updatedAt: 1,
+              createdAt: 1,
+            }),
+          },
+        },
+        'agent',
+        undefined,
+        undefined,
+        targets,
+      );
+      const { runtime, ports } = await start(workspace, {
+        action: 'run',
+        args: ['sh', '-c', 'wget -qO- "$CHERRY_URL"'],
+        connection: { name: 'github:issue_write' },
+      });
+      await runtime.configure(lane, { ...seed.configuration, tools: [workspace, plugin] });
+      const observed = await observe(runtime);
+      try {
+        await runtime.submit(lane, input('workspace-approval'));
+        const pending = await Promise.race([
+          observed.approval.promise,
+          observed.terminal.promise.then(() => {
+            throw new Error('Expected a pending approval');
+          }),
+        ]);
+        await waitForIdle(runtime);
+        if (changed === 'temporary discovery failure') {
+          jest.mocked(ports.resolveTool).mockRejectedValueOnce(new RuntimeToolDiscoveryError());
+        } else {
+          targets.set(changed === 'selected account' ? 'github:issue_write' : 'other:write', {
+            ...plugin,
+            executionSettingsKey: 'changed',
+          });
+        }
+        expect(await runtime.respondApproval(lane, pending.id, 'approve')).toBe(true);
+        await observed.terminal.promise;
+        expect(execute).toHaveBeenCalledTimes(changed === 'selected account' ? 0 : 1);
       } finally {
         await observed.unsubscribe();
         await runtime.close();

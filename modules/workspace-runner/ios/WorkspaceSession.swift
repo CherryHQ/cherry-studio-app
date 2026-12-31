@@ -318,9 +318,17 @@ final class WorkspaceSession {
 
   private func start(_ request: Fields, host: String, reuse: Bool,
                      transport: WorkspaceTransport) throws -> JSContext {
+    // A retained host can predate connections and silently run the command without one.
+    func requireConnectionSupport(_ js: JSContext) throws {
+      if (request["operation"] as? Fields)?["connection"] != nil,
+         js.objectForKeyedSubscript("workspaceReply")?.isUndefined != false {
+        throw WorkspaceError.unavailable
+      }
+    }
     if reuse, let cached = idle, cached.host == host {
       let js = cached.context
       attached = js
+      try requireConnectionSupport(js)
       guard let resume = js.objectForKeyedSubscript("workspaceResume"),
             let accepted = resume.call(withArguments: [request]), js.exception == nil,
             accepted.isBoolean else { throw WorkspaceError.engine }
@@ -414,6 +422,7 @@ final class WorkspaceSession {
     js.evaluateScript(source)
     guard js.exception == nil, let start = js.objectForKeyedSubscript("workspaceStart"), !start.isUndefined
     else { throw WorkspaceError.engine }
+    try requireConnectionSupport(js)
     start.call(withArguments: [request])
     guard js.exception == nil else { throw WorkspaceError.engine }
     return js

@@ -33,7 +33,7 @@ const authorizations = {
 const resolveGrant = jest.fn(async () => 'active');
 const refs = '/org/game.git/info/refs?service=git-upload-pack';
 function github(push = false) {
-  return createGithubGitConnection('Org/Game', push, authorizations, resolveGrant);
+  return createGithubGitConnection('Org/Game', { read: !push, push }, authorizations, resolveGrant);
 }
 beforeEach(() => {
   jest.clearAllMocks();
@@ -86,6 +86,13 @@ test('limits reads to the selected repository and discards untrusted routing dat
   await expect(git.request('GET', refs, empty, signal)).rejects.toThrow();
   expect(mockHttp).toHaveBeenCalledTimes(1);
 });
+test('a push-only connection cannot fetch when the turn did not offer the read tool', async () => {
+  const connection = github(true);
+  expect((await connection.request('GET', refs, empty, signal)).status).toBe(403);
+  expect(mockGrant).not.toHaveBeenCalled();
+  expect(mockHttp).not.toHaveBeenCalled();
+});
+
 test('a git push uses the current OAuth token, preserves pack bytes and never replays a rejected write', async () => {
   mockGrant.mockResolvedValue({ id: 'active', authMethod: 'github_user' });
   const credential = {
@@ -110,7 +117,7 @@ test('a git push uses the current OAuth token, preserves pack bytes and never re
     Authorization: 'Basic ' + Buffer.from('x-access-token:mock-token').toString('base64'),
   });
   expect(new Uint8Array(request.body)).toEqual(new Uint8Array([0, 255]));
-  expect(resolveGrant).toHaveBeenCalledWith('push_files');
+  expect(resolveGrant).toHaveBeenCalledWith('push_files', signal);
   expect(rejectCredential).toHaveBeenCalledWith('active', credential);
   expect(new TextDecoder().decode(response.body)).not.toMatch(/private|token/);
 });
