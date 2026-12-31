@@ -97,11 +97,12 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     expect(api31).toContain('canvas.drawRenderNode(node)');
   });
 
-  test('LiquidBackdropHostView uses intra-frame zero-allocation active host caching, shared backdrop throttling, intersection culling, and first-frame wake', () => {
+  test('LiquidBackdropHostView uses direct bound-consumer dispatch, shared backdrop throttling, intersection culling, and first-frame wake', () => {
     const source = readKotlin('LiquidBackdropHostView.kt');
     expect(source).toContain('computeRelativeOffset');
     expect(source).toContain('hasVisibleAlpha');
-    expect(source).toContain('ACTIVE_HOST_CACHE_WINDOW_MS');
+    expect(source).toContain('forEachBoundConsumer');
+    expect(source).toContain('consumer.currentBackdropHost === host');
     expect(source).toContain('hostStack.removeAt(i)');
     expect(source).not.toContain('val snapshot = ArrayList<LiquidBackdropHostView>');
     expect(source).toContain('BACKDROP_NOTIFY_THROTTLE_MS');
@@ -180,19 +181,36 @@ describe('Android LiquidMaterial GPU performance contract', () => {
     expect(glassSource).toContain('isWaitingForBackdrop');
   });
 
-  test('LiquidBackdropHostView prefers the explicit root host for ACTIVE_BACKDROP_ID and releases its DisplayList when consumers drain', () => {
+  test('LiquidBackdropHostView prefers a non-ancestor explicit root host for ACTIVE_BACKDROP_ID, prevents RenderNode ancestor cycles, and releases its DisplayList when consumers drain', () => {
     const source = readKotlin('LiquidBackdropHostView.kt');
 
     const resolveActive = sliceBetween(
       source,
-      'private fun pruneAndResolveActiveHost():',
-      'internal fun refreshActiveConsumers()',
+      'private fun resolveActiveHostFor(',
+      'private fun resolveHostForConsumer(',
     );
     expect(resolveActive).toContain('val explicitRoot = hosts[ACTIVE_BACKDROP_ID]?.get()');
+    expect(resolveActive).toContain('!isAncestorOf(explicitRoot, view)');
     expect(resolveActive).toContain('return explicitRoot');
+    expect(resolveActive).toContain('!isAncestorOf(candidate, view)');
     expect(resolveActive.indexOf('hosts[ACTIVE_BACKDROP_ID]')).toBeLessThan(
       resolveActive.indexOf('hostStack.lastIndex'),
     );
+
+    const resolveHost = sliceBetween(
+      source,
+      'private fun resolveHostForConsumer(',
+      'internal fun refreshActiveConsumers()',
+    );
+    expect(resolveHost).toContain('isAncestorOf(host, consumer.consumerView)');
+
+    const boundDispatch = sliceBetween(
+      source,
+      'private inline fun forEachBoundConsumer(',
+      'fun hasConsumersForHost(',
+    );
+    expect(boundDispatch).toContain('if (consumer.currentBackdropHost === host)');
+    expect(boundDispatch).toContain('if (id != ACTIVE_BACKDROP_ID)');
 
     const registerHost = sliceBetween(
       source,
@@ -200,6 +218,7 @@ describe('Android LiquidMaterial GPU performance contract', () => {
       'fun unregisterHost(id: String, host: LiquidBackdropHostView)',
     );
     expect(registerHost).toContain('if (id != ACTIVE_BACKDROP_ID)');
+    expect(registerHost).toContain('isAncestorOf(host, consumer.consumerView)');
 
     const onConsumerCountChanged = sliceBetween(
       source,
@@ -210,6 +229,20 @@ describe('Android LiquidMaterial GPU performance contract', () => {
       '!LiquidBackdropRegistry.hasConsumersForHost(id, this)',
     );
     expect(onConsumerCountChanged).toContain('contentNode?.discardDisplayList()');
+
+    const glassDraw = sliceBetween(
+      readKotlin('LiquidGlassSurfaceView.kt'),
+      'private fun drawGlassBackdrop(canvas: Canvas)',
+      'private fun drawAgslGlass(',
+    );
+    expect(glassDraw).toContain('if (LiquidBackdropRegistry.isAncestorOf(host, this))');
+
+    const edgeDraw = sliceBetween(
+      readKotlin('LiquidEdgeBlurView.kt'),
+      'override fun onDraw(canvas: Canvas)',
+      'private fun drawAgslProgressiveBlur(',
+    );
+    expect(edgeDraw).toContain('LiquidBackdropRegistry.isAncestorOf(host, this)');
   });
 
   test('LiquidBackdropHostView preserves scaled visible bounds and LiquidGlassSurfaceView tracks ancestor translation with zero-allocation throttling', () => {
