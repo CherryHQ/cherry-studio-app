@@ -98,6 +98,21 @@ test('a wake lock refusal clears native protection before notifying the active t
   expect(stopped).toHaveBeenCalledWith('start-denied', false, false);
 });
 
+test('a native timeout clears running and protection state, finishes the headless task, and forwards timeout', async () => {
+  const stopped = jest.fn();
+  background.on('stopped', (reason) =>
+    stopped(reason, background.isRunning(), background.isProtected()),
+  );
+  await background.start(hold, options);
+  const taskName = mockNativeStart.mock.calls[0]![0].taskName;
+  const task = mockHeadlessTasks.get(taskName)!;
+  mockNativeListeners.get('protectionChanged')?.({ taskName, protected: true });
+  mockNativeListeners.get('stopped')?.({ taskName, reason: 'timeout' });
+  expect(stopped).toHaveBeenCalledWith('timeout', false, false);
+  await task;
+  expect(mockNativeStop).not.toHaveBeenCalled();
+});
+
 test('a stop arriving before the start promise resolves cannot restore a stale running flag', async () => {
   let finishStart!: () => void;
   mockNativeStart.mockImplementationOnce(
