@@ -107,7 +107,11 @@ can reply before starting or resuming a connected command.
 
 The virtual address is intercepted by the guest network. There is no listening phone port.
 Only a transport mode reaches the native job. The worker exchanges one request and reply at a
-time, identified by job and request. Completion and cancellation detach the handler. Commands
+time, identified by job and request. For Git, this exchange carries the URL path, length,
+two negotiation bytes and response metadata. The plugin configures only the waiting native
+transfer with the authorized headers. The signed host uses a separate binary handle for the
+body. A retained host must support streaming to run a connected Git command.
+Completion and cancellation close the transfer and detach the handler. Commands
 can persist returned data in Linux. Plugin credentials stay in Cherry and never enter the
 guest, its disk, or its installer snapshot. A local failure cannot roll back a remote write.
 Direct and connected writes to the same plugin server share the Agent's write queue. An

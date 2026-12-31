@@ -102,6 +102,19 @@ class WorkspaceRunnerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WorkspaceRunner")
     Events("onWorkspaceRequest")
+    Function("startGit") { key: String, url: String, headers: Map<String, String>, length: Double ->
+      synchronized(lock) {
+        val engine = activeEngine
+        if (disposed || reply?.first != key || worker?.isInterrupted != false ||
+          engine == null || !engine.expectsGit || engine.git != null) false
+        else {
+          val stream = WorkspaceGit(url, headers, length.toLong())
+          engine.git = stream
+          stream.start()
+          true
+        }
+      }
+    }
     Function("reply") { key: String, response: String ->
       synchronized(lock) { reply?.takeIf { it.first == key }?.second?.complete(response) }
       Unit
@@ -166,6 +179,7 @@ class WorkspaceRunnerModule : Module() {
   private fun interrupt() {
     worker?.let {
       it.interrupt()
+      activeEngine?.git?.close()
       activeEngine?.cancel()
     }
   }
@@ -223,12 +237,18 @@ class WorkspaceRunnerModule : Module() {
             channel.restoreBundledAsset(context, hash)
           }.use { files ->
             if (operation?.get("connection") != null) {
-              engine.exchange = WorkspaceV8.Exchange { message -> exchange(id, message) }
+              engine.expectsGit = operation["connection"] == "git"
+              engine.exchange = WorkspaceV8.Exchange { message ->
+                val request = if (message == "git-response") checkNotNull(engine.git).head() else message
+                exchange(id, request)
+              }
             }
             val value = try {
               files.run(engine, mode, JSONObject(installation), operation?.let { JSONObject(it) })
             } finally {
+              engine.expectsGit = false
               engine.exchange = null
+              engine.closeGit()
             }
             reusable = files.canResume()
             val lifecycle = (value as? JSONObject)?.optJSONObject("lifecycle")

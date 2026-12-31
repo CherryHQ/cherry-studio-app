@@ -20,10 +20,16 @@ that command. The saved remote remains unchanged.
 The app rebuilds Git smart HTTP requests to `https://github.com`, rechecks the grant and tool,
 and supplies authentication only on that request. The guest cannot select a redirect, forward
 headers, read the access token, or log in arbitrary GitHub CLI programs. Repository access follows
-the current credential. Each buffered HTTP request or response is bounded to 16 MiB to limit
-binary copies through the mobile runtimes. Use shallow clones when appropriate. Large packs,
-Git LFS and additional submodule repositories require separate handling. An uncertain write
-requires checking upstream state before any retry.
+the current credential. Git streams packs in both directions through Android's OkHttp or
+iOS URLSession. Linux can send a known length or a chunked upload. The app exchanges up to
+64 KiB of binary data per block with the host, with no total pack limit imposed by Cherry.
+The app checks the response status, media type and active grant before releasing the body.
+
+A stalled transfer has an inactivity timeout. A failed stream closes without a successful
+end marker. The command reports an interrupted connection, timeout, rejected grant, upstream
+HTTP status or invalid response type even when Git hides the HTTP error body. Check the remote
+branch before repeating an interrupted push. Git LFS and additional submodule repositories
+require separate handling.
 
 ## Publisher Configuration
 

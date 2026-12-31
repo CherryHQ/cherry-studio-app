@@ -32,6 +32,14 @@ public final class WorkspaceV8 implements AutoCloseable {
   }
   // Assigned for the current command only on the worker, never stored in the guest.
   public Exchange exchange;
+  boolean expectsGit;
+  volatile WorkspaceGit git;
+
+  void closeGit() {
+    WorkspaceGit active = git;
+    git = null;
+    if (active != null) active.close();
+  }
 
   public synchronized void cancel() {
     if (current != null) current.terminateExecution();
@@ -61,7 +69,7 @@ public final class WorkspaceV8 implements AutoCloseable {
       synchronized (this) { current = runtime; }
       if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
       host = hostDigest;
-      bridge = new Bridge(runtime, files, interactive);
+      bridge = new Bridge(this, runtime, files, interactive);
       V8ValueGlobalObject global = runtime.getGlobalObject();
       global.bind(bridge);
       runtime.getExecutor(files.hostSource()).executeVoid();
@@ -78,7 +86,7 @@ public final class WorkspaceV8 implements AutoCloseable {
 
   // A retained host can predate connections and silently run the command without one.
   private void requireConnectionSupport(V8ValueGlobalObject global) throws Exception {
-    if (exchange != null && !global.has("workspaceReply"))
+    if (exchange != null && (!global.has("workspaceReply") || (expectsGit && !global.has("workspaceGitStream"))))
       throw new IOException("Workspace host does not support plugin connections");
   }
 
@@ -117,6 +125,7 @@ public final class WorkspaceV8 implements AutoCloseable {
   }
 
   public static final class Bridge implements AutoCloseable {
+    private final WorkspaceV8 owner;
     private final V8Runtime runtime;
     private WorkspaceFiles files;
     private final boolean online;
@@ -124,7 +133,8 @@ public final class WorkspaceV8 implements AutoCloseable {
     private final ByteBuffer input = ByteBuffer.allocate(65536);
     private int sequence;
 
-    Bridge(V8Runtime runtime, WorkspaceFiles files, boolean online) {
+    Bridge(WorkspaceV8 owner, V8Runtime runtime, WorkspaceFiles files, boolean online) {
+      this.owner = owner;
       this.runtime = runtime;
       this.files = files;
       this.online = online;
@@ -220,6 +230,7 @@ public final class WorkspaceV8 implements AutoCloseable {
     }
 
     @V8Function public boolean workspaceSend(int id, V8ValueArrayBuffer data) {
+      if (id == -1) return owner.git != null && owner.git.send(view(data));
       SocketChannel client = sockets.get(id);
       if (client == null) return false;
       try {
@@ -235,6 +246,13 @@ public final class WorkspaceV8 implements AutoCloseable {
     }
 
     @V8Function public V8ValueArrayBuffer workspaceReceive(int id) throws Exception {
+      if (id == -1) {
+        input.clear();
+        if (owner.git == null) throw new IOException("No active Git transfer");
+        if (owner.git.receive(input) < 0) return null;
+        input.flip();
+        return copy(input);
+      }
       SocketChannel client = sockets.get(id);
       if (client == null) return null;
       try {
@@ -255,6 +273,7 @@ public final class WorkspaceV8 implements AutoCloseable {
     }
 
     @V8Function public void workspaceClose(int id) {
+      if (id == -1) { owner.closeGit(); return; }
       SocketChannel client = sockets.remove(id);
       if (client != null) {
         try { client.close(); } catch (IOException ignored) {}
@@ -262,6 +281,7 @@ public final class WorkspaceV8 implements AutoCloseable {
     }
 
     @Override public void close() {
+      owner.closeGit();
       for (int id : sockets.keySet().toArray(new Integer[0])) workspaceClose(id);
     }
   }

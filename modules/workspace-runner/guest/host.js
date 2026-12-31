@@ -67,6 +67,7 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   let started = false;
   let checkpoint;
   let pending;
+  scope.workspaceGitStream = true;
   scope.workspaceReply = (value) => {
     if (!pending) throw new Error('No pending request');
     const { resolve } = pending;

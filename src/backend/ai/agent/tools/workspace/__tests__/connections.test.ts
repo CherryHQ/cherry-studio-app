@@ -145,8 +145,11 @@ test('executes only the approved plugin request once and retains artifacts', asy
   expect(workspace.connectionTarget?.(command)).toBe(remote);
   execute.mockImplementationOnce(async (_folder, _job, _signal, _files, connection) => {
     const bytes = new Uint8Array();
-    const send = (method: 'GET' | 'POST', path: string) =>
-      connection!.request(method, path, bytes, signal);
+    const send = async (method: 'GET' | 'POST', path: string) => {
+      const result = await connection!.request(method, path, bytes, signal);
+      if (!('status' in result)) throw new Error('Unexpected Git stream');
+      return result;
+    };
     expect((await send('POST', '/call')).status).toBe(403);
     expect((await send('GET', '/other')).status).toBe(403);
     expect(remote.execute).not.toHaveBeenCalled();

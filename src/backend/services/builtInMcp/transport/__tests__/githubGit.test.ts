@@ -1,11 +1,8 @@
 import { createGithubGitConnection } from '../githubGit';
 
-const mockHttp = jest.fn();
 const mockGrant = jest.fn();
 jest.mock('@/backend/services/http', () => ({
-  createHttpClient: ({ baseUrl }: { baseUrl: string }) => ({
-    request: (request: unknown) => mockHttp(baseUrl, request),
-  }),
+  createHttpClient: jest.fn(),
   createFetchBridge: () => jest.fn(),
   isHttpError: () => false,
 }));
@@ -42,12 +39,13 @@ beforeEach(() => {
   credentials.getCredentialGrant.mockResolvedValue({
     credential: { version: 1, token: 'fake-pat' },
   });
-  mockHttp.mockResolvedValue({
-    status: 200,
-    headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
-    data: new Uint8Array([0, 255]).buffer,
-  });
 });
+async function open(git = github(), method: 'GET' | 'POST' = 'GET', path = refs, prefix = empty) {
+  const result = await git.request(method, path, prefix, signal);
+  if (!('verify' in result)) throw new Error('Expected stream');
+  return result;
+}
+
 test('limits reads to the selected repository and discards untrusted routing data before reading a grant', async () => {
   const git = github();
   for (const path of [
@@ -59,41 +57,36 @@ test('limits reads to the selected repository and discards untrusted routing dat
     '//other.org/path',
     refs.replace('game', '%67ame'),
   ]) {
-    expect((await git.request('GET', path, empty, signal)).status).not.toBe(200);
+    expect(await git.request('GET', path, empty, signal)).toMatchObject({
+      status: expect.any(Number),
+    });
   }
-  expect((await git.request('POST', '/org/game/git-receive-pack', empty, signal)).status).toBe(403);
+  expect(await git.request('POST', '/org/game/git-receive-pack', empty, signal)).toMatchObject({
+    status: 403,
+  });
   expect(mockGrant).not.toHaveBeenCalled();
-  expect(mockHttp).not.toHaveBeenCalled();
-  const response = await git.request('GET', refs, empty, signal);
-  expect(response.body).toEqual(new Uint8Array([0, 255]));
-  expect(mockHttp).toHaveBeenCalledWith(
-    'https://github.com',
-    expect.objectContaining({
-      credentials: 'omit',
-      redirect: 'error',
-      method: 'GET',
-      path: '/Org/Game.git/info/refs',
-      query: { service: 'git-upload-pack' },
-      headers: {
-        Authorization: 'Basic ' + Buffer.from('x-access-token:fake-pat').toString('base64'),
-        Accept: '*/*',
-      },
-    }),
+  const stream = await open(git);
+  expect(stream.url).toBe('https://github.com/Org/Game.git/info/refs?service=git-upload-pack');
+  expect(stream.headers).toEqual({
+    Authorization: 'Basic ' + Buffer.from('x-access-token:fake-pat').toString('base64'),
+    Accept: '*/*',
+  });
+  const response = await stream.verify(
+    200,
+    'application/x-git-upload-pack-advertisement; charset=binary',
   );
+  expect(response.status).toBe(200);
   expect(mockGrant).toHaveBeenCalledWith('github', 'active');
   expect(JSON.stringify(response)).not.toContain('fake-pat');
   mockGrant.mockRejectedValueOnce(new Error('credential removed'));
-  await expect(git.request('GET', refs, empty, signal)).rejects.toThrow();
-  expect(mockHttp).toHaveBeenCalledTimes(1);
+  await expect(git.request('GET', refs, empty, signal)).resolves.toMatchObject({ status: 403 });
 });
 test('a push-only connection cannot fetch when the turn did not offer the read tool', async () => {
-  const connection = github(true);
-  expect((await connection.request('GET', refs, empty, signal)).status).toBe(403);
+  expect(await github(true).request('GET', refs, empty, signal)).toMatchObject({ status: 403 });
   expect(mockGrant).not.toHaveBeenCalled();
-  expect(mockHttp).not.toHaveBeenCalled();
 });
 
-test('a git push uses the current OAuth token, preserves pack bytes and never replays a rejected write', async () => {
+test('a git push uses the current OAuth token and never replays a rejected write', async () => {
   mockGrant.mockResolvedValue({ id: 'active', authMethod: 'github_user' });
   const credential = {
     version: 1,
@@ -106,38 +99,64 @@ test('a git push uses the current OAuth token, preserves pack bytes and never re
     account: { id: '13', login: 'user' },
   };
   resolveCredential.mockResolvedValue(credential);
-  mockHttp.mockResolvedValue({ status: 401, data: 'private upstream message' });
-  const slice = Buffer.from([1, 0, 255, 4]).subarray(1, 3);
-  const response = await github(true).request('POST', '/Org/Game/git-receive-pack', slice, signal);
-  expect(mockHttp).toHaveBeenCalledTimes(1);
-  const request = mockHttp.mock.calls[0][1];
+  const request = await open(
+    github(true),
+    'POST',
+    '/Org/Game/git-receive-pack',
+    Uint8Array.of(0, 255),
+  );
+  expect(request.url).toBe('https://github.com/Org/Game.git/git-receive-pack');
+  const response = await request.verify(401, 'private upstream message');
+  expect(response.status).toBe(401);
+  expect(resolveCredential).toHaveBeenCalledTimes(1);
   expect(request.headers).toEqual({
     'Content-Type': 'application/x-git-receive-pack-request',
     Accept: 'application/x-git-receive-pack-result',
     Authorization: 'Basic ' + Buffer.from('x-access-token:mock-token').toString('base64'),
   });
-  expect(new Uint8Array(request.body)).toEqual(new Uint8Array([0, 255]));
   expect(resolveGrant).toHaveBeenCalledWith('push_files', signal);
   expect(rejectCredential).toHaveBeenCalledWith('active', credential);
   expect(new TextDecoder().decode(response.body)).not.toMatch(/private|token/);
 });
 test('stops on a changed binding after credential resolution and filters unrelated responses', async () => {
   resolveGrant.mockResolvedValueOnce('active').mockResolvedValueOnce('other');
-  expect((await github().request('GET', refs, empty, signal)).status).toBe(403);
-  expect(mockHttp).not.toHaveBeenCalled();
-  mockHttp.mockResolvedValue({
-    status: 200,
-    headers: { 'content-type': 'text/html' },
-    data: 'secret',
-  });
-  expect((await github().request('GET', refs, empty, signal)).status).toBe(502);
+  expect(await github().request('GET', refs, empty, signal)).toMatchObject({ status: 403 });
+  const stream = await open();
+  expect((await stream.verify(200, 'text/html')).status).toBe(502);
+  resolveGrant.mockResolvedValueOnce('other');
+  expect((await stream.verify(200, 'application/x-git-upload-pack-advertisement')).status).toBe(
+    403,
+  );
   expect(rejectCredential).not.toHaveBeenCalled();
 });
 
 test('preserves compressed multi-branch fetch negotiation without trusting guest headers', async () => {
-  const data = Uint8Array.of(0x1f, 0x8b, 8, 0);
-  await github().request('POST', '/org/game/git-upload-pack', data, signal);
-  const request = mockHttp.mock.calls[0][1];
+  const request = await open(
+    github(),
+    'POST',
+    '/org/game/git-upload-pack',
+    Uint8Array.of(0x1f, 0x8b),
+  );
   expect(request.headers['Content-Encoding']).toBe('gzip');
-  expect(new Uint8Array(request.body)).toEqual(data);
 });
+
+test.each([
+  [-1, 504, 'timed out'],
+  [0, 503, 'interrupted'],
+  [302, 403, 'redirect refused'],
+  [429, 429, 'HTTP 429'],
+  [502, 502, 'HTTP 502'],
+  [200, 502, 'content type'],
+] as const)(
+  'reports Git failure %i without upstream details or replay',
+  async (status, expected, reason) => {
+    const stream = await open(github(true), 'POST', '/Org/Game/git-receive-pack');
+    const result = await stream.verify(status, 'secret');
+    expect(result.status).toBe(expected);
+    const message = new TextDecoder().decode(result.body);
+    expect(message).toContain(reason);
+    expect(message).toContain('Check the remote branch');
+    expect(message).not.toContain('secret');
+    expect(credentials.getCredentialGrant).toHaveBeenCalledTimes(1);
+  },
+);

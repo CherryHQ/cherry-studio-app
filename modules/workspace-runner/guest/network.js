@@ -17,6 +17,11 @@ function tcpDestination(host) {
 export function linuxNetwork(io) {
   const connections = new Set();
   let exchange;
+  // The worker owns one active authenticated request. Normal TCP sockets are independent.
+  let turn = Promise.resolve();
+  function schedule(serve) {
+    turn = turn.then(serve, serve);
+  }
   return {
     bind(handler) {
       exchange = handler;
@@ -29,7 +34,8 @@ export function linuxNetwork(io) {
     },
     connect({ host, port }, events) {
       if (host === address) {
-        if (port === 80 && exchange) return connectionSocket(events, exchange, connections);
+        if (port === 80 && exchange)
+          return connectionSocket(events, exchange, connections, io, schedule);
         queueMicrotask(() => events.onClose(new Error('No Cherry connection')));
         return { write() {}, pause() {}, resume() {}, end() {}, destroy() {}, buffered: 0 };
       }

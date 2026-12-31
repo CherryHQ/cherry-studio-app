@@ -57,6 +57,8 @@ export interface NativeWorkspaceRunner {
     event: 'onWorkspaceRequest',
     listener: (event: { id: string; key: string; request: string }) => void,
   ): { remove(): void };
+  /** Configure the waiting native HTTP stream. No credentials cross into the Linux host. */
+  startGit?(key: string, url: string, headers: Record<string, string>, length: number): boolean;
   reply?(key: string, response: string): void;
   memoryInfo?(): NonNullable<WorkspaceInstallation['memory']> | null;
   /** Android exposes a seekable copy of a signed app asset at its digest. */

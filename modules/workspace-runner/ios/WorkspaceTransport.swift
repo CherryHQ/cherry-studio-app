@@ -89,10 +89,13 @@ private final class WorkspaceSocket {
 }
 
 final class WorkspaceTransport {
+  var git: WorkspaceGit?
   private var sockets: [Int: WorkspaceSocket] = [:]
   private var sequence = 0
 
   func close() {
+    git?.close()
+    git = nil
     for socket in sockets.values { socket.close() }
     sockets.removeAll()
   }
@@ -127,14 +130,15 @@ final class WorkspaceTransport {
       return sequence
     }
     let send: @convention(block) (Int, JSValue) -> Bool = { [self] id, value in
-      guard let socket = sockets[id], let context = JSContext.current()?.jsGlobalContextRef,
+      guard let context = JSContext.current()?.jsGlobalContextRef,
             let array = JSValueToObject(context, value.jsValueRef, nil) else { return false }
       let length = JSObjectGetArrayBufferByteLength(context, array, nil)
       guard let bytes = JSObjectGetArrayBufferBytesPtr(context, array, nil) else { return false }
-      return socket.send(Data(bytes: bytes, count: length))
+      let data = Data(bytes: bytes, count: length)
+      return (id == -1 ? git?.send(data) : sockets[id]?.send(data)) ?? false
     }
     let receive: @convention(block) (Int) -> JSValue? = { [self] id in
-      guard let data = sockets[id]?.receive(), let context = JSContext.current(),
+      guard let data = id == -1 ? git?.receive() : sockets[id]?.receive(), let context = JSContext.current(),
             let bytes = malloc(max(data.count, 1)) else { return nil }
       data.copyBytes(to: bytes.assumingMemoryBound(to: UInt8.self), count: data.count)
       let array = JSObjectMakeArrayBufferWithBytesNoCopy(context.jsGlobalContextRef, bytes, data.count,
@@ -143,7 +147,12 @@ final class WorkspaceTransport {
       return JSValue(jsValueRef: array, in: context)
     }
     let end: @convention(block) (Int) -> Void = { [self] id in sockets[id]?.end() }
-    let closeSocket: @convention(block) (Int) -> Void = { [self] id in sockets.removeValue(forKey: id)?.close() }
+    let closeSocket: @convention(block) (Int) -> Void = { [self] id in
+      if id == -1 {
+        git?.close()
+        git = nil
+      } else { sockets.removeValue(forKey: id)?.close() }
+    }
     js.setObject(lookup, forKeyedSubscript: "workspaceLookup" as NSString)
     js.setObject(open, forKeyedSubscript: "workspaceOpen" as NSString)
     js.setObject(send, forKeyedSubscript: "workspaceSend" as NSString)

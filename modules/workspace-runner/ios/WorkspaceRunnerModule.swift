@@ -10,6 +10,9 @@ public final class WorkspaceRunnerModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WorkspaceRunner")
     Events("onWorkspaceRequest")
+    Function("startGit") { (key: String, url: String, headers: [String: String], length: Double) -> Bool in
+      self.worker.startGit(key, url, headers, length)
+    }
     Function("reply") { (key: String, response: String) in
       self.worker.reply(key, response)
     }
@@ -77,6 +80,16 @@ private final class WorkspaceWorker: @unchecked Sendable {
   private var disposed = false
   private var waitingKey: String?
   private var answer: String?
+  private var waitingTransport: WorkspaceTransport?
+
+  func startGit(_ key: String, _ url: String, _ headers: [String: String], _ length: Double) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !disposed, waitingKey == key, answer == nil, request?.operation?["connection"] as? String == "git",
+          let transport = waitingTransport, transport.git == nil, thread?.isCancelled == false else { return false }
+    transport.git = WorkspaceGit(url: url, headers: headers, length: length)
+    return transport.git != nil
+  }
 
   func reply(_ key: String, _ value: String) {
     lock.lock()
@@ -86,16 +99,18 @@ private final class WorkspaceWorker: @unchecked Sendable {
     lock.signal()
   }
 
-  private func exchange(_ job: Request, _ message: String) throws -> String {
+  private func exchange(_ job: Request, _ message: String, _ transport: WorkspaceTransport) throws -> String {
     guard let send = job.send, job.operation?["connection"] != nil else { throw WorkspaceError.invalid }
     let key = UUID().uuidString
     lock.lock()
     waitingKey = key
+    waitingTransport = transport
     lock.unlock()
     send(key, message)
     lock.lock()
     defer {
       waitingKey = nil
+      waitingTransport = nil
       answer = nil
       lock.unlock()
     }
@@ -191,7 +206,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
           if session == nil { session = WorkspaceSession() }
           guard !Thread.current.isCancelled, let session else { throw WorkspaceError.unavailable }
           let value = try session.run(job.mode, job.installation, job.operation) {
-            try self.exchange(job, $0)
+            try self.exchange(job, $0, $1)
           }
           if let restart, var output = value as? WorkspaceSession.Fields,
              var lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,

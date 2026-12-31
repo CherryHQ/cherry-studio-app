@@ -167,7 +167,7 @@ final class WorkspaceSession {
   }
 
   func run(_ mode: String, _ installation: Fields, _ operation: Fields?,
-           exchangeRequest: (String) throws -> String) throws -> Any? {
+           exchangeRequest: (String, WorkspaceTransport) throws -> String) throws -> Any? {
     var operation = operation
     var retainContext = false
     defer {
@@ -276,7 +276,13 @@ final class WorkspaceSession {
     let transport = idle?.transport ?? WorkspaceTransport()
     defer { transport.close() }
     let js = try start(request, host: hash, reuse: reuse, transport: transport)
-    let result = try waitForResult(js, exchangeRequest)
+    let result = try waitForResult(js) { message in
+      if message == "git-response" {
+        guard let git = transport.git else { throw WorkspaceError.invalid }
+        return try exchangeRequest(git.head(), transport)
+      }
+      return try exchangeRequest(message, transport)
+    }
     if reuse, result["error"] as? String == "operation", let message = result["message"] as? String {
       return ["exitCode": NSNull(), "stdout": "", "stderr": message, "changes": [Fields]()] as Fields
     }
@@ -320,10 +326,10 @@ final class WorkspaceSession {
                      transport: WorkspaceTransport) throws -> JSContext {
     // A retained host can predate connections and silently run the command without one.
     func requireConnectionSupport(_ js: JSContext) throws {
-      if (request["operation"] as? Fields)?["connection"] != nil,
-         js.objectForKeyedSubscript("workspaceReply")?.isUndefined != false {
-        throw WorkspaceError.unavailable
-      }
+      guard let mode = (request["operation"] as? Fields)?["connection"] as? String else { return }
+      guard js.objectForKeyedSubscript("workspaceReply")?.isUndefined == false,
+            mode != "git" || js.objectForKeyedSubscript("workspaceGitStream")?.toBool() == true
+      else { throw WorkspaceError.unavailable }
     }
     if reuse, let cached = idle, cached.host == host {
       let js = cached.context
@@ -452,8 +458,10 @@ final class WorkspaceSession {
         guard let reply = js.objectForKeyedSubscript("workspaceReply"), !reply.isUndefined else {
           throw WorkspaceError.engine
         }
-        let value = try exchangeRequest(String(response.dropFirst()))
-        reply.call(withArguments: [value])
+        try autoreleasepool {
+          let value = try exchangeRequest(String(response.dropFirst()))
+          reply.call(withArguments: [value])
+        }
         guard js.exception == nil else { throw WorkspaceError.engine }
         continue
       }

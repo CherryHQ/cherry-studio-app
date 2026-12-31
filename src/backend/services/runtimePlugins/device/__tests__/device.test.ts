@@ -462,7 +462,11 @@ test('cancelling a connected command aborts the pending app operation and drops 
     },
     cancel: () => finish.resolve(),
     async execute(id: string) {
-      send({ id, key: 'one', request: JSON.stringify({ method: 'GET', path: '/call', body: '' }) });
+      send({
+        id,
+        key: 'one',
+        request: JSON.stringify({ method: 'GET', path: '/call', body: '' }),
+      });
       await finish.promise;
       return { exitCode: null, stdout: '', stderr: '' };
     },
@@ -488,3 +492,80 @@ test('cancelling a connected command aborts the pending app operation and drops 
   expect(reply).not.toHaveBeenCalled();
   expect(remove).toHaveBeenCalledTimes(1);
 });
+
+test.each(['android', 'ios'] as const)(
+  '%s keeps the authorization and large transfer outside the guest reply',
+  async (platform) => {
+    mockPlatform = platform;
+    const host = platform === 'ios' ? 'ios-jsc' : 'android-v8';
+    let send: (event: { id: string; key: string; request: string }) => void;
+    const startGit = jest.fn(() => true);
+    const remove = jest.fn();
+    const secret = 'never-return-this-header';
+    const replies: string[] = [];
+    const finished = Promise.withResolvers<void>();
+    const verified = Promise.withResolvers<void>();
+    const verify = jest.fn(async () => ({
+      status: 504,
+      type: 'text/plain',
+      body: new TextEncoder().encode('GitHub fetch timed out.'),
+    }));
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({
+      ...binding,
+      configuration: () => ({ ...config, environmentVersion: 1, host }),
+      addListener: (_name: string, listener: typeof send) => {
+        send = listener;
+        return { remove };
+      },
+      startGit,
+      reply(_key: string, value: string) {
+        replies.push(value);
+        (replies.length === 1 ? finished : verified).resolve();
+      },
+      async execute(id: string) {
+        send({
+          id,
+          key: 'open',
+          request: JSON.stringify({
+            method: 'POST',
+            path: '/org/game/git-upload-pack',
+            length: 34 * 1024 ** 2,
+            body: 'AP8=',
+          }),
+        });
+        await finished.promise;
+        send({ id, key: 'check', request: JSON.stringify({ status: -1, type: '' }) });
+        await verified.promise;
+        return { exitCode: 128, stdout: '', stderr: 'RPC failed' };
+      },
+    });
+    const { engine } = getRuntimeDevice()!;
+    const result = await engine.execute(
+      installation,
+      { kind: 'run', project: installation.key, argv: ['git'] },
+      signal,
+      {
+        mode: 'git',
+        async request(_method, _path, prefix) {
+          expect(prefix).toEqual(Uint8Array.of(0, 255));
+          return {
+            url: 'https://github.com/org/game.git/git-upload-pack',
+            headers: { Authorization: secret },
+            verify,
+          };
+        },
+      },
+    );
+    expect(startGit).toHaveBeenCalledWith(
+      'open',
+      'https://github.com/org/game.git/git-upload-pack',
+      { Authorization: secret },
+      34 * 1024 ** 2,
+    );
+    expect(verify).toHaveBeenCalledWith(-1, '');
+    expect(replies.map((v) => JSON.parse(v).status)).toEqual([100, 504]);
+    expect(JSON.stringify(replies)).not.toContain(secret);
+    expect(result.stderr).toContain('GitHub fetch timed out.');
+    expect(remove).toHaveBeenCalledTimes(1);
+  },
+);

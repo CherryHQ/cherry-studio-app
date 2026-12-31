@@ -297,6 +297,7 @@ test('the host supports plugin replies before startup and scopes connections to 
   const { scope, request, result, vm } = hostFixture();
   const run = jest.spyOn(vm, 'exec');
   expect(typeof scope.workspaceReply).toBe('function');
+  expect(scope.workspaceGitStream).toBe(true);
   request.operation.connection = 'tool';
   scope.workspaceStart(request);
   request.projectLength = (await result()).length;
