@@ -8,7 +8,7 @@ import { MAX_PDF_ATTACHMENT_PAGES } from '@/shared/utils/fileAttachmentPolicy';
 import type { ExtractResult } from '../../../../../../modules/pdf-text-extractor';
 
 // Increment when native extraction policy changes. Cached text is disposable, never canonical.
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 const MAX_CACHE_BYTES = 64 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES = 256;
@@ -24,6 +24,10 @@ const resultSchema = (maxPages: number) =>
     ocrError: z.literal(false),
     ocrUnavailable: z.boolean(),
     unrecognizedPages: z.array(z.number().int().min(1).max(maxPages)).max(maxPages),
+    tables: z
+      .array(z.array(z.array(z.string()).max(64)).max(500))
+      .max(50)
+      .optional(),
   });
 
 function directory(): Directory {

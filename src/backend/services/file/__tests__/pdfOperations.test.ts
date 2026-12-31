@@ -1,7 +1,7 @@
 import { File } from 'expo-file-system';
 
 import { extractPdfText, processPdf } from '../../../../../modules/pdf-text-extractor';
-import { inspectPdfFile, type PdfJob, tableFromText, writePdfJob } from '../pdf';
+import { inspectPdfFile, type PdfJob, selectTableRows, tableFromText, writePdfJob } from '../pdf';
 
 jest.mock('../../../../../modules/pdf-text-extractor', () => ({
   extractPdfText: jest.fn(),
@@ -39,6 +39,33 @@ test('offers tabular rows only for consistent column boundaries', () => {
     ['Item', '12.50'],
   ]);
   expect(() => tableFromText('Order  123\nNo clear amount')).toThrow('consistent');
+});
+
+test('prefers native structured tables when valid and falls back to delimited text', () => {
+  expect(
+    selectTableRows({
+      text: 'Unstructured text without delimiters',
+      tables: [
+        [['Single row', 'Ignored']],
+        [
+          ['Item', 'Qty', 'Total'],
+          ['Coffee', '2', '36.00'],
+        ],
+      ],
+    }),
+  ).toEqual([
+    ['Item', 'Qty', 'Total'],
+    ['Coffee', '2', '36.00'],
+  ]);
+  expect(
+    selectTableRows({
+      text: 'Name | Total\nItem | 12.50',
+      tables: [[['Ragged'], ['Row', 'Two']]],
+    }),
+  ).toEqual([
+    ['Name', 'Total'],
+    ['Item', '12.50'],
+  ]);
 });
 
 test('inspectPdfFile verifies saved PDF openability and pageCount using maxPages: 0 without OCR', async () => {

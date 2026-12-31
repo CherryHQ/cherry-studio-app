@@ -2,11 +2,11 @@
 
 Local Expo module used by attachment preparation and Agent file reads. PDFKit (iOS) and PDFBox
 (Android) extract existing text first. A page is rendered for Apple Vision or the bundled ML Kit
-Chinese/Latin recognizer only when it has no usable text, or when it draws an image (including in
-nested forms) and its text is sparse (fewer than 200 letters or digits). A native page number or
-caption therefore cannot suppress recognition of the scanned body, while a text page with a logo or
-figure, or a scan that already carries a text layer, keeps its native text without OCR.
-Recognition does not send page images to an OCR service.
+Chinese/Japanese/Latin recognizers only when it has no usable text, or when it draws an image
+(including in nested forms) and its text is sparse (fewer than 200 letters or digits). A native
+page number or caption therefore cannot suppress recognition of the scanned body, while a text page
+with a logo or figure, or a scan that already carries a text layer, keeps its native text without
+OCR. Recognition does not send page images to an OCR service.
 Normal conversation submission still sends the resulting text to the selected model.
 
 `extractImageText` also recognizes standalone PNG/JPEG/WebP/GIF attachments, using the same native
@@ -45,15 +45,28 @@ text-only models. Painting reference images still require native image input.
   Rendering, parsing and recognition-engine errors still reject partial results. The iOS image
   scan only routes pages: if it cannot parse a page's operators, the page is treated as containing
   images instead of rejecting text PDFKit can read.
-- Recognition follows the resolved app language passed as `language`. iOS selects the matching
-  Vision language first, then English and Chinese. Vision reads with the first language's model, so
-  when that model is not Chinese, automatic language detection lets Chinese lines switch models;
-  without it they are dropped. Android's bundled model reads Chinese and Latin.
-  When the engine cannot read the app language's script (Greek on iOS; Cyrillic, Greek and Japanese
-  on Android), OCR is skipped because the engine would return plausible garbage instead of failing.
+- Recognition follows the resolved app language passed as `language`. iOS resolves script subtags
+  via `Locale.Language.maximalIdentifier`, selects the matching Vision language first, adds up to
+  two additional Vision-supported languages from the device's `Locale.preferredLanguages`, and then
+  appends English and Chinese. Vision reads with the first language's model, so when that model is
+  not Chinese or the device also prefers non-Chinese/non-English languages, automatic language
+  detection lets Vision switch models per line. On iOS 26+, recognition uses Vision's native
+  `RecognizeDocumentsRequest` (`DocumentObservation`) to preserve paragraph order and extract
+  structured tables (`tables` on `ExtractResult`), falling back automatically to
+  `VNRecognizeTextRequest` when a photo or sparse label yields no structured document.
+  Android bundles ML Kit's Chinese and Japanese recognizers (both cover Latin) and routes `Jpan`
+  requests to `JapaneseTextRecognizerOptions` and Chinese/Latin requests to
+  `ChineseTextRecognizerOptions`.
+  When the engine cannot read the app language's script (Greek on iOS; Cyrillic and Greek on
+  Android), OCR is skipped because the engine would return plausible garbage instead of failing.
   Pages with images are listed in `unrecognizedPages` and `ocrUnavailable` is set; a document left
-  without text fails as `document-ocr-unsupported`. A document in another unsupported script attached
-  under a supported app language is not detected.
+  without text fails as `document-ocr-unsupported`. A document in another unsupported script
+  attached under a supported app language is not detected.
+- `getOcrCapabilities(language?)` exposes runtime facts about the device's on-device OCR engine
+  (`engine`, `supportedScripts`, `supportedLanguages`, `supportsLanguage`,
+  `supportsDocumentStructure`, `supportsAutoLanguageDetection`) so settings UI and backend services
+  inspect real OS/build support instead of guessing. Older native clients without this bridge method
+  fall back conservatively to their shipped capabilities.
 - Results keep page order with blank-line separators, without writing a new PDF or adding library
   entries. OCR supplies visual reading order on mixed pages; native lines missing from that output
   are appended, with whitespace/punctuation-insensitive duplicate suppression. This is text
@@ -94,12 +107,12 @@ hit reports nothing.
 
 ## Integration
 
-iOS links the system Vision framework. Android uses
-`com.google.mlkit:text-recognition-chinese:16.0.1`, which recognizes both Chinese and Latin and
-includes its model in the installation package. No first-use model download is needed, and devices
-without Google Play services work. For the arm64-v8a package this adds about 11 MB of native
-library (stored uncompressed), 2.4 MB of models and 1 MB of classes before R8, measured from the
-published AARs (`text-recognition-bundled-common` 17.0.0 and `text-recognition-chinese` 16.0.1).
+iOS links the system Vision framework (using `RecognizeDocumentsRequest` on iOS 26+ with fallback
+to `VNRecognizeTextRequest` on iOS 17–18 and non-document photos). Android bundles
+`com.google.mlkit:text-recognition-chinese:16.0.1` and
+`com.google.mlkit:text-recognition-japanese:16.0.1`, which share `text-recognition-bundled-common`
+and include their models in the installation package so Chinese, Japanese, and Latin work offline
+on first use without Google Play services.
 
 This changes the native bridge and requires a new development client. Installing JS dependencies
 or publishing an OTA update alone cannot enable OCR. See [Local EAS Builds](../../docs/guides/local-builds.md) and
