@@ -462,7 +462,18 @@ describe('buildAgentSystemPrompt', () => {
     const guidance = mounted.initialInstructions.find(
       (item) => item.key === 'workspace:guidance',
     )?.text;
-    expect(guidance).toContain('Work directly in /workspace');
+    expect(guidance).toContain('under /workspace');
+    expect(guidance).toContain('run as root');
+    expect(guidance).toContain('phone network');
+    const standalone = prepareAgentPrompt({
+      ...chat,
+      canSelectWorkspace: true,
+      tools: [{ ...linux, deferred: true, inputSchema: { properties: { action: {}, args: {} } } }],
+    });
+    expect(standalone.instructions).not.toContain('select a folder');
+    expect(
+      standalone.initialInstructions.find((item) => item.key === 'workspace:guidance')?.text,
+    ).toContain('No Cherry folder is mounted');
     expect(guidance).toContain('workspace=write');
     expect(guidance).toContain('published.files');
     expect(guidance).not.toContain('pass exact revisions');

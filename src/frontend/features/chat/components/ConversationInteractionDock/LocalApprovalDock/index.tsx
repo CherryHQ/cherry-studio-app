@@ -2,6 +2,7 @@ import { InteractionCard, ContentState, Typography } from '@cherrystudio/ui/comp
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 
+import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import { canRememberWorkspaceApproval } from '@/shared/contracts/runtimePlugins';
 import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
@@ -54,6 +55,7 @@ export function LocalApprovalDock({
   subtitle,
 }: LocalApprovalDockProps) {
   const { t } = useI18n();
+  const runtime = useBackendModule('runtimePlugins');
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
   const [response, setResponse] = useState<{ approvalId?: string; choice: ApprovalChoice | null }>({
     approvalId: approval?.approvalId,
@@ -89,7 +91,9 @@ export function LocalApprovalDock({
       ? workspaceInput.action
       : undefined;
   const operation = workspaceInput && typeof workspaceInput === 'object' ? workspaceInput : null;
-  const root = !!operation && 'action' in operation && operation.action === 'root';
+  const availability = operation ? runtime.availability() : undefined;
+  const shared = availability?.status === 'supported' && availability.sharedLinux;
+  const action = operation && 'action' in operation ? operation.action : undefined;
   const workspace = operation && 'workspace' in operation ? operation.workspace : undefined;
   const writesProject = workspace === 'write';
   const approveLabel =
@@ -129,17 +133,22 @@ export function LocalApprovalDock({
   };
 
   let scopeHint = consentText;
-  if (root || writesProject) {
-    const accessHint = writesProject
-      ? t('chat.tool.approval.writeProjectHint')
-      : t('chat.tool.approval.readProjectHint');
-    scopeHint = root ? t('chat.tool.approval.guestRootHint') + ' ' + accessHint : accessHint;
+  if (shared) {
+    const hints = [t('chat.tool.approval.linuxHint')];
+    if (action === 'npm' || action === 'pip') hints.push(t('chat.tool.approval.installHint'));
+    else if (writesProject) hints.push(t('chat.tool.approval.writeProjectHint'));
+    else if (
+      workspace !== 'private' &&
+      operation &&
+      !('inputs' in operation) &&
+      !('output' in operation)
+    )
+      hints.push(t('chat.tool.approval.readProjectHint'));
+    scopeHint = hints.join(' ');
   } else if (workspaceAction) {
     scopeHint =
       workspaceAction === 'run'
-        ? workspace === 'private'
-          ? t('chat.tool.approval.offlineHint')
-          : t('chat.tool.approval.readProjectHint')
+        ? t('chat.tool.approval.offlineHint')
         : t('chat.tool.approval.installHint');
   }
   const hasBody = Boolean(
@@ -153,9 +162,7 @@ export function LocalApprovalDock({
         <ContentStack gap="control">
           <InteractionCard.Action
             disabled={!canDecide || !effectiveCanApprove}
-            label={
-              workspaceAction || root || writesProject ? t('chat.tool.approval.once') : approveLabel
-            }
+            label={workspaceAction || writesProject ? t('chat.tool.approval.once') : approveLabel}
             loading={response.choice === 'once'}
             onPress={() => void submit('once')}
             testID="tool-approval-approve"

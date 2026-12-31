@@ -32,7 +32,6 @@ export type WorkspaceOperation = {
       argv: string[];
       files: { name: string; text: string }[];
       mount?: WorkspaceMount;
-      root?: boolean;
     }
   | { kind: 'extend' }
   | { kind: 'install'; manager: 'pip' | 'npm'; packages: string[]; registry: string }
@@ -48,7 +47,7 @@ export interface NativeWorkspaceRunner {
   execute(
     id: string,
     installation: WorkspaceInstallation,
-    operation: WorkspaceOperation,
+    operation: WorkspaceOperation & { environmentVersion?: 1 },
   ): Promise<{
     exitCode: number | null;
     stdout: string;

@@ -12,8 +12,7 @@ const Selection = z.strictObject({
   plugins: RuntimePluginPinSchema.array().min(1),
 });
 
-// The app offers registry package names with optional versions. Source URLs, local paths and
-// installer options are not dependency names. Only a separate approved install can use the network.
+// The npm and pip shortcuts take registry package names. Use a Linux command for other sources.
 const npmPackage = /^(?:@[\w.-]+\/)?[\w][\w.-]*(?:@[~^<>=*\w.+| -]+)?$/;
 const pipPackage =
   /^[a-z\d][\w.-]*(?:\[[\w.,-]+\])?(?:(?:===|==|!=|~=|<=|>=|<|>)[\w.*!+-]+(?:,(?:===|==|!=|~=|<=|>=|<|>)[\w.*!+-]+)*)?$/i;
@@ -22,14 +21,13 @@ export const ProjectJob = z.discriminatedUnion('kind', [
     .strictObject({
       kind: z.literal('run'),
       workspace: z.enum(['read', 'write']).optional(),
-      root: z.boolean().optional(),
       argv: z
         .array(z.string().refine((value) => !value.includes('\0')))
         .min(1)
         .refine((args) => !!args[0]),
       files: z.array(z.strictObject({ name: z.string().min(1), text: z.string() })),
     })
-    .refine((job) => (job.workspace ? !job.files.length : !job.root)),
+    .refine((job) => !job.workspace || !job.files.length),
   z
     .strictObject({
       kind: z.literal('install'),
@@ -60,7 +58,7 @@ export type ProjectResult = {
 export interface ProjectRunner {
   /** Device support only. Does not read a project or start Linux. */
   supported?(): boolean;
-  supportsProjectMount?(): boolean;
+  sharedLinux?(): boolean;
   available(signal: AbortSignal): Promise<boolean>;
   execute(folderId: string | null, job: ProjectJob, signal: AbortSignal): Promise<ProjectResult>;
 }

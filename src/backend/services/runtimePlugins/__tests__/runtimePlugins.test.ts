@@ -65,7 +65,6 @@ function setup(restore?: (hash: string) => Promise<void>) {
         execute,
         target,
         fingerprint,
-        supportsProjectMount: true,
         sharedLinux,
       },
     });
@@ -105,13 +104,12 @@ describe('Cherry project mount', () => {
   test('forwards only the selected folder and returns published receipts without slots or file URIs', async () => {
     const { runtime, execute, requests } = setup();
     execute.mockResolvedValueOnce(result);
-    const saved = await runtime.execute('orders', { ...job, root: true }, signal);
+    const saved = await runtime.execute('orders', job, signal);
     expect(openWorkspaceFiles).toHaveBeenCalledWith('orders', expect.anything());
     const operation = execute.mock.calls[0]![1];
     expect(operation).toMatchObject({
       kind: 'run',
       argv: job.argv,
-      root: true,
       mount: { entries: tree.entries, sources: tree.sources, writable: true },
     });
     const exchange = directory + '/projects/' + operation.project + '/exchange';
@@ -188,7 +186,7 @@ describe('Cherry project mount', () => {
     });
   });
 
-  test('rejects mixed installer, legacy file, and privileged operations before opening Linux', async () => {
+  test('rejects mixed mounts and obsolete privilege flags before opening Linux', async () => {
     const { runtime, execute } = setup();
     for (const input of [
       { ...job, workspace: undefined, root: true },

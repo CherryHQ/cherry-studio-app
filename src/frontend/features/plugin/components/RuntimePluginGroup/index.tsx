@@ -128,7 +128,14 @@ export function RuntimePluginGroup() {
         ? t('plugins.runtime.installing')
         : t('plugins.runtime.preparing');
   return (
-    <Section title={t('plugins.runtime.title')} footer={t('plugins.runtime.summary')}>
+    <Section
+      title={t('plugins.runtime.title')}
+      footer={t(
+        availability.status === 'supported' && availability.sharedLinux
+          ? 'plugins.runtime.sharedSummary'
+          : 'plugins.runtime.summary',
+      )}
+    >
       {!catalog && !isError ? <ContentState.Loading title={t('plugins.loading')} /> : null}
       {failure || isError ? (
         <ContentState.Error

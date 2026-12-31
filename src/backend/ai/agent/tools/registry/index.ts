@@ -128,7 +128,8 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     capabilities: ['run_workspace'],
     delegated: false,
     async create({ fileAccess, services, workspaceName, agentId }) {
-      if (!workspaceName || !fileAccess.folderId || !services.projects) return [];
+      if (!services.projects) return [];
+      if (fileAccess.folderId ? !workspaceName : !services.projects.sharedLinux?.()) return [];
       try {
         if (!(await services.projects.available(new AbortController().signal))) return [];
       } catch {

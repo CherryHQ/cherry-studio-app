@@ -48,6 +48,8 @@ function createComposerExpansionMock() {
 let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
 
+const mockRuntimeAvailability = jest.fn(() => ({ status: 'supported', sharedLinux: true }));
+
 const mockChild = {
   id: 'child',
   originId: 'parent-answer',
@@ -81,6 +83,7 @@ jest.mock('../../../runtime/localConversationView', () => ({
 }));
 
 jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ availability: mockRuntimeAvailability }),
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
@@ -357,28 +360,30 @@ it.each(['run', 'npm', 'pip'])(
 
 it.each([
   ['run', 'write', 'writeProjectHint'],
-  ['root', 'read', 'readProjectHint'],
-  ['root', 'write', 'writeProjectHint'],
-])('discloses %s %s access and only offers one-time consent', async (action, workspace, hint) => {
-  const test = fixture();
-  test.update({
-    ...test.snapshot,
-    interactions: [
-      { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
-    ],
-  });
-  test.read.mockResolvedValue({
-    kind: 'json',
-    complete: true,
-    value: { action, workspace, args: ['process'] },
-  });
-  await renderHost(test);
-  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
-  expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
-  const content = JSON.stringify(renderer.toJSON());
-  expect(content).toContain('chat.tool.approval.' + hint);
-  expect(content.includes('chat.tool.approval.guestRootHint')).toBe(action === 'root');
-});
+  ['run', 'read', 'readProjectHint'],
+])(
+  'discloses %s %s shared Linux access and limits write consent',
+  async (action, workspace, hint) => {
+    const test = fixture();
+    test.update({
+      ...test.snapshot,
+      interactions: [
+        { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
+      ],
+    });
+    test.read.mockResolvedValue({
+      kind: 'json',
+      complete: true,
+      value: { action, workspace, args: ['process'] },
+    });
+    await renderHost(test);
+    expect(queryByTestID('tool-approval-session').length > 0).toBe(workspace === 'read');
+    expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
+    const content = JSON.stringify(renderer.toJSON());
+    expect(content).toContain('chat.tool.approval.' + hint);
+    expect(content).toContain('chat.tool.approval.linuxHint');
+  },
+);
 
 it('keeps workspace file publication and other tools one-shot', async () => {
   const test = fixture();

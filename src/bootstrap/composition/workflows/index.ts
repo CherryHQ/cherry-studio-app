@@ -514,6 +514,8 @@ export function createBackend(
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
     infrastructure.agentHostDependencies.configureProjects({
+      supported: () => getRuntimePlugins().projects.supported?.() ?? false,
+      sharedLinux: () => getRuntimePlugins().projects.sharedLinux?.() ?? false,
       available: (signal) => getRuntimePlugins().projects.available(signal),
       execute: (folderId, job, signal) =>
         getRuntimePlugins().projects.execute(folderId, job, signal),

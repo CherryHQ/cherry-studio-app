@@ -2,7 +2,7 @@ import { createWorkspaceTool } from '..';
 import type { RuntimeJsonValue } from '../../../runtime';
 
 const id = '02254af9-0c88-4358-a0cb-b1d192c79260';
-function setup(supportsProjectMount = false) {
+function setup(sharedLinux = false, folderId: string | null = 'a') {
   const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'total: 30', stderr: '' }));
   const write = jest.fn(async () => ({ value: { status: 'created' }, artifacts: [] }));
   const access = {
@@ -16,7 +16,7 @@ function setup(supportsProjectMount = false) {
         deletedAt: null,
       })),
     },
-    folderId: 'a',
+    folderId,
     resolveRead: jest.fn(async () => id),
   };
   const file = { fileEntryId: id, revision: 7, name: 'input.csv', size: 5, mediaType: 'text/csv' };
@@ -25,7 +25,7 @@ function setup(supportsProjectMount = false) {
     readAsBytes: jest.fn(async () => new TextEncoder().encode('10,20')),
   };
   const tool = createWorkspaceTool(
-    { available: async () => true, execute, supportsProjectMount: () => supportsProjectMount },
+    { available: async () => true, execute, sharedLinux: () => sharedLinux },
     access,
     files,
     {
@@ -70,28 +70,46 @@ test('uses the linked project directly without copying attachments and keeps pri
   );
 });
 
-test.each([
-  ['run', 'write'],
-  ['root', 'read'],
-  ['root', 'write'],
-])('%s %s requires a fresh decision even for a fixed probe', async (action, workspace) => {
+test('Linux root is implicit with ordinary run approval and no privileged action', async () => {
   const { tool, call, execute } = setup(true);
-  const input = { action, args: ['id'], workspace };
-  expect(tool.requiresApproval?.(input)).toBe(true);
-  expect(tool.sessionApproval?.(input)).toBeUndefined();
+  const input = { action: 'run', args: ['id'] };
+  expect(tool.inputSchema).toMatchObject({
+    properties: { action: { enum: ['run', 'npm', 'pip'] } },
+  });
+  expect(tool.requiresApproval?.(input)).toBe(false);
+  expect(tool.sessionApproval?.(input)).toMatchObject({ explicit: false });
   expect(tool.checkTurnAccess?.(input, 'turn')).toBeUndefined();
   await tool.execute({ ...call, input });
   expect(execute).toHaveBeenCalledWith(
     'a',
-    {
-      kind: 'run',
-      workspace,
-      argv: ['id'],
-      files: [],
-      ...(action === 'root' ? { root: true } : {}),
-    },
+    { kind: 'run', workspace: 'read', argv: ['id'], files: [] },
     call.signal,
   );
+  const write = { ...input, workspace: 'write' };
+  expect(tool.requiresApproval?.(write)).toBe(true);
+  expect(tool.sessionApproval?.(write)).toBeUndefined();
+  await expect(
+    tool.execute({ ...call, input: { action: 'root', args: ['id'] } }),
+  ).resolves.toMatchObject({ value: { code: 'invalid_input' } });
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+test('unlinked chats can download to Linux without authorizing a Cherry mount', async () => {
+  const { tool, call, execute, access } = setup(true, null);
+  const input = { action: 'run', args: ['wget', 'https://example.org/data'] };
+  await tool.execute({ ...call, input });
+  expect(tool.sessionApproval?.(input)).toBeDefined();
+  expect(execute).toHaveBeenCalledWith(
+    null,
+    { kind: 'run', argv: input.args, files: [] },
+    call.signal,
+  );
+  expect(access.library.folder).not.toHaveBeenCalled();
+  await expect(
+    tool.execute({ ...call, input: { ...input, workspace: 'write' } }),
+  ).resolves.toMatchObject({ value: { code: 'invalid_input' } });
+  await expect(tool.execute(call)).resolves.toMatchObject({ value: { code: 'invalid_input' } });
+  expect(execute).toHaveBeenCalledTimes(1);
 });
 
 test('returns version receipts and file artifacts directly from a successful mounted command', async () => {

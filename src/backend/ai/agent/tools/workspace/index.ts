@@ -43,17 +43,13 @@ const schema = z.strictObject({
     ),
 });
 
+const standaloneSchema = schema.pick({ action: true, args: true });
 const projectSchema = schema.extend({
-  action: z
-    .enum(['run', 'root', 'npm', 'pip'])
-    .describe(
-      'Use run normally. Only request root for a command that requires administrator privileges inside Linux.',
-    ),
   workspace: z
     .enum(['read', 'write', 'private'])
     .optional()
     .describe(
-      'run and root default to read at /workspace. Use write to save changed files and new directories on success. For run only, private uses /data/project without Cherry files.',
+      'run defaults to read. The working directory is /data/project. Read the linked folder at /workspace. Use write to work in /workspace and publish on success. Use private to omit the mount.',
     ),
   inputs: schema.shape.inputs.describe(
     'Optional individual UTF-8 imports instead of the linked project. Omit for project files. Only for run without workspace.',
@@ -87,24 +83,32 @@ export function createWorkspaceTool(
   writer: Pick<RuntimeTool, 'execute'>,
   agentId?: string,
 ): RuntimeTool {
-  const projectAccess = projects.supportsProjectMount?.() === true;
+  const shared = projects.sharedLinux?.() === true;
+  const projectAccess = shared && !!access.folderId;
+  // Once the guest can replace system binaries, argv alone cannot establish a trusted probe.
+  const trustedProbe = (input: unknown) => !shared && isSystemProbe(input);
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
     providerName: 'run_workspace',
     deferred: true,
-    executionSettingsKey: projectAccess
-      ? JSON.stringify([access.folderId, 'project-mount-v1'])
+    executionSettingsKey: shared
+      ? JSON.stringify([access.folderId, 'shared-linux-v1'])
       : (access.folderId ?? undefined),
     displayName: 'Run in workspace',
-    description: projectAccess
-      ? 'Run offline in the linked Cherry project at /workspace. Read nested files and binary data directly by path. Use workspace=write to publish changes on exit 0. Existing files cannot be deleted or moved. Guest root requires separate approval and discards private disk changes. npm and pip install online without Cherry files and can run package scripts.'
+    description: shared
+      ? 'Run as root inside Linux with network access through the phone. Downloads, system changes and installed packages persist across chats and folders. npm and pip can run package scripts. ' +
+        (projectAccess
+          ? 'Read project files directly at /workspace. Use workspace=write for changes. Existing Cherry files cannot be deleted or moved.'
+          : 'No Cherry folder is mounted.')
       : 'Run an offline Linux program as a regular user in /data/project. This private folder and installed packages persist across turns. Only the listed UTF-8 files are visible from Cherry, read-only at /workspace/<name>. Use npm or pip for a separate online package installation that can execute package scripts. Never retry interrupted operations automatically.',
-    inputSchema: toRuntimeInputSchema(projectAccess ? projectSchema : schema),
+    inputSchema: toRuntimeInputSchema(
+      projectAccess ? projectSchema : shared ? standaloneSchema : schema,
+    ),
     effect: 'write',
     approval: 'ask',
-    checkTurnAccess: (input) => (isSystemProbe(input) ? 'granted' : undefined),
+    checkTurnAccess: (input) => (trustedProbe(input) ? 'granted' : undefined),
     sessionApproval(input) {
-      if (!canRememberWorkspaceApproval(input) || !access.folderId) return undefined;
+      if (!canRememberWorkspaceApproval(input) || (!shared && !access.folderId)) return undefined;
       const { action } = input;
       const readsProject = projectAccess && action === 'run' && input.workspace !== 'private';
       return { key: JSON.stringify([agentId, action, readsProject]), explicit: action !== 'run' };
@@ -113,15 +117,14 @@ export function createWorkspaceTool(
     async execute(call): Promise<RuntimeToolResult> {
       const { signal } = call;
       const parsed = projectSchema.safeParse(call.input);
-      if (!parsed.success || !access.folderId) return error('invalid_input');
+      if (!parsed.success || (!access.folderId && !shared)) return error('invalid_input');
       const { action, args, inputs = [], output, workspace } = parsed.data;
-      const command = action === 'run' || action === 'root';
       if (
-        (!projectAccess && (action === 'root' || workspace)) ||
-        (!command && (workspace || inputs.length || output)) ||
+        (!access.folderId && (inputs.length || output)) ||
+        (!projectAccess && workspace) ||
+        (action !== 'run' && (workspace || inputs.length || output)) ||
         (inputs.length && workspace) ||
-        (workspace === 'write' && output) ||
-        (action === 'root' && (inputs.length || output || workspace === 'private'))
+        (workspace === 'write' && output)
       )
         return error('invalid_input');
       const mount =
@@ -149,18 +152,19 @@ export function createWorkspaceTool(
         const decoded = decodeManagedUtf8(bytes, MAX_TEXT_ATTACHMENT_BYTES);
         mounted.push({ name: input.name, text: (decoded.hasBom ? '\uFEFF' : '') + decoded.text });
       }
-      const folder = await access.library.folder(access.folderId);
-      if (!folder || folder.deletedAt !== null) return error('workspace_unavailable');
+      if (access.folderId) {
+        const folder = await access.library.folder(access.folderId);
+        if (!folder || folder.deletedAt !== null) return error('workspace_unavailable');
+      }
       let result;
       try {
         result = await projects.execute(
           access.folderId,
-          command
+          action === 'run'
             ? {
                 kind: 'run',
                 ...(mount ? { workspace: mount } : {}),
-                ...(action === 'root' ? { root: true } : {}),
-                argv: isSystemProbe(call.input) ? ['/bin/busybox', ...args] : args,
+                argv: trustedProbe(call.input) ? ['/bin/busybox', ...args] : args,
                 files: mounted,
               }
             : { kind: 'install', manager: action, packages: args },
