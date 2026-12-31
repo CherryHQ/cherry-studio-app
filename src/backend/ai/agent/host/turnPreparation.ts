@@ -189,6 +189,7 @@ export type TurnPlan = {
   autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
+  canSelectWorkspace?: boolean;
   documentParserMode: DocumentParserMode;
   /** False only for a truly empty Session; drives first-message auto-naming. */
   hasMessages: boolean;
@@ -1433,6 +1434,14 @@ export async function prepareResolvedTurn(
     mcpNamespaces,
     webTools,
     toolDiscoveryWarnings,
+    ...(policy.canUseStandardTools &&
+    !scope.delegated &&
+    !scope.readOnlyTools &&
+    !session.workspaceFolderId &&
+    systemTools.length &&
+    dependencies.systemCapabilities?.supportsWorkspace?.()
+      ? { canSelectWorkspace: true }
+      : {}),
     userParts,
     pluginGuides,
     workflowInstructions,

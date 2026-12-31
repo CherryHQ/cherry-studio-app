@@ -54,6 +54,7 @@ export type BuildAgentSystemPromptInput = {
   mode?: AgentMode;
   delegated?: boolean;
   readOnly?: boolean;
+  canSelectWorkspace?: boolean;
   sharedFiles?: readonly ManagedFileFact[];
   appLanguage: LanguageVarious;
   tools: readonly RuntimeTool[];
@@ -87,6 +88,7 @@ export function buildAgentSystemPrompt(
     kind = 'language',
     delegated = false,
     readOnly = false,
+    canSelectWorkspace = false,
     sharedFiles = [],
     appLanguage,
     tools,
@@ -127,6 +129,11 @@ ${JSON.stringify(manifest)}`);
   }
   if (mode === 'standard') {
     if (kind === 'language' && !delegated) {
+      if (!readOnly && canSelectWorkspace) {
+        sections.push(
+          'For local Linux, Node.js/npm or Python/pip execution, ask the user to select a folder in this chat’s file workspace first. Toolchains are optional under Plugins. Do not assume they are installed.',
+        );
+      }
       const hasLoadWorkflow = tools.some(
         (tool) =>
           tool.ref.source === 'builtin' &&
@@ -248,6 +255,19 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       });
     else if (!cue) sections.push(text);
   }
+  const workspace = tools.find(
+    (tool) =>
+      tool.ref.source === 'builtin' &&
+      tool.ref.capabilityId === 'run_workspace' &&
+      tool.approval !== 'deny',
+  );
+  if (workspace)
+    guide(
+      'workspace:guidance',
+      [workspace],
+      'Use run_workspace for local Linux. /data/project persists per folder. Cherry files are separate. Use file tools for ordinary reads, pass exact revisions as inputs under /workspace, and use output for a requested saved file. Run programs offline. Only npm and pip actions install packages online. Node.js/npm and Python/pip are optional under Plugins. On missing tools, ask the user to install them there, then continue in this folder. Never replay an interrupted command automatically.',
+      'For local Linux, Node.js/npm or Python/pip in this folder, load `run_workspace` via `tool_search` if needed.',
+    );
   if (fileTools.length)
     guide(
       'file:guidance',
