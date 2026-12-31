@@ -9,6 +9,7 @@ import { AgentAvatar } from '../components/AgentAvatar';
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
 jest.mock('@cherrystudio/ui/layout', () => ({
   avatarMetrics: {
+    list: 40,
     mirror: { width: 52, height: 52 },
   },
 }));
