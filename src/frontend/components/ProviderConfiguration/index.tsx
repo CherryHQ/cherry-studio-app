@@ -9,6 +9,7 @@ import { ProviderAccountSection } from './components/ProviderAccountSection';
 import { ProviderAddressSection } from './components/ProviderAddressSection';
 import { ProviderApiKeysSection } from './components/ProviderApiKeysSection';
 import { ProviderConnectionTestSection } from './components/ProviderConnectionTestSection';
+import { ProviderHeadersSection } from './components/ProviderHeadersSection';
 import { ProviderIdentitySection } from './components/ProviderIdentitySection';
 import { ProviderVertexAuthSection } from './components/ProviderVertexAuthSection';
 import { isVertexAuthConfigured } from './utils/providerVertexAuth';
@@ -63,6 +64,7 @@ function ProviderSections({
     <ProviderVertexAuthSection auth={value.vertexAuth} disabled={value.isBusy} />
   ) : null;
   const address = <ProviderAddressSection value={value} />;
+  const headers = <ProviderHeadersSection value={value} />;
   const connectionTest =
     value.models && (value.apiKeys || value.account?.signedIn || value.vertexAuth) ? (
       <ProviderConnectionTestSection
@@ -93,6 +95,7 @@ function ProviderSections({
             {apiKeys}
             {vertexAuth}
             {address}
+            {headers}
           </PolicyGroup>
           {connectionTest}
           {footer}
@@ -112,6 +115,7 @@ function ProviderSections({
       {vertexAuth}
       {connectionTest}
       {address}
+      {headers}
       {footer}
     </PolicyEditable>
   );

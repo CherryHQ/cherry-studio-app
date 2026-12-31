@@ -134,6 +134,41 @@ describe('listModels — default grouping', () => {
       expect(models.map((model) => model.group)).not.toContain(providerId);
     },
   );
+
+  it('forwards CommandCode-Session-Id for OpenAI-compatible providers and omits it when cleared', async () => {
+    aiSdkGetFromApiMock.mockResolvedValue({ value: { data: [{ id: 'model-1' }] } });
+    const configured = makeProvider({
+      id: 'command-code-custom',
+      endpointConfigs: {
+        [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://commandcode.example/v1' },
+      },
+      settings: {
+        extraHeaders: { 'CommandCode-Session-Id': '550e8400-e29b-41d4-a716-446655440000' },
+      } as never,
+    });
+    await listModels(configured);
+    const configuredCall = aiSdkGetFromApiMock.mock.calls[0]![0] as {
+      headers: Record<string, string>;
+    };
+    expect(new Headers(configuredCall.headers).get('CommandCode-Session-Id')).toBe(
+      '550e8400-e29b-41d4-a716-446655440000',
+    );
+
+    aiSdkGetFromApiMock.mockClear();
+    aiSdkGetFromApiMock.mockResolvedValue({ value: { data: [{ id: 'model-1' }] } });
+    const cleared = makeProvider({
+      id: 'command-code-custom',
+      endpointConfigs: {
+        [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: { baseUrl: 'https://commandcode.example/v1' },
+      },
+      settings: {} as never,
+    });
+    await listModels(cleared);
+    const clearedCall = aiSdkGetFromApiMock.mock.calls[0]![0] as {
+      headers: Record<string, string>;
+    };
+    expect(new Headers(clearedCall.headers).get('CommandCode-Session-Id')).toBeNull();
+  });
 });
 
 describe('listModels — Poe endpoint discovery', () => {

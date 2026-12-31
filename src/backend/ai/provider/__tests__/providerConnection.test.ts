@@ -125,6 +125,26 @@ describe('resolveProviderConnection', () => {
     expect(headers['x-pplx-integration']).toBe('custom-client');
     expect(headers['X-Pplx-Integration']).toBeUndefined();
   });
+
+  it('forwards CommandCode-Session-Id for OpenAI-compatible custom providers and omits it when absent', () => {
+    const model = {
+      ...createModel(),
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+    };
+    const configured = createProvider();
+    configured.settings = {
+      extraHeaders: { 'CommandCode-Session-Id': '550e8400-e29b-41d4-a716-446655440000' },
+    };
+    expect(resolveProviderConnection(configured, model).headers['CommandCode-Session-Id']).toBe(
+      '550e8400-e29b-41d4-a716-446655440000',
+    );
+
+    const cleared = createProvider();
+    cleared.settings = {};
+    expect(
+      resolveProviderConnection(cleared, model).headers['CommandCode-Session-Id'],
+    ).toBeUndefined();
+  });
 });
 
 describe('resolveProviderServiceUrl', () => {

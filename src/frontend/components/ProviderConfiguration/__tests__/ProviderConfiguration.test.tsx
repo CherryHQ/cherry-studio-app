@@ -62,6 +62,7 @@ jest.mock('@/frontend/components/Policy', () => ({
 
 jest.mock('../components/ProviderAccountSection', () => ({ ProviderAccountSection: () => null }));
 jest.mock('../components/ProviderAddressSection', () => ({ ProviderAddressSection: () => null }));
+jest.mock('../components/ProviderHeadersSection', () => ({ ProviderHeadersSection: () => null }));
 jest.mock('../components/ProviderApiKeysSection', () => ({ ProviderApiKeysSection: () => null }));
 jest.mock('../components/ProviderConnectionTestSection', () => ({
   ProviderConnectionTestSection: () => null,

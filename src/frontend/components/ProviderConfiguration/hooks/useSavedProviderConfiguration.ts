@@ -13,6 +13,7 @@ import type {
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { EndpointType } from '@/shared/data/types/model';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
+import { validateProviderExtraHeaders } from '@/shared/utils/providerExtraHeaders';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
@@ -351,6 +352,11 @@ export function useSavedProviderConfiguration(providerId: string) {
                 ? address.defaultChatEndpoint
                 : getPrimaryEndpoint(provider),
             ),
+          setExtraHeaders: async (headers) => {
+            const validated = validateProviderExtraHeaders(headers);
+            if (!validated.ok) return false;
+            return save({ providerSettings: { extraHeaders: validated.value } });
+          },
           updateApiKey: (id, updates) =>
             saveApiKeys(
               apiKeys.map((entry) => (entry.id === id ? { ...entry, ...updates } : entry)),
@@ -360,6 +366,7 @@ export function useSavedProviderConfiguration(providerId: string) {
         apiKeys: showApiKeys ? apiKeys : null,
         apiKeyUrl: provider.websites?.apiKey ?? provider.websites?.official,
         avatarUri,
+        extraHeaders: provider.settings.extraHeaders ?? {},
         isBusy: pendingCount > 0 || isAccountBusy,
         logoKey: provider.logoKey ?? null,
         models,

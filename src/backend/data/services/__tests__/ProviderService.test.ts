@@ -10,6 +10,7 @@ import type { ApiKeyEntry, ProviderSettings } from '@/shared/data/types/provider
 import { configureEnterpriseSessionAdmission } from '../managedResources';
 import { batchUpsertProviders, ProviderService } from '../provider';
 import { providerRegistryService } from '../providerRegistry';
+import { insertWithOrderKey } from '../utils/orderKey';
 
 jest.mock('uuid', () => ({
   v4: jest.fn(() => '00000000-0000-4000-8000-000000000000'),
@@ -250,6 +251,178 @@ describe('ProviderService', () => {
       timeout: 30_000,
       verbosity: null,
     });
+  });
+
+  test('validates, normalizes, and cleans up extraHeaders on create', async () => {
+    const mockInsertWithOrderKey = jest.mocked(insertWithOrderKey);
+    mockInsertWithOrderKey.mockClear();
+    mockInsertWithOrderKey.mockImplementation(async (_tx, _table, values) =>
+      createProviderRow(
+        (values as { providerSettings: ProviderSettings | null }).providerSettings ?? {},
+        {
+          providerId: (values as { providerId: string }).providerId,
+          name: (values as { name: string }).name,
+        },
+      ),
+    );
+    const service = await createService({});
+
+    await service.create({
+      defaultChatEndpoint: 'openai-chat-completions',
+      endpointConfigs: {
+        'openai-chat-completions': { baseUrl: 'https://example.com/v1' },
+      },
+      name: 'Command Code',
+      providerId: 'cmd-code-1',
+      providerSettings: {
+        extraHeaders: { ' CommandCode-Session-Id ': ' uuid-123 ' },
+      },
+    });
+    expect(mockInsertWithOrderKey.mock.calls[0]?.[2]).toMatchObject({
+      providerSettings: { extraHeaders: { 'CommandCode-Session-Id': 'uuid-123' } },
+    });
+
+    mockInsertWithOrderKey.mockClear();
+    await service.create({
+      defaultChatEndpoint: 'openai-chat-completions',
+      endpointConfigs: {
+        'openai-chat-completions': { baseUrl: 'https://example.com/v1' },
+      },
+      name: 'Empty Headers',
+      providerId: 'cmd-code-2',
+      providerSettings: { extraHeaders: {} },
+    });
+    expect(mockInsertWithOrderKey.mock.calls[0]?.[2]).toMatchObject({
+      providerSettings: null,
+    });
+
+    await expect(
+      service.create({
+        defaultChatEndpoint: 'openai-chat-completions',
+        endpointConfigs: {
+          'openai-chat-completions': { baseUrl: 'https://example.com/v1' },
+        },
+        name: 'Bad Header Name',
+        providerId: 'cmd-code-3',
+        providerSettings: { extraHeaders: { 'Bad Name': 'value' } },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+    await expect(
+      service.create({
+        defaultChatEndpoint: 'openai-chat-completions',
+        endpointConfigs: {
+          'openai-chat-completions': { baseUrl: 'https://example.com/v1' },
+        },
+        name: 'CRLF Header Value',
+        providerId: 'cmd-code-4',
+        providerSettings: { extraHeaders: { 'X-Test': 'line1\r\nline2' } },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
+  test('updates, removes, clears, and validates extraHeaders without losing other provider settings', async () => {
+    const storedSettings = {
+      extraHeaders: { 'CommandCode-Session-Id': 'uuid-1', 'X-Trace': 't1' },
+      futureDesktopSetting: { enabled: true },
+      notes: 'keep me',
+    } as unknown as ProviderSettings;
+    const row = createProviderRow(storedSettings);
+    let writtenSettings: UserProviderRow['providerSettings'] | undefined;
+    const tx = {
+      select: jest.fn(() => ({
+        from: jest.fn(() => ({
+          where: jest.fn(() => ({
+            limit: jest.fn(async () => [
+              {
+                presetProviderId: 'openai',
+                providerSettings: storedSettings,
+              },
+            ]),
+          })),
+        })),
+      })),
+      update: jest.fn(() => ({
+        set: jest.fn((updates: Partial<UserProviderRow>) => {
+          writtenSettings = updates.providerSettings;
+          return {
+            where: jest.fn(() => ({
+              returning: jest.fn(async () => [{ ...row, ...updates }]),
+            })),
+          };
+        }),
+      })),
+    };
+    const service = await createService(tx);
+
+    // Update / keep single header
+    await service.update(row.providerId, {
+      providerSettings: {
+        extraHeaders: { ' CommandCode-Session-Id ': ' uuid-2 ' },
+      },
+    });
+    expect(writtenSettings).toEqual({
+      extraHeaders: { 'CommandCode-Session-Id': 'uuid-2' },
+      futureDesktopSetting: { enabled: true },
+      notes: 'keep me',
+    });
+
+    // Clear last header while preserving unrelated settings
+    const cleared = await service.update(row.providerId, {
+      providerSettings: { extraHeaders: {} },
+    });
+    expect(writtenSettings).toEqual({
+      futureDesktopSetting: { enabled: true },
+      notes: 'keep me',
+    });
+    expect('extraHeaders' in (writtenSettings as Record<string, unknown>)).toBe(false);
+    expect(cleared.settings.extraHeaders).toBeUndefined();
+
+    // Clearing last header when no other settings exist writes null
+    const emptyRow = createProviderRow({ extraHeaders: { 'X-Only': '1' } });
+    const emptyTx = {
+      select: jest.fn(() => ({
+        from: jest.fn(() => ({
+          where: jest.fn(() => ({
+            limit: jest.fn(async () => [
+              { presetProviderId: 'openai', providerSettings: emptyRow.providerSettings },
+            ]),
+          })),
+        })),
+      })),
+      update: jest.fn(() => ({
+        set: jest.fn((updates: Partial<UserProviderRow>) => {
+          writtenSettings = updates.providerSettings;
+          return {
+            where: jest.fn(() => ({
+              returning: jest.fn(async () => [{ ...emptyRow, ...updates }]),
+            })),
+          };
+        }),
+      })),
+    };
+    const emptyService = await createService(emptyTx);
+    await emptyService.update(emptyRow.providerId, {
+      providerSettings: { extraHeaders: {} },
+    });
+    expect(writtenSettings).toBeNull();
+
+    // Rejects invalid name, CRLF value, and case-insensitive duplicates
+    await expect(
+      service.update(row.providerId, {
+        providerSettings: { extraHeaders: { 'Bad:Name': 'ok' } },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      service.update(row.providerId, {
+        providerSettings: { extraHeaders: { 'X-Test': 'bad\nvalue' } },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(
+      service.update(row.providerId, {
+        providerSettings: { extraHeaders: { 'X-Dup': '1', 'x-dup': '2' } },
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 
   test('deletes a custom provider', async () => {

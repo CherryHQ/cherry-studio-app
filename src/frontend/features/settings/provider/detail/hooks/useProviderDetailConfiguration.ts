@@ -22,6 +22,7 @@ import type {
 import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
+import { validateProviderExtraHeaders } from '@/shared/utils/providerExtraHeaders';
 
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
 
@@ -138,6 +139,11 @@ export function useProviderDetailConfiguration({
           importAndPatch((provider) => buildProviderPrimaryBaseUrlUpdates({ baseUrl, provider })),
         setDefaultEndpoint: async () => false,
         setEndpointUrl: async () => false,
+        setExtraHeaders: (headers: Record<string, string>) => {
+          const validated = validateProviderExtraHeaders(headers);
+          if (!validated.ok) return Promise.resolve(false);
+          return importAndPatch(() => ({ providerSettings: { extraHeaders: validated.value } }));
+        },
         setLogoKey: async () => false,
         updateApiKey: async () => false,
       },
@@ -145,6 +151,7 @@ export function useProviderDetailConfiguration({
       apiKeys: showApiKeys ? [] : null,
       apiKeyUrl: virtualPreset.websites?.apiKey ?? virtualPreset.websites?.official,
       avatarUri: null,
+      extraHeaders: virtualPreset.settings?.extraHeaders ?? {},
       isBusy: isImporting,
       logoKey: null,
       models: [],

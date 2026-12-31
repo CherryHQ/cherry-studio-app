@@ -3,6 +3,10 @@ import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { EndpointType } from '@/shared/data/types/model';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
 import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
+import {
+  areProviderExtraHeadersEqual,
+  normalizeProviderExtraHeaders,
+} from '@/shared/utils/providerExtraHeaders';
 import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import { areApiKeyEntriesEqual } from '../editing/utils/providerApiServiceApiKeys';
@@ -25,6 +29,7 @@ export type ProviderConfigurationValues = {
   avatarUri: string | null;
   defaultChatEndpoint: EndpointType;
   endpointUrls: Partial<Record<EndpointType, string>>;
+  extraHeaders: Record<string, string>;
   logoKey: string | null;
   name: string;
 };
@@ -38,6 +43,7 @@ export function createEmptyProviderConfigurationValues(): ProviderConfigurationV
     avatarUri: null,
     defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
     endpointUrls: {},
+    extraHeaders: {},
     logoKey: null,
     name: '',
   };
@@ -83,6 +89,7 @@ export function createProviderConfigurationValues({
           ? provider.defaultChatEndpoint
           : normalizeCustomProviderDefaultEndpoint(endpointUrls, provider.defaultChatEndpoint),
       endpointUrls,
+      extraHeaders: normalizeProviderExtraHeaders(provider.settings?.extraHeaders),
       logoKey: provider.logoKey ?? null,
       name: provider.name,
     };
@@ -95,6 +102,7 @@ export function createProviderConfigurationValues({
     avatarUri,
     defaultChatEndpoint: primaryEndpoint,
     endpointUrls: { [primaryEndpoint]: getProviderPrimaryBaseUrl(provider) },
+    extraHeaders: normalizeProviderExtraHeaders(provider.settings?.extraHeaders),
     logoKey: provider.logoKey ?? null,
     name: provider.name,
   };
@@ -133,6 +141,7 @@ export function isProviderConfigurationDirty({
     values.avatarUri !== initialValues.avatarUri ||
     values.logoKey !== initialValues.logoKey ||
     !areApiKeyEntriesEqual(values.apiKeys, initialValues.apiKeys) ||
+    !areProviderExtraHeadersEqual(values.extraHeaders, initialValues.extraHeaders) ||
     values.defaultChatEndpoint !== initialValues.defaultChatEndpoint
   ) {
     return true;

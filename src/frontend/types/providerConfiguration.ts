@@ -35,6 +35,7 @@ export type ProviderConfigurationActions = {
   /** Makes `endpoint` the default, writing `baseUrl` as its address in the same change. */
   setDefaultEndpoint: (endpoint: EndpointType, baseUrl: string) => Promise<boolean>;
   setEndpointUrl: (endpoint: EndpointType, baseUrl: string) => Promise<boolean>;
+  setExtraHeaders: (headers: Record<string, string>) => Promise<boolean>;
   setLogoKey: (logoKey: string | null) => Promise<boolean>;
   updateApiKey: (id: string, updates: Partial<Omit<ApiKeyEntry, 'id'>>) => Promise<boolean>;
 };
@@ -57,6 +58,7 @@ export type ProviderConfigurationValue = {
   apiKeys: readonly ApiKeyEntry[] | null;
   apiKeyUrl?: string;
   avatarUri: string | null;
+  extraHeaders: Readonly<Record<string, string>>;
   isBusy: boolean;
   logoKey: string | null;
   /** Text models the connection test can use; absent for providers that are not saved yet. */

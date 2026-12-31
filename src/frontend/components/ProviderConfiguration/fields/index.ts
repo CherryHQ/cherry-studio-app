@@ -1,4 +1,5 @@
 export { ProviderAddressSection } from '../components/ProviderAddressSection';
+export { ProviderHeadersSection } from '../components/ProviderHeadersSection';
 export { FirstApiKeyField } from '../components/FirstApiKeyField';
 export { ProviderAccountSection } from '../components/ProviderAccountSection';
 export { ProviderApiKeysSection } from '../components/ProviderApiKeysSection';

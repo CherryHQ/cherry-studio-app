@@ -78,6 +78,21 @@ describe('getExtraHeaders', () => {
       'x-pplx-integration': 'custom-client',
     });
   });
+
+  test('forwards CommandCode-Session-Id when configured and omits it when unconfigured or removed', () => {
+    const withHeader = createProvider({
+      id: 'command-code-custom',
+      settings: {
+        extraHeaders: { 'CommandCode-Session-Id': '550e8400-e29b-41d4-a716-446655440000' },
+      },
+    });
+    expect(getExtraHeaders(withHeader)).toEqual({
+      'CommandCode-Session-Id': '550e8400-e29b-41d4-a716-446655440000',
+    });
+
+    const withoutHeader = createProvider({ id: 'command-code-custom', settings: {} });
+    expect(getExtraHeaders(withoutHeader)).toEqual({});
+  });
 });
 
 function createProvider(overrides: Partial<Provider>): Provider {

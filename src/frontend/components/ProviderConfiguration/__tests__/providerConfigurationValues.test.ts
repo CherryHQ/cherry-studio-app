@@ -31,6 +31,9 @@ describe('provider form values', () => {
         'anthropic-messages': { baseUrl: 'https://anthropic.example.com' },
         'openai-chat-completions': { baseUrl: 'https://chat.example.com' },
       },
+      settings: {
+        extraHeaders: { ' CommandCode-Session-Id ': ' uuid-1 ' },
+      },
     });
 
     expect(createProviderConfigurationValues({ avatarUri: 'file:///logo.png', provider })).toEqual({
@@ -43,6 +46,7 @@ describe('provider form values', () => {
         'openai-chat-completions': 'https://chat.example.com',
         'openai-responses': '',
       },
+      extraHeaders: { 'CommandCode-Session-Id': 'uuid-1' },
       logoKey: null,
       name: 'Example',
     });
@@ -93,6 +97,9 @@ describe('provider form values', () => {
     expect(isDirty({ ...initialValues, avatarUri: 'file:///picked.png' })).toBe(true);
     expect(isDirty({ ...initialValues, logoKey: 'icon:openai' })).toBe(true);
     expect(
+      isDirty({ ...initialValues, extraHeaders: { 'CommandCode-Session-Id': 'uuid-1' } }),
+    ).toBe(true);
+    expect(
       isDirty({
         ...initialValues,
         endpointUrls: {
@@ -109,6 +116,7 @@ describe('provider form values', () => {
       avatarUri: null,
       defaultChatEndpoint: 'openai-chat-completions',
       endpointUrls: {},
+      extraHeaders: {},
       logoKey: null,
       name: '',
     });
