@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56">
+  <style>
+    @media (prefers-color-scheme: dark) { .icon-background { fill: #202D3D; } }
+  </style>
+  <defs>
+    <linearGradient id="track-top" x1="11" y1="19" x2="45" y2="19" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8FD4FF"/>
+      <stop offset="1" stop-color="#58A6FF"/>
+    </linearGradient>
+    <linearGradient id="track-bottom" x1="11" y1="37" x2="45" y2="37" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6BB8FF"/>
+      <stop offset="1" stop-color="#4B79F6"/>
+    </linearGradient>
+    <linearGradient id="knob-top" x1="17" y1="13" x2="27" y2="25" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7FD5FF"/>
+      <stop offset=".55" stop-color="#4E9FFF"/>
+      <stop offset="1" stop-color="#4D6EF5"/>
+    </linearGradient>
+    <linearGradient id="knob-bottom" x1="29" y1="31" x2="39" y2="43" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6BC4FF"/>
+      <stop offset=".55" stop-color="#4A8EFF"/>
+      <stop offset="1" stop-color="#4C5FF2"/>
+    </linearGradient>
+  </defs>
+  <path class="icon-background" fill="#EBF5FF" d="M0 0h56v56H0z"/>
+  <rect x="11" y="16.5" width="34" height="5" rx="2.5" fill="url(#track-top)" fill-opacity=".42"/>
+  <rect x="11" y="16.5" width="13" height="5" rx="2.5" fill="url(#track-top)"/>
+  <circle cx="22.5" cy="20" r="6.4" fill="#3258C8" fill-opacity=".16"/>
+  <circle cx="22" cy="19" r="6.4" fill="url(#knob-top)"/>
+  <circle cx="22" cy="19" r="2.7" fill="#FFFFFF" fill-opacity=".95"/>
+  <rect x="11" y="34.5" width="34" height="5" rx="2.5" fill="url(#track-bottom)" fill-opacity=".42"/>
+  <rect x="11" y="34.5" width="24" height="5" rx="2.5" fill="url(#track-bottom)"/>
+  <circle cx="34.5" cy="38" r="6.4" fill="#3258C8" fill-opacity=".16"/>
+  <circle cx="34" cy="37" r="6.4" fill="url(#knob-bottom)"/>
+  <circle cx="34" cy="37" r="2.7" fill="#FFFFFF" fill-opacity=".95"/>
+</svg>

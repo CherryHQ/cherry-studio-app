@@ -16,7 +16,7 @@ import sharp from 'sharp';
 
 import { CATALOG_ONLY_PROVIDER_ICONS } from './catalog-only-provider-icons.generated';
 
-type IconGroup = 'general' | 'models' | 'providers';
+type IconGroup = 'general' | 'launchpad' | 'models' | 'providers';
 
 type IconEntry = {
   fileName: string;
@@ -25,15 +25,25 @@ type IconEntry = {
 };
 
 const imageSize = 72;
+const launchpadImageSize = 112;
 const foregroundLight = 'rgba(0, 0, 0, 0.9)';
 const foregroundDark = 'rgba(255, 255, 255, 0.9)';
 const packageRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 const sourceRoot = join(packageRoot, 'icons');
 const outputRoot = join(packageRoot, 'src/icons-webp');
 
+const DARK_MEDIA_START_RE = /@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{/g;
+
+function getGroupImageSize(group: IconGroup): number {
+  return group === 'launchpad' ? launchpadImageSize : imageSize;
+}
+
 const groupedSourceDirs: Record<IconGroup, { dark?: string; light: string }> = {
   general: {
     light: join(sourceRoot, 'general'),
+  },
+  launchpad: {
+    light: join(sourceRoot, 'launchpad'),
   },
   models: {
     light: join(sourceRoot, 'models/light'),
@@ -51,6 +61,12 @@ const registryNames = {
     key: 'GeneralIconKey',
     label: 'general',
     resolver: 'resolveGeneralIcon',
+  },
+  launchpad: {
+    catalog: 'LAUNCHPAD_ICONS',
+    key: 'LaunchpadIconKey',
+    label: 'launchpad',
+    resolver: 'resolveLaunchpadIcon',
   },
   models: {
     catalog: 'MODEL_ICONS',
@@ -79,9 +95,11 @@ function parseGroupArg(): IconGroup | 'all' {
   if (!arg) return 'all';
 
   const value = arg.split('=')[1];
-  if (value === 'general' || value === 'models' || value === 'providers') return value;
+  if (value === 'general' || value === 'launchpad' || value === 'models' || value === 'providers') {
+    return value;
+  }
 
-  throw new Error(`Invalid --type value: ${value}. Use general, models, or providers.`);
+  throw new Error(`Invalid --type value: ${value}. Use general, launchpad, models, or providers.`);
 }
 
 function formatPropertyKey(key: string) {
@@ -105,13 +123,45 @@ function normalizeCurrentColor(svg: string, color: string) {
   return svg.replace(/currentColor/g, color);
 }
 
+function hasDarkMediaQuery(svg: string): boolean {
+  DARK_MEDIA_START_RE.lastIndex = 0;
+  return DARK_MEDIA_START_RE.test(svg);
+}
+
+function resolveColorSchemeMedia(svg: string, scheme: 'light' | 'dark'): string {
+  DARK_MEDIA_START_RE.lastIndex = 0;
+  let result = '';
+  let cursor = 0;
+
+  for (let match = DARK_MEDIA_START_RE.exec(svg); match; match = DARK_MEDIA_START_RE.exec(svg)) {
+    const bodyStart = DARK_MEDIA_START_RE.lastIndex;
+    let depth = 1;
+    let index = bodyStart;
+    while (index < svg.length && depth > 0) {
+      if (svg[index] === '{') depth += 1;
+      else if (svg[index] === '}') depth -= 1;
+      index += 1;
+    }
+    if (depth !== 0) break;
+
+    result += svg.slice(cursor, match.index);
+    if (scheme === 'dark') result += svg.slice(bodyStart, index - 1);
+    cursor = index;
+    DARK_MEDIA_START_RE.lastIndex = index;
+  }
+
+  return cursor === 0 ? svg : result + svg.slice(cursor);
+}
+
 async function renderSvg(
   svg: string,
   outputPath: string,
   foregroundColor: string,
-  options: { trim?: boolean } = {},
+  options: { size?: number; scheme?: 'light' | 'dark'; trim?: boolean } = {},
 ) {
-  const normalizedSvg = normalizeCurrentColor(svg, foregroundColor);
+  const targetSize = options.size ?? imageSize;
+  const themedSvg = options.scheme ? resolveColorSchemeMedia(svg, options.scheme) : svg;
+  const normalizedSvg = normalizeCurrentColor(themedSvg, foregroundColor);
   const pipeline = sharp(Buffer.from(normalizedSvg), { density: 192 });
 
   // Crop transparent safe-area without treating a full-bleed brand color as
@@ -121,7 +171,7 @@ async function renderSvg(
   }
 
   await pipeline
-    .resize(imageSize, imageSize, {
+    .resize(targetSize, targetSize, {
       background: { alpha: 0, b: 0, g: 0, r: 0 },
       fit: 'contain',
     })
@@ -136,7 +186,7 @@ async function renderIcon(
   sourcePath: string,
   outputPath: string,
   foregroundColor: string,
-  options: { trim?: boolean } = {},
+  options: { size?: number; scheme?: 'light' | 'dark'; trim?: boolean } = {},
 ) {
   await renderSvg(readFileSync(sourcePath, 'utf-8'), outputPath, foregroundColor, options);
 }
@@ -257,6 +307,7 @@ export async function generateGroup(group: IconGroup, targetRoot = outputRoot, l
   // Match desktop brand sizing: provider logos discard transparent source
   // padding before being fitted into the shared square asset canvas.
   const shouldTrim = group === 'providers';
+  const targetSize = getGroupImageSize(group);
 
   rmSync(join(targetRoot, group), { recursive: true, force: true });
   mkdirSync(lightAssetDir, { recursive: true });
@@ -268,10 +319,13 @@ export async function generateGroup(group: IconGroup, targetRoot = outputRoot, l
     const darkSourcePath = sourceDirs.dark ? join(sourceDirs.dark, fileName) : null;
     const lightSvg = readFileSync(lightSourcePath, 'utf-8');
     const hasCurrentColor = /currentColor/.test(lightSvg);
+    const hasDarkMedia = hasDarkMediaQuery(lightSvg);
     const hasDarkSource = Boolean(darkSourcePath && existsSync(darkSourcePath));
-    const shouldRenderDark = hasDarkSource || hasCurrentColor;
+    const shouldRenderDark = hasDarkSource || hasCurrentColor || hasDarkMedia;
 
     await renderIcon(lightSourcePath, join(lightAssetDir, `${assetName}.webp`), foregroundLight, {
+      scheme: 'light',
+      size: targetSize,
       trim: shouldTrim,
     });
 
@@ -280,7 +334,7 @@ export async function generateGroup(group: IconGroup, targetRoot = outputRoot, l
         hasDarkSource && darkSourcePath ? darkSourcePath : lightSourcePath,
         join(darkAssetDir, `${assetName}.webp`),
         foregroundDark,
-        { trim: shouldTrim },
+        { scheme: 'dark', size: targetSize, trim: shouldTrim },
       );
     }
 
@@ -313,7 +367,7 @@ export async function generateGroup(group: IconGroup, targetRoot = outputRoot, l
   }
 
   writeFileSync(join(targetRoot, group, 'index.ts'), buildRegistrySource(group, entries));
-  if (log) console.log(`Generated ${entries.length} ${group} icon assets at ${imageSize}px`);
+  if (log) console.log(`Generated ${entries.length} ${group} icon assets at ${targetSize}px`);
 }
 
 function listRelativeFiles(root: string, relativeRoot = ''): string[] {
@@ -347,6 +401,7 @@ function assertDirectoriesEqual(expectedRoot: string, actualRoot: string) {
 }
 
 async function assertWebpAssetsValid(root: string, group: IconGroup) {
+  const expectedSize = getGroupImageSize(group);
   const webpFiles = listRelativeFiles(root).filter((fileName) => fileName.endsWith('.webp'));
 
   for (const relativePath of webpFiles) {
@@ -356,8 +411,8 @@ async function assertWebpAssetsValid(root: string, group: IconGroup) {
     if (metadata.format !== 'webp') {
       throw new Error(`Generated icon must be WebP: ${relativePath}`);
     }
-    if (metadata.width !== imageSize || metadata.height !== imageSize) {
-      throw new Error(`Generated icon must be ${imageSize}x${imageSize}: ${relativePath}`);
+    if (metadata.width !== expectedSize || metadata.height !== expectedSize) {
+      throw new Error(`Generated icon must be ${expectedSize}x${expectedSize}: ${relativePath}`);
     }
 
     const alpha = metadata.hasAlpha ? stats.channels.at(-1) : undefined;
@@ -400,7 +455,7 @@ export async function checkGeneratedIcons() {
   const temporaryRoot = mkdtempSync(join(tmpdir(), 'cherry-icons-'));
 
   try {
-    for (const group of ['general', 'models', 'providers'] as const) {
+    for (const group of ['general', 'launchpad', 'models', 'providers'] as const) {
       await generateGroup(group, temporaryRoot, false);
       assertDirectoriesEqual(join(temporaryRoot, group), join(outputRoot, group));
       await assertWebpAssetsValid(join(outputRoot, group), group);
@@ -420,6 +475,7 @@ async function main() {
   const group = parseGroupArg();
 
   if (group === 'all' || group === 'general') await generateGroup('general');
+  if (group === 'all' || group === 'launchpad') await generateGroup('launchpad');
   if (group === 'all' || group === 'models') await generateGroup('models');
   if (group === 'all' || group === 'providers') await generateGroup('providers');
 }
