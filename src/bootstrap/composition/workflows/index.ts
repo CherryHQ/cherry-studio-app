@@ -81,7 +81,7 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice' | 'configureProjects'>;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -468,6 +468,18 @@ export function createBackend(
       preference,
       getLocales().map((locale) => locale.languageTag),
     );
+  let runtimePluginsStopped = false;
+  const getRuntimePlugins = deferModule(() => {
+    if (runtimePluginsStopped) throw new Error('Runtime plugins have stopped');
+    const {
+      createRuntimePluginsModule,
+    }: typeof import('@/backend/services/runtimePlugins') = require('@/backend/services/runtimePlugins');
+    return createRuntimePluginsModule({
+      getRegion: () => infrastructure.region.getRegion(),
+      assertWritable: () => storageMutationGate.assertWritable(),
+    });
+  });
+
   const getVoice = deferModule(() => {
     const {
       createVoice,
@@ -501,6 +513,7 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureProjects(() => getRuntimePlugins().projects);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -759,6 +772,17 @@ export function createBackend(
       dispose: { kind: 'none' },
     },
     {
+      id: 'runtimePlugins',
+      backup: { kind: 'tracked', busy: () => getRuntimePlugins.peek()?.busy() ?? false },
+      dispose: {
+        kind: 'beforeHost',
+        async run() {
+          runtimePluginsStopped = true;
+          await getRuntimePlugins.peek()?.dispose();
+        },
+      },
+    },
+    {
       id: 'voice',
       backup: { kind: 'none' },
       dispose: {
@@ -914,6 +938,9 @@ export function createBackend(
       get providers() {
         return getProviders();
       },
+      runtimePlugins: createLazyServicePort<Backend['runtimePlugins']>(
+        () => getRuntimePlugins().module,
+      ),
       get skills() {
         return getSkills();
       },

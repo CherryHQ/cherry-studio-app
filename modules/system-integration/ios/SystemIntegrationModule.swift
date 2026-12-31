@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import ActivityKit
+import GameController
 import UIKit
 
 public class SystemIntegrationModule: Module {
@@ -19,11 +20,26 @@ public class SystemIntegrationModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("SystemIntegration")
-    Events("onPending", "onBackgroundExecutionExpired", "onBackgroundAudioStateChanged", "onContinuedProcessingStateChanged")
+    Events("onPending", "onBackgroundExecutionExpired", "onBackgroundAudioStateChanged", "onContinuedProcessingStateChanged", "onHardwareKeyboardChanged")
+    Constant("supportsSystemBarLayout") {
+      if #available(iOS 27.1, *) { return true }
+      return false
+    }
+    View(SystemBarLayoutView.self) {
+      Events("onBarLayout")
+    }
+    Function("isHardwareKeyboardConnected") {
+      GCKeyboard.coalesced != nil
+    }
     OnCreate {
       self.observers = [
         NotificationCenter.default.addObserver(forName: SystemEntryStore.pendingNotification, object: nil, queue: .main) { [weak self] _ in self?.sendEvent("onPending") }
       ]
+      for name in [NSNotification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+        self.observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+          self?.sendEvent("onHardwareKeyboardChanged")
+        })
+      }
     }
     OnDestroy {
       self.observers.forEach { NotificationCenter.default.removeObserver($0) }

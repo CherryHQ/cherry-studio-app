@@ -1,9 +1,20 @@
 import { agentMethods, type AgentProjection } from '@cherrystudio/remote-protocol/agent';
 
 import {
+  wireAgentDetailSchema,
+  wireAttentionItemSchema,
+  wireFollowupItemSchema,
+} from '@/backend/services/desktopConnections/remoteAgentProtocolExtensions';
+
+import {
   createMessageViewCache,
+  projectAgentDetail,
   projectAgentPage,
+  projectAttentionItem,
+  projectFollowupItem,
   projectMessage,
+  projectModelOption,
+  projectSession,
   projectSnapshot,
 } from '../remoteAgentViews';
 
@@ -61,6 +72,349 @@ it('preserves valid avatar descriptors through the installed protocol and ignore
     undefined,
     undefined,
   ]);
+});
+
+it('projects optional agent, model, and session control metadata matching Desktop #30708 and ignores invalid shapes', () => {
+  const agentPage = agentMethods['agent.agents.list'].result.parse({
+    items: [
+      {
+        agentId: 'a1',
+        name: 'Claude Code',
+        agentType: 'local',
+        presetId: 'claude',
+        modelDefaultKind: 'native-default',
+        permissionMode: 'acceptEdits',
+        model: {
+          providerId: 'local-agent:claude',
+          modelId: 'sonnet',
+          name: 'Claude Sonnet',
+          source: 'local-native',
+          iconModelId: 'claude-sonnet-4-6',
+          providerIconHint: 'anthropic',
+        },
+      },
+      {
+        agentId: 'a2',
+        name: 'Malformed',
+        agentType: 'unknown-runtime',
+        permissionMode: 'invalid-mode',
+        modelDefaultKind: 123,
+        model: null,
+      },
+    ],
+    nextCursor: null,
+  });
+
+  const agents = projectAgentPage(agentPage);
+  expect(agents.items[0]).toMatchObject({
+    id: 'a1',
+    agentType: 'local',
+    presetId: 'claude',
+    modelDefaultKind: 'native-default',
+    permissionMode: 'acceptEdits',
+    model: {
+      providerId: 'local-agent:claude',
+      modelId: 'sonnet',
+      name: 'Claude Sonnet',
+      source: 'local-native',
+      iconModelId: 'claude-sonnet-4-6',
+      providerIconHint: 'anthropic',
+    },
+  });
+  expect(agents.items[1]).toEqual({
+    id: 'a2',
+    name: 'Malformed',
+    emoji: undefined,
+    model: null,
+  });
+
+  const modelPage = agentMethods['agent.models.list'].result.parse({
+    items: [
+      {
+        providerId: 'local-agent:codex',
+        providerName: 'Codex',
+        modelId: 'gpt-5.4',
+        name: 'GPT-5.4',
+        source: 'local-native',
+        iconModelId: 'gpt-5.4',
+        providerIconHint: 'openai',
+        effort: {
+          controlId: 'codex-effort',
+          defaultValue: 'medium',
+          options: [
+            { value: 'low', name: 'Low' },
+            { value: 'medium', name: 'Medium' },
+            { value: 'xhigh', name: 'Extra High' },
+          ],
+        },
+        serviceTier: {
+          default: 'standard',
+          options: ['standard', 'fast'],
+        },
+        capabilities: ['reasoning', 'image-recognition', 'unknown-cap'],
+      },
+    ],
+    nextCursor: null,
+  });
+  expect(projectModelOption(modelPage.items[0])).toEqual({
+    providerId: 'local-agent:codex',
+    providerName: 'Codex',
+    modelId: 'gpt-5.4',
+    name: 'GPT-5.4',
+    source: 'local-native',
+    iconModelId: 'gpt-5.4',
+    providerIconHint: 'openai',
+    effort: {
+      controlId: 'codex-effort',
+      defaultValue: 'medium',
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'medium', name: 'Medium' },
+        { value: 'xhigh', name: 'Extra High' },
+      ],
+    },
+    serviceTier: {
+      default: 'standard',
+      options: ['standard', 'fast'],
+    },
+    capabilities: ['reasoning', 'image-recognition'],
+  });
+
+  const session = agentMethods['agent.sessions.get'].result.parse({
+    session: {
+      sessionId: 's1',
+      agentId: 'a1',
+      workspaceId: 'w1',
+      title: 'Session',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      historyRevision: '1',
+      controls: {
+        model: {
+          providerId: 'local-agent:claude',
+          modelId: 'sonnet',
+          name: 'Claude Sonnet',
+          source: 'local-native',
+          iconModelId: 'claude-sonnet-4-6',
+          providerIconHint: 'anthropic',
+        },
+        modelOverride: true,
+        modelSelection: 'selectable',
+        permissionMode: 'plan',
+        reasoningEffort: 'high',
+        serviceTier: 'fast',
+        localState: 'connected',
+        effort: {
+          controlId: 'claude-effort',
+          modelId: 'sonnet',
+          currentValue: 'high',
+          application: 'session',
+          options: [
+            { value: 'default', name: 'Default' },
+            { value: 'low', name: 'Low' },
+            { value: 'high', name: 'High' },
+          ],
+        },
+        configOptions: [
+          {
+            type: 'boolean',
+            configId: 'web-search',
+            name: 'Web Search',
+            currentValue: true,
+            liveOnly: true,
+          },
+        ],
+      },
+    },
+  }).session;
+
+  expect(projectSession(session).controls).toEqual({
+    model: {
+      providerId: 'local-agent:claude',
+      modelId: 'sonnet',
+      name: 'Claude Sonnet',
+      source: 'local-native',
+      iconModelId: 'claude-sonnet-4-6',
+      providerIconHint: 'anthropic',
+    },
+    modelOverride: true,
+    modelSelection: 'selectable',
+    permissionMode: 'plan',
+    reasoningEffort: 'high',
+    serviceTier: 'fast',
+    localState: 'connected',
+    effort: {
+      controlId: 'claude-effort',
+      modelId: 'sonnet',
+      currentValue: 'high',
+      application: 'session',
+      options: [
+        { value: 'default', name: 'Default' },
+        { value: 'low', name: 'Low' },
+        { value: 'high', name: 'High' },
+      ],
+    },
+    configOptions: [
+      {
+        type: 'boolean',
+        configId: 'web-search',
+        name: 'Web Search',
+        currentValue: true,
+        liveOnly: true,
+      },
+    ],
+  });
+
+  const wireDetail = wireAgentDetailSchema.parse({
+    agentId: 'a1',
+    agentType: 'local',
+    name: 'Claude Code',
+    description: 'Local coding agent',
+    model: {
+      providerId: 'local-agent:claude',
+      modelId: 'sonnet',
+      name: 'Claude Sonnet',
+      source: 'local-native',
+    },
+    modelDefaultKind: 'explicit',
+    permission: {
+      status: 'available',
+      currentMode: 'acceptEdits',
+      application: 'session',
+      options: [
+        { mode: 'default', value: 'default', name: 'Ask' },
+        { mode: 'acceptEdits', value: 'acceptEdits', name: 'Accept Edits' },
+        {
+          mode: 'bypassPermissions',
+          value: 'bypassPermissions',
+          name: 'Full Access',
+          requiresConfirmation: true,
+        },
+      ],
+    },
+    reasoningEffort: 'high',
+    serviceTier: 'fast',
+    mcps: [{ id: 'm1', name: 'GitHub', enabled: true }],
+    skills: [{ id: 'sk1', name: 'Simplify', enabled: true }],
+    localRuntime: {
+      enabled: true,
+      protocol: 'claude',
+      presetId: 'claude',
+      presetName: 'Claude Code',
+      supportsGatewayModels: false,
+    },
+    updatedAt: '2026-12-28T00:00:00.000Z',
+  });
+  expect(projectAgentDetail(wireDetail)).toMatchObject({
+    id: 'a1',
+    agentType: 'local',
+    presetId: 'claude',
+    modelDefaultKind: 'explicit',
+    permission: {
+      status: 'available',
+      currentMode: 'acceptEdits',
+    },
+    reasoningEffort: 'high',
+    serviceTier: 'fast',
+    mcps: [{ id: 'm1', name: 'GitHub', enabled: true }],
+  });
+
+  const managedSession = agentMethods['agent.sessions.get'].result.parse({
+    session: {
+      sessionId: 's-managed',
+      agentId: 'a1',
+      workspaceId: 'w1',
+      title: 'Pinned chat',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      historyRevision: '1',
+      pinned: true,
+      completedAt: '2026-12-28T01:00:00.000Z',
+      linkedSource: 'scheduled',
+      lastActivityAt: '2026-12-28T02:00:00.000Z',
+      deletedAt: '2026-12-28T03:00:00.000Z',
+      pendingInteractionCount: 2,
+      followups: {
+        revision: '7',
+        count: 2,
+        paused: false,
+        persistence: 'durable',
+        canPause: true,
+        canSteer: true,
+      },
+    },
+  }).session;
+  expect(projectSession(managedSession)).toMatchObject({
+    id: 's-managed',
+    pinned: true,
+    completedAt: '2026-12-28T01:00:00.000Z',
+    linkedSource: 'scheduled',
+    lastActivityAt: '2026-12-28T02:00:00.000Z',
+    deletedAt: '2026-12-28T03:00:00.000Z',
+    pendingInteractionCount: 2,
+    followups: {
+      revision: '7',
+      count: 2,
+      paused: false,
+      persistence: 'durable',
+      canPause: true,
+      canSteer: true,
+    },
+  });
+
+  const followupItem = wireFollowupItemSchema.parse({
+    followupId: 'fu-1',
+    revision: '3',
+    text: 'Check tests too',
+    state: 'queued',
+    attachments: [
+      {
+        attachmentId: 'att-1',
+        filename: 'spec.md',
+        mediaType: 'text/markdown',
+      },
+    ],
+  });
+  expect(projectFollowupItem(followupItem)).toEqual({
+    followupId: 'fu-1',
+    revision: '3',
+    text: 'Check tests too',
+    state: 'queued',
+    attachments: [
+      {
+        attachmentId: 'att-1',
+        filename: 'spec.md',
+        mediaType: 'text/markdown',
+      },
+    ],
+  });
+
+  const attentionItem = wireAttentionItemSchema.parse({
+    kind: 'interaction',
+    sessionId: 's-managed',
+    agentId: 'a1',
+    sessionTitle: 'Pinned chat',
+    updatedAt: '2026-12-28T02:00:00.000Z',
+    requestedAt: '2026-12-28T02:00:00.000Z',
+    interaction: {
+      interactionId: 'int-1',
+      revision: '1',
+      executionId: 'exec-1',
+      toolCallId: 'tc-1',
+      status: 'pending',
+      summary: 'Allow bash command',
+      kind: 'decision',
+      toolName: 'bash',
+      inputDigest: 'a'.repeat(64),
+    },
+  });
+  expect(projectAttentionItem(attentionItem)).toMatchObject({
+    kind: 'interaction',
+    sessionId: 's-managed',
+    interaction: {
+      id: 'int-1',
+      toolName: 'bash',
+      summary: 'Allow bash command',
+    },
+  });
 });
 
 const issueResource = () => 'opaque-resource';
@@ -310,4 +664,38 @@ it('reuses unchanged part views and reports each text part state while its messa
   expect(
     projectMessage('s', streaming, [answer, input, output], issueResource, cache).parts[1],
   ).toBe(next.parts[1]);
+});
+
+it('projects valid session metadata and controls resiliently when sibling fields are null or forward-incompatible', () => {
+  const projected = projectSession({
+    sessionId: 's-resilient',
+    agentId: 'a1',
+    workspaceId: 'w1',
+    title: 'Resilient',
+    updatedAt: '2026-12-30T00:00:00.000Z',
+    historyRevision: '1',
+    pinned: true,
+    deletedAt: null,
+    linkedSource: 'future-channel-type',
+    pendingInteractionCount: 2,
+    controls: {
+      model: { providerId: 'openai', modelId: 'gpt-5', name: 'GPT-5' },
+      permissionMode: 'future-mode',
+      localState: 'connected',
+      configOptions: [
+        { type: 'future-type', configId: 'x', name: 'Future', currentValue: 42 },
+        { type: 'boolean', configId: 'web', name: 'Web', currentValue: true },
+      ],
+    },
+  } as unknown as Parameters<typeof projectSession>[0]);
+
+  expect(projected.pinned).toBe(true);
+  expect(projected.deletedAt).toBeUndefined();
+  expect(projected.linkedSource).toBeUndefined();
+  expect(projected.pendingInteractionCount).toBe(2);
+  expect(projected.controls).toEqual({
+    model: { providerId: 'openai', modelId: 'gpt-5', name: 'GPT-5' },
+    localState: 'connected',
+    configOptions: [{ type: 'boolean', configId: 'web', name: 'Web', currentValue: true }],
+  });
 });

@@ -1,4 +1,8 @@
-import type { RemoteModelSelection } from '@/shared/contracts/remoteAgent';
+import type {
+  RemoteModelSelection,
+  RemoteModelSource,
+  RemoteProviderIconHint,
+} from '@/shared/contracts/remoteAgent';
 
 /** Prefix desktop uses for local CLI native models in `agent.models.list` and `agent.agents.list`. */
 export const REMOTE_LOCAL_NATIVE_PROVIDER_PREFIX = 'local-agent:';
@@ -15,15 +19,15 @@ export function remoteModelChoiceKey({ providerId, modelId }: RemoteModelSelecti
 
 export type RemoteModelDisplayIdentity = RemoteModelSelection & {
   name: string;
-  source?: 'native' | 'gateway';
+  source?: RemoteModelSource;
   iconModelId?: string;
-  providerIconHint?: { presetProviderId?: string; logoKey?: string };
+  providerIconHint?: RemoteProviderIconHint;
 };
 
 export function isRemoteNativeModel(
   model: Pick<RemoteModelDisplayIdentity, 'providerId' | 'source'>,
 ): boolean {
-  return model.source === 'native' || isRemoteLocalNativeProviderId(model.providerId);
+  return model.source === 'local-native' || isRemoteLocalNativeProviderId(model.providerId);
 }
 
 /**
@@ -50,8 +54,8 @@ export function resolveRemoteModelAvatarProps(
   const provider = model.providerIconHint
     ? {
         id: model.providerId,
-        presetProviderId: model.providerIconHint.presetProviderId,
-        logoKey: model.providerIconHint.logoKey,
+        presetProviderId: model.providerIconHint,
+        logoKey: model.providerIconHint,
       }
     : undefined;
 

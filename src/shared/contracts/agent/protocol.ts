@@ -148,6 +148,7 @@ export interface AgentProtocol {
     turnId: string;
     approvalId: string;
     decision: 'approve' | 'deny';
+    rememberForSession?: true;
   }): Promise<void>;
 
   observeSession(

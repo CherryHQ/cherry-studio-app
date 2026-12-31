@@ -1,6 +1,7 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
+import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
@@ -300,7 +301,7 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
         steps.push('persisted');
       },
     },
-    recordDurableUsage: async () => {},
+    recordDurableUsage: async () => true,
     ...overrides,
   };
   const reply = {
@@ -766,10 +767,11 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
       turnId: turn.identity.turnId,
       requestId: turn.identity.requestId,
       toolCallId: 'save',
-      toolRef: { source: 'builtin', capabilityId: 'write_file' },
-      providerName: 'write_file',
-      displayName: 'Write file',
-      input: {},
+      toolRef: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      displayName: 'Run in workspace',
+      input: { action: 'run', args: ['node', '-v'] },
+      canRemember: true,
       requestedAt: 123,
     };
     const originalObserve = state.conversations.observe;
@@ -792,12 +794,22 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     const observation = await state.host.observeSession(state.sessionId, () => undefined);
     try {
       await settle();
-      const first = state.host.respondApproval({
+      const input = {
         sessionId: state.sessionId,
         turnId: approval.turnId,
         approvalId: approval.id,
         decision: 'approve',
+      } as const;
+      const first = state.host.respondApproval({ ...input, rememberForSession: true });
+      await expect(state.host.respondApproval(input)).rejects.toMatchObject({
+        view: { code: 'APPROVAL_NOT_FOUND' },
       });
+      expect(respond).toHaveBeenCalledWith(
+        runtimeLane(state.sessionId),
+        approval.id,
+        'approve',
+        true,
+      );
       await expect(
         state.host.respondApproval({
           sessionId: state.sessionId,
@@ -3976,6 +3988,63 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test('a connected workspace write queues with direct writes to the same plugin and project', async () => {
+    const starts: string[] = [];
+    const release = Promise.withResolvers<void>();
+    const plugin: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'github', rawToolName: 'issue_write' },
+      providerName: 'mcp_github_issue_write',
+      displayName: 'Edit issue',
+      description: '',
+      inputSchema: {},
+      effect: 'write',
+      approval: 'auto',
+      async execute({ toolCallId }) {
+        starts.push(toolCallId);
+        if (toolCallId === 'direct') await release.promise;
+        return { value: true, artifacts: [] };
+      },
+    };
+    const workspace: RuntimeTool = {
+      ...plugin,
+      ref: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      connectionTarget: (input) => (input === 'connected' ? plugin : undefined),
+    };
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => ({
+          tools: [plugin, workspace],
+          pluginGuides: [],
+          unavailableServerIds: [],
+        }),
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const direct = await state.execution()!.resolveTool(turn.identity, plugin.ref, signal);
+      const local = await state.execution()!.resolveTool(turn.identity, workspace.ref, signal);
+      const run = (tool: RuntimeTool, id: string) =>
+        tool.execute({ toolCallId: id, input: id, signal, turnId: turn.identity.turnId });
+      const writes = [
+        run(direct, 'direct'),
+        run(local, 'connected'),
+        run(local, 'plain'),
+        run(direct, 'later'),
+      ];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(starts).toEqual(['direct']);
+      release.resolve();
+      await Promise.all(writes);
+      expect(starts[1]).toBe('connected');
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
   test('serializes MCP writes per agent and server while other servers run concurrently', async () => {
     const starts: string[] = [];
     const release = Promise.withResolvers<void>();
@@ -4299,12 +4368,12 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
   test('reopens after Cherry usage delivery temporarily runs out of memory during the Pi drain', async () => {
     const error = new Error('SQLITE_NOMEM');
-    const recordDurableUsage = jest.fn(async () => {}).mockRejectedValueOnce(error);
+    const recordDurableUsage = jest.fn(async () => true).mockRejectedValueOnce(error);
     const state = fixture({ recordDurableUsage });
     const turn = await state.reserve('completed');
-    jest
-      .spyOn(state.conversations, 'drainUsage')
-      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    jest.spyOn(state.conversations, 'drainUsage').mockImplementation(async () => {
+      await state.execution()!.recordUsage(turn.identity, usageReceipt);
+    });
     try {
       await expect(state.host.initialize()).rejects.toBe(error);
       await state.host.resumeSuspended();
@@ -4316,15 +4385,15 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
   });
 
   test('delivers startup usage with session attribution when the answer lookup runs out of memory', async () => {
-    const recordDurableUsage = jest.fn(async () => {});
+    const recordDurableUsage = jest.fn(async () => true);
     const state = fixture({ recordDurableUsage });
     const turn = await state.reserve('completed');
     state.conversations.assistantMessageIdForRequest = jest
       .fn()
       .mockRejectedValue(new Error('Read failed', { cause: new Error('SQLITE_NOMEM') }));
-    jest
-      .spyOn(state.conversations, 'drainUsage')
-      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    jest.spyOn(state.conversations, 'drainUsage').mockImplementation(async () => {
+      await state.execution()!.recordUsage(turn.identity, usageReceipt);
+    });
     try {
       await state.host.initialize();
       expect(state.host.isReady).toBe(true);
@@ -10524,6 +10593,25 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         'pending',
       );
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('a failing post-commit observer cannot undo a recovered text reply', async () => {
+    const state = fixture();
+    const turn = await state.reserve('completed');
+    const observer = jest.fn(() => {
+      throw new Error('Observer unavailable');
+    });
+    const unsubscribe = subscribeDataApiChanges(observer);
+    try {
+      await state.host.initialize();
+      expect(observer).toHaveBeenCalledWith(expect.arrayContaining(['/agent-sessions']));
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'success',
+      );
+    } finally {
+      unsubscribe();
       await state.host.close();
     }
   });

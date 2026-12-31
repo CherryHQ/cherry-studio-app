@@ -407,7 +407,7 @@ describe('partitionMessageParts', () => {
     }
   });
 
-  test('excludes built-in browser calls from process counts and keeps the answer and other tools', () => {
+  test('counts settled browser receipts, keeping live previews separate from external tools', () => {
     const browser = [
       { ...tool('browser_open'), state: 'input-available' },
       {
@@ -417,7 +417,9 @@ describe('partitionMessageParts', () => {
       tool('browser_use'),
       { ...tool('browser_capture'), state: 'output-denied' },
     ] as CherryMessagePart[];
-    expect(partitionMessageParts(browser)).toMatchObject({ process: [], body: [] });
+    expect(partitionMessageParts(browser).process.map(({ part }) => part)).toEqual(
+      browser.slice(1),
+    );
 
     const external = {
       ...tool('browser_open'),
@@ -426,7 +428,7 @@ describe('partitionMessageParts', () => {
     const read = tool('read');
     const answer = text('Summary');
     const result = partitionMessageParts([read, ...browser, external, answer]);
-    expect(result.process.map(({ part }) => part)).toEqual([read, external]);
+    expect(result.process.map(({ part }) => part)).toEqual([read, ...browser.slice(1), external]);
     expect(result.body).toEqual([{ index: 6, kind: 'part', part: answer }]);
   });
 

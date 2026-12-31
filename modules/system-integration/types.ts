@@ -10,6 +10,7 @@ export type NativeSystemEntry = {
 
 type NativeSystemEvents = {
   onPending: () => void;
+  onHardwareKeyboardChanged: () => void;
   onBackgroundExecutionExpired: (event: { id: string }) => void;
   onBackgroundAudioStateChanged: (event: { id: string; active: boolean }) => void;
   onContinuedProcessingStateChanged: (event: {
@@ -34,6 +35,7 @@ export type NativeHapticsMotorTier = 'linear' | 'rotor' | 'none';
  * here so each event payload stays typed.
  */
 export interface SystemIntegrationNativeModule {
+  readonly supportsSystemBarLayout?: boolean;
   addListener<EventName extends keyof NativeSystemEvents>(
     eventName: EventName,
     listener: NativeSystemEvents[EventName],
@@ -50,6 +52,8 @@ export interface SystemIntegrationNativeModule {
   openBackgroundRunSettings?(): Promise<void>;
   /** Android-only synchronous motor tier probe; optional so older dev clients degrade safely. */
   getHapticsMotorCapability?(): NativeHapticsMotorTier;
+  /** iOS only. Older clients cannot distinguish hardware input from focus alone. */
+  isHardwareKeyboardConnected?(): boolean;
   /** iOS-only finite execution window; it does not enable a background mode. */
   beginBackgroundExecution?(id: string): Promise<boolean>;
   endBackgroundExecution?(id: string): Promise<void>;
@@ -76,6 +80,8 @@ export interface SystemIntegrationNativeModule {
     options: {
       /** Header-line label: the notice's device, or a connection's state. */
       subText?: string;
+      /** Post a muted alert on the results channel. Older clients keep the silent progress channel. */
+      silentAttentionChannel?: string;
       /** Keep an already-alerted terminal notification on the attention channel during silent updates. */
       preserveAttention?: boolean;
       /** A standing PC connection notice; it shows no post time. */
@@ -93,5 +99,6 @@ export interface SystemIntegrationNativeModule {
   drainBackgroundTaskActions?(): Promise<{ token: string; actionId: string; text?: string }[]>;
   dismissBackgroundTaskNotification?(id: number): Promise<void>;
   dismissCompletedBackgroundTaskNotification?(key: string): Promise<void>;
+  dismissAllBackgroundTaskNotifications?(): Promise<void>;
   clearBackgroundTaskNotifications?(): Promise<void>;
 }

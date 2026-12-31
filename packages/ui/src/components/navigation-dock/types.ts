@@ -57,7 +57,7 @@ export type NavDragPosition = {
 
 export type NavDragLayout<Id extends string> = {
   pinnedCount: number;
-  orientation: 'horizontal' | 'vertical';
+  orientation: 'horizontal' | 'vertical' | 'vertical-left';
   removableTabs: Id[];
 };
 

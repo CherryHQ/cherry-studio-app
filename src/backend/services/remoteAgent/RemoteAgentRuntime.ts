@@ -472,6 +472,30 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
         }
         return scope.listAgents(cursor, signal);
       },
+      getAgent: (...args) => {
+        assertActive();
+        return scope.getAgent(...args);
+      },
+      updateAgentControls: (...args) => {
+        assertActive();
+        return scope.updateAgentControls(...args);
+      },
+      setSessionModel: (...args) => {
+        assertActive();
+        return scope.setSessionModel(...args);
+      },
+      setSessionEffort: (...args) => {
+        assertActive();
+        return scope.setSessionEffort(...args);
+      },
+      setSessionConfigOption: (...args) => {
+        assertActive();
+        return scope.setSessionConfigOption(...args);
+      },
+      prepareSessionControls: (...args) => {
+        assertActive();
+        return scope.prepareSessionControls(...args);
+      },
       peekAvatarUri: (digest) => (disposed ? undefined : scope.peekAvatarUri(digest)),
       readAvatar: async (digest, signal) => {
         if (disposed) return undefined;
@@ -489,6 +513,58 @@ export class RemoteAgentRuntime extends BaseService implements RemoteAgentModule
       listSessions: (...args) => {
         assertActive();
         return scope.listSessions(...args);
+      },
+      updateSession: (...args) => {
+        assertActive();
+        return scope.updateSession(...args);
+      },
+      deleteSession: (...args) => {
+        assertActive();
+        return scope.deleteSession(...args);
+      },
+      restoreSession: (...args) => {
+        assertActive();
+        return scope.restoreSession(...args);
+      },
+      setSessionWorkspace: (...args) => {
+        assertActive();
+        return scope.setSessionWorkspace(...args);
+      },
+      listAttention: (...args) => {
+        assertActive();
+        return scope.listAttention(...args);
+      },
+      syncCatalog: (...args) => {
+        assertActive();
+        return scope.syncCatalog(...args);
+      },
+      listFollowups: (...args) => {
+        assertActive();
+        return scope.listFollowups(...args);
+      },
+      enqueueFollowup: (...args) => {
+        assertActive();
+        return scope.enqueueFollowup(...args);
+      },
+      steerFollowup: (...args) => {
+        assertActive();
+        return scope.steerFollowup(...args);
+      },
+      editFollowup: (...args) => {
+        assertActive();
+        return scope.editFollowup(...args);
+      },
+      reorderFollowups: (...args) => {
+        assertActive();
+        return scope.reorderFollowups(...args);
+      },
+      withdrawFollowup: (...args) => {
+        assertActive();
+        return scope.withdrawFollowup(...args);
+      },
+      setFollowupsPaused: (...args) => {
+        assertActive();
+        return scope.setFollowupsPaused(...args);
       },
       tasks: {
         list: (...args) => {

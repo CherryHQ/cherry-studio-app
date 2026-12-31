@@ -1,7 +1,7 @@
 import type { PluginGuideDefinition } from '../../pluginGuide';
 
 export const githubGuide = {
-  revision: 4,
+  revision: 5,
   sections: [
     {
       requiredTools: [],
@@ -9,7 +9,26 @@ export const githubGuide = {
       content: `# GitHub
 
 For GitHub repository, Issue and Pull Request tasks, derive owner, repository and item number from the
-supplied URL. Honor the requested branch or commit. Search results identify candidates, not conclusions.`,
+supplied URL. Honor the requested branch or commit. Search results identify candidates, not conclusions.
+Use the connected GitHub plugin. Never ask for a token or start a second gh auth login in Linux.`,
+    },
+    {
+      requiredTools: ['get_file_contents'],
+      content: `## Local Git repositories
+
+When run_workspace offers connection, use git:owner/repo for GitHub clone, fetch and pull with
+the original HTTPS remote. Use a shallow clone for large repositories. Keep local commits intact.`,
+    },
+    {
+      requiredTools: ['push_files'],
+      content: `For a requested push of local commits, use run_workspace with push:owner/repo and
+git push against the original remote when available. Check the remote branch after an uncertain
+outcome. Use push_files for direct file edits only, as it creates a separate commit.`,
+    },
+    {
+      requiredTools: ['create_repository'],
+      content: `Create an empty repository only when requested. Confirm visibility from the user's
+request and avoid auto-initialization when publishing an existing project.`,
     },
     {
       requiredTools: ['get_me'],

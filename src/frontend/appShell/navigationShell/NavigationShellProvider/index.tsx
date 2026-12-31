@@ -1,4 +1,8 @@
-import { sameDockDragMetrics, useNavigationDockLayout } from '@cherrystudio/ui/components';
+import {
+  NavigationDock,
+  sameDockDragMetrics,
+  useNavigationDockLayout,
+} from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useToast } from '@cherrystudio/ui/shell';
 import { type Href, usePathname, useRouter } from 'expo-router';
@@ -13,7 +17,7 @@ import {
 } from 'react';
 import { Keyboard } from 'react-native';
 
-import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
+import { useWindowClass, useWindowFoldRegion } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { useOptionalBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
@@ -68,7 +72,7 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const pathname = usePathname();
   const router = useRouter();
   const windowClass = useWindowClass();
-  const fold = useFoldRegionLayout('window')?.fold ?? null;
+  const fold = useWindowFoldRegion();
   const { toast } = useToast();
   const { t } = useI18n();
 
@@ -497,7 +501,14 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
               <NavigationShellDragContext value={dragController}>
                 <NavigationShellInteractionContext value={interactionValue}>
                   <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
-                    {children}
+                    <NavigationDock.ReadingProvider
+                      enabled={
+                        isDockVisible && activeDestination === 'chat' && !dragState && !popover
+                      }
+                      expandLabel={t('navigation.showMenu')}
+                    >
+                      {children}
+                    </NavigationDock.ReadingProvider>
                   </NavigationShellLocalBackContext>
                 </NavigationShellInteractionContext>
               </NavigationShellDragContext>

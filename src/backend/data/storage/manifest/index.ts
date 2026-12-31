@@ -49,6 +49,13 @@ const CACHE_TEMP_UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 
 /** Single source of truth for generated top-level entries directly inside `Paths.cache`. */
 export const CACHE_ROOT_TEMP_RESOURCES = {
+  workspaceHotspots: {
+    kind: 'file',
+    clearPattern: /^workspace-jit-v1-[a-f0-9]{64}$/,
+    profileResetPattern: /^workspace-jit-v1-[a-f0-9]{64}$/,
+    leases: [],
+    resetOnProfileChange: true,
+  },
   conversationImport: {
     kind: 'directory',
     clearPattern: /^(?:deepseek|conversation)-import-[\da-f-]+$/i,

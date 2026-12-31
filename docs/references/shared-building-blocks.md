@@ -148,6 +148,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
 | Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
 | Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
+| Compact conversation dock | CherryUI `NavigationDock.ReadingProvider` coordinates collapse and expansion. The field, reading button and task avatars share `dockMetrics.DOCK_HORIZONTAL_INSET` in [dock metrics](../../packages/ui/src/layout/dock-metrics.ts). |
 | Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) explains size and corner exceptions. [Oxlint](../../scripts/oxlint/cherryUiConfig.mts) defines the scope of each rule. |
 | Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
@@ -199,6 +200,10 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Optional conversation workspace association, including unsent drafts | `useFileWorkspace` in `src/frontend/hooks/file`; chat owns `FileWorkspaceSheet`, reusing `FileWorkspaceFolderSheet` and `FileEntryPreview` |
 | Logical folder, file lineage, and workspace metadata | `FileLibraryService` and `fileLibraryRows` in `src/backend/data/services` |
 | Editing an Agent from management or the chat header | `AgentEditor` in `src/frontend/components/AgentEditor`; one auto-saving form with page and sheet presentations |
+| Read-only Agent capability sections (skills, MCP servers, knowledge bases) | `AgentCapabilitySections` in `src/frontend/appShell/conversation/AgentCapabilitySections`, shared by `RemoteAgentDetailSheet` and `TeamAgentDetailSheet` |
+| Remote desktop Agent details and control editing sheet | `RemoteAgentDetailSheet` in `src/frontend/appShell/conversation/remote/RemoteAgentDetailSheet`, shared by the remote chat header and Agents screen |
+| External (remote desktop / Team) Agent directory list | `ExternalAgentDirectoryList` in `src/frontend/features/agents/ExternalAgentDirectoryList`, shared by `RemoteAgentListSection` and `TeamAgentListSection` |
+| Queued follow-up message preview sheet | `QueuedInputPreviewSheet` and `QueuedInputPreviewSheetFrame` in `src/frontend/features/chat/components/ChatInput/components/QueuedInputPreviewSheet`, shared by local and remote chat input queues |
 | Choosing a new or existing conversation for an incoming share | `ConversationDestinationList` from `src/frontend/appShell/sidebar`, reusing the sidebar Agent groups; `systemEntry` owns the share handoff |
 | Choosing the Agent that receives a file or reference handed over from outside chat | `AgentMenu` in `src/frontend/components/AgentMenu`, rendered by CherryUI `ActionMenu` |
 | Agent choice sheets for local chat, desktop chat and SSH handoff | `AgentPickerSheet` in `src/frontend/components/AgentPicker`; callers own source catalogs, candidate filtering and navigation |

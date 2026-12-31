@@ -251,7 +251,8 @@ export type RuntimeExecutionPorts = {
     artifacts: readonly RuntimeArtifact[],
     signal: AbortSignal,
   ): Promise<void>;
-  recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<void>;
+  /** Retire the receipt only after an explicit acknowledgement or confirmed owner deletion. */
+  recordUsage(owner: RuntimeUsageOwner, report: RuntimeUsageReport): Promise<boolean>;
 };
 
 export type RuntimeMcpNamespace = {
@@ -420,6 +421,7 @@ export type RuntimeInputParent = {
 export type RuntimeQueueSelection = { from: string; to: string };
 
 export type RuntimePendingApproval = {
+  canRemember?: boolean;
   id: string;
   turnId: string;
   requestId: string;
@@ -615,6 +617,7 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     approvalId: string,
     decision: 'approve' | 'deny',
+    rememberForSession?: boolean,
   ): Promise<boolean>;
   respondQuestion?(
     lane: RuntimeLane,

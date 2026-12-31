@@ -14,6 +14,7 @@ import {
   type NavigationShellActions,
   NavigationShellActionsContext,
 } from '@/frontend/appShell/navigationShell/state';
+import { AssistantMessage, MessageContentProvider } from '@/frontend/components/Message';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 
 import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
@@ -47,6 +48,8 @@ function createComposerExpansionMock() {
 let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
 
+const mockRuntimeAvailability = jest.fn(() => ({ status: 'supported', sharedLinux: true }));
+
 const mockChild = {
   id: 'child',
   originId: 'parent-answer',
@@ -59,7 +62,10 @@ const mockChild = {
 const mockAnswers = jest.fn((id?: string) => ({ answers: new Map(), isError: Boolean(id) }));
 let mockChildSnapshot: ConversationSnapshot;
 let mockOtherPendingApprovalCount = 0;
-jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
+jest.mock('@/frontend/components/Message', () => ({
+  AssistantMessage: () => null,
+  MessageContentProvider: ({ children }: PropsWithChildren) => children,
+}));
 jest.mock('@/frontend/components/Subagent', () => ({
   ...jest.requireActual('@/frontend/components/Subagent/subagentStatus'),
   useSubagents: () => ({
@@ -77,6 +83,7 @@ jest.mock('../../../runtime/localConversationView', () => ({
 }));
 
 jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ availability: mockRuntimeAvailability }),
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
@@ -327,6 +334,94 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined!;
   queryClient.clear();
+});
+
+it.each(['run', 'npm', 'pip'])(
+  'offers explicit session approval for a local %s operation',
+  async (action) => {
+    const test = fixture();
+    test.update({
+      ...test.snapshot,
+      interactions: [
+        { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
+      ],
+    });
+    test.read.mockResolvedValue({
+      kind: 'json',
+      complete: true,
+      value: { action, args: ['example'] },
+    });
+    await renderHost(test);
+    expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
+    await act(async () => findByTestID('tool-approval-session').props.onPress());
+    expect(test.respond).toHaveBeenCalledWith({ kind: 'approve', rememberForSession: true });
+  },
+);
+
+it.each([
+  ['run', true, 'writeProjectHint'],
+  ['run', false, null],
+  ['npm', false, 'installHint'],
+  ['pip', false, 'installHint'],
+] as const)(
+  'discloses %s access for the actual mount (%s) with session approval when offered',
+  async (action, mounted, hint) => {
+    const test = fixture();
+    test.update({
+      ...test.snapshot,
+      interactions: [
+        { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
+      ],
+    });
+    test.read.mockResolvedValue({
+      kind: 'json',
+      complete: true,
+      value: {
+        action,
+        ...(mounted
+          ? { projectMounted: true, projectName: 'Game Assets', attachments: ['icon.png'] }
+          : {}),
+        args: ['process', 'main file'],
+      },
+    });
+    await renderHost(test);
+    expect(findByTestID('tool-approval-session')).toBeDefined();
+    expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
+    const content = JSON.stringify(renderer.toJSON());
+    if (mounted) {
+      expect(content).toContain('Game Assets');
+      expect(content).toContain('icon.png');
+    }
+    if (hint) expect(content).toContain('chat.tool.approval.' + hint);
+    if (!mounted) expect(content).not.toContain('chat.tool.approval.writeProjectHint');
+    expect(content).toContain('chat.tool.approval.linuxHint');
+  },
+);
+
+it('does not offer session approval without a backend grant scope', async () => {
+  const test = fixture();
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0]!,
+        id: 'write',
+        toolName: 'run_workspace',
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'json',
+            complete: true,
+            value: { action: 'run', args: ['pwd'], projectMounted: true },
+          },
+        },
+      },
+    ],
+  });
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
 });
 
 it('shows the local tool title and expandable preview above the composer and submits approval', async () => {
@@ -903,6 +998,16 @@ it('labels a subagent approval dock and collapsed banner with its task descripti
   } finally {
     mockOtherPendingApprovalCount = 0;
   }
+});
+
+it('provides chat image previews for a subagent answer outside the transcript', async () => {
+  const answer = { id: mockChild.answerId };
+  mockAnswers.mockReturnValueOnce({ answers: new Map([[answer.id, answer]]), isError: false });
+  await act(async () => {
+    renderer = create(<SubagentDetail task={mockChild} onClose={jest.fn()} onStop={jest.fn()} />);
+  });
+  const content = renderer.root.findByType(MessageContentProvider);
+  expect(content.findByType(AssistantMessage).props.message).toBe(answer);
 });
 
 it('offers a single stop while awaiting input and keeps the task open on failure', async () => {

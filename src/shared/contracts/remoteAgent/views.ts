@@ -4,6 +4,16 @@ import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ExecutionFailure } from '../aiFailure';
 import type { InteractionForm, InteractionQuestion } from '../interaction';
+import type {
+  RemoteEffortCatalog,
+  RemoteEffortSelection,
+  RemoteModelCapability,
+  RemoteModelSource,
+  RemoteProviderIconHint,
+  RemoteServiceTierCatalog,
+  RemoteSessionControls,
+} from './controls';
+import type { RemoteFollowupSummary } from './followups';
 
 export const REMOTE_AGENT_AVATAR_MEDIA_TYPES = ['image/webp', 'image/png'] as const;
 export const REMOTE_AGENT_AVATAR_DIGEST_PATTERN = /^[a-f0-9]{64}$/;
@@ -19,7 +29,12 @@ export type RemoteWorkspaceSelection = { kind: 'registered'; id: string } | { ki
 export type RemoteAttachment = { fileEntryId: FileEntryId; name: string; mediaType: string };
 export type RemoteAttachmentDraftTarget =
   | { sessionId: string }
-  | { agentId: string; workspace: RemoteWorkspaceSelection; model?: RemoteModelSelection };
+  | {
+      agentId: string;
+      workspace: RemoteWorkspaceSelection;
+      model?: RemoteModelSelection;
+      effort?: RemoteEffortSelection;
+    };
 export type RemoteAttachmentDraftView = {
   key: string;
   id: string;
@@ -36,13 +51,19 @@ export type RemoteAttachmentDraftView = {
   })[];
 };
 export type RemoteModelSelection = Pick<RemoteModelSummary, 'modelId' | 'providerId'>;
-export type RemoteModelOption = RemoteModelSummary & { providerName: string };
+export type RemoteModelOption = RemoteModelSummary & {
+  providerName: string;
+  effort?: RemoteEffortCatalog;
+  serviceTier?: RemoteServiceTierCatalog;
+  capabilities?: readonly RemoteModelCapability[];
+};
 export type RemoteStartInput = {
   draftId: string;
   /** Atomically retire this rejected start when its replacement is admitted. */
   replaceStartId?: string;
   agentId: string;
   model?: RemoteModelSelection;
+  effort?: RemoteEffortSelection;
   dispatch?: true;
   title?: string;
   text: string;
@@ -97,9 +118,27 @@ export type RemoteSourceState = Readonly<{
   attachments?: boolean;
   preupload?: boolean;
   sessionModelSelection?: boolean;
+  agentControls?: boolean;
+  sessionManagement?: boolean;
+  attention?: boolean;
+  followups?: boolean;
   attachmentDrafts?: readonly RemoteAttachmentDraftView[];
   upload?: { id: string; sent: number; total: number; sessionId?: string; draftId?: string };
 }>;
+export type RemoteSessionListOptions = {
+  search?: string;
+  inTrash?: boolean;
+};
+
+export type RemoteSessionUpdatePatch = {
+  sessionId: string;
+  title?: string;
+  pinned?: boolean;
+  completed?: boolean;
+};
+
+export type RemoteSessionLinkedSource = 'scheduled' | 'channel';
+
 export type RemoteSessionView = {
   id: string;
   agentId: string;
@@ -108,6 +147,14 @@ export type RemoteSessionView = {
   title: string;
   updatedAt: string;
   historyVersion: string;
+  pinned?: boolean;
+  completedAt?: string | null;
+  linkedSource?: RemoteSessionLinkedSource;
+  lastActivityAt?: string;
+  deletedAt?: string;
+  pendingInteractionCount?: number;
+  followups?: RemoteFollowupSummary;
+  controls?: RemoteSessionControls;
 };
 export type RemoteResource = string;
 export type RemoteMessagePart =
@@ -154,7 +201,14 @@ export type RemoteMessagePart =
       resource: RemoteResource;
     }
   | { id: string; kind: 'data'; name: string; resource: RemoteResource };
-export type RemoteModelSummary = { modelId: string; providerId: string; name: string };
+export type RemoteModelSummary = {
+  modelId: string;
+  providerId: string;
+  name: string;
+  source?: RemoteModelSource;
+  iconModelId?: string;
+  providerIconHint?: RemoteProviderIconHint;
+};
 export type RemoteMessageView = {
   model?: RemoteModelSummary;
   usage?: MessageUsageSummary;

@@ -11,7 +11,6 @@ import {
   type UploadAck,
   type RemoteAuthorization,
 } from '@cherrystudio/remote-protocol';
-import { agentMethods } from '@cherrystudio/remote-protocol/agent';
 import { configurationMethods } from '@cherrystudio/remote-protocol/configuration';
 import type { SecureChannel } from '@cherrystudio/remote-transport';
 import type { MessageStream } from '@libp2p/interface';
@@ -19,6 +18,11 @@ import { randomUUID } from 'expo-crypto';
 import { createJSONRPCErrorResponse, JSONRPCClient, JSONRPCErrorException } from 'json-rpc-2.0';
 import * as z from 'zod';
 
+import {
+  extendedAgentMethods,
+  getAdditiveExtensionParamCapability,
+  isOptInAgentExtensionMethod,
+} from './remoteAgentProtocolExtensions';
 import { DesktopUnreachableError, RemoteFailureError, RemoteTransportError } from './remoteErrors';
 import { transportLogger } from './transportLogger';
 
@@ -48,7 +52,7 @@ export const desktopMethods = {
   ...pairingMethods(remoteAuthorizationSchema),
   ...p2pMethods,
   ...configurationMethods,
-  ...agentMethods,
+  ...extendedAgentMethods,
 };
 export type DesktopMethod = keyof typeof desktopMethods;
 export type DesktopAgentMethod = Extract<DesktopMethod, `agent.${string}`>;
@@ -309,16 +313,20 @@ export class DesktopSession {
             void this.refreshAuthorization();
           throw new RemoteFailureError(failure.data);
         }
-        if (
-          error.code === -32601 &&
-          (method === 'agent.tasks.list' || method === 'agent.tasks.runs.list')
-        )
+        if (error.code === -32601 && isOptInAgentExtensionMethod(method))
           throw new RemoteFailureError({
             reason: 'UPGRADE_REQUIRED',
             message:
               method === 'agent.tasks.list'
                 ? 'Desktop does not support the task catalog'
-                : 'Desktop does not support task run history',
+                : method === 'agent.tasks.runs.list'
+                  ? 'Desktop does not support task run history'
+                  : `Desktop does not support ${method}`,
+          });
+        if (error.code === -32602 && getAdditiveExtensionParamCapability(method, params))
+          throw new RemoteFailureError({
+            reason: 'UPGRADE_REQUIRED',
+            message: `Desktop does not support extended parameters for ${method}`,
           });
         // Without a verdict the outcome stays unknown; callers must not record it as rejected.
         if (error.code === LOCAL_ERROR_CODE && error.data === undefined)

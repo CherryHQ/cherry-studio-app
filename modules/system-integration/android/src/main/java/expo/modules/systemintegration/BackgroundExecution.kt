@@ -74,10 +74,11 @@ internal object BackgroundExecution {
       it.id == id && it.notification.channelId == ATTENTION_CHANNEL && it.notification.extras?.getBoolean("terminal") == true
     }
     val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention
-    val channelId = if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL
+    val silentAttentionChannel = options?.get("silentAttentionChannel") as? String
+    val channelId = if (alert || silentAttentionChannel != null || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL
     if (!preserveAttention) {
-      manager.createNotificationChannel(NotificationChannel(channelId, channelName,
-        if (alert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW))
+      manager.createNotificationChannel(NotificationChannel(channelId, silentAttentionChannel ?: channelName,
+        if (channelId == ATTENTION_CHANNEL) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW))
     }
     val intent = if (url != null) Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(context.packageName)
       else context.packageManager.getLaunchIntentForPackage(context.packageName)
@@ -199,16 +200,16 @@ internal object BackgroundExecution {
     }
   }
 
-  fun clearOrphans(context: Context) {
+  fun clearOrphans(context: Context, includeCompleted: Boolean = false) {
     val manager = context.getSystemService(NotificationManager::class.java)
     for (entry in activeNotificationsOrEmpty(manager)) {
       val extras = entry.notification.extras
       if (extras?.getString("owner") == OWNER &&
-          !extras.getBoolean("terminal")) {
+          (includeCompleted || !extras.getBoolean("terminal"))) {
         try {
           cancelNotification(context, entry.id)
         } catch (_: RuntimeException) {
-          // Keep sweeping remaining orphan notifications if one cancellation fails.
+          // Continue clearing other task notifications if one cancellation fails.
         }
       }
     }

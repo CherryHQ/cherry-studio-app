@@ -13,6 +13,7 @@ import {
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { MarkdownTextConfigProvider } from '@/frontend/components/MarkdownText';
 import { cacheService } from '@/frontend/data/CacheService';
 
 import { MessageList } from '../../MessageList';
@@ -226,6 +227,7 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => `translated:${key}` }),
 }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
+jest.mock('@/frontend/appShell/filePreview', () => ({ useInlineImagePreview: () => jest.fn() }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: {
@@ -2951,6 +2953,23 @@ describe('MessageList scroll-controller ownership', () => {
     });
     act(flushAnimatedReactions);
     expect(scrollProgress.get()).toBe(0);
+  });
+
+  test('gives image taps to share selection without remounting the transcript', () => {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    const list = (selection: boolean) => <MessageList {...listProps(messages, { selection })} />;
+    const imagePress = () =>
+      renderer!.root.findByType(MarkdownTextConfigProvider).props.onImagePress;
+
+    act(() => {
+      renderer = create(list(false));
+    });
+    expect(imagePress()).toEqual(expect.any(Function));
+    act(() => renderer?.update(list(true)));
+    expect(imagePress()).toBeUndefined();
+    act(() => renderer?.update(list(false)));
+    expect(imagePress()).toEqual(expect.any(Function));
+    expect(mockListMounts).toBe(1);
   });
 
   test('places a trailing assistant note outside measured rows and hides it during selection', () => {

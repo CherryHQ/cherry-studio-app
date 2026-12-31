@@ -6,6 +6,8 @@ export type BrowserStep =
   | 'answering'
   | 'open'
   | 'read'
+  | 'find'
+  | 'wait'
   | 'click'
   | 'fill'
   | 'search'

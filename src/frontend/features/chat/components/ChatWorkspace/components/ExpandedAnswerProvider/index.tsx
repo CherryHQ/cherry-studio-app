@@ -20,6 +20,7 @@ import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
   AssistantMessage,
+  MessageContentProvider,
   type MessageListItem,
   MessageSelectionActionProvider,
   useMessageSelectionAction,
@@ -88,13 +89,15 @@ export function ExpandedAnswerProvider({
       <ExpandAnswerContextProvider value={expand}>
         <AnswerCarousel.Transcript active={Boolean(request)}>{children}</AnswerCarousel.Transcript>
         {expanded && row ? (
-          <ExpandedAnswer
-            row={row}
-            selectionRejected={expanded.selectionRejected}
-            onClosed={close}
-            renderUsage={renderUsage}
-            request={expanded.request}
-          />
+          <MessageContentProvider>
+            <ExpandedAnswer
+              row={row}
+              selectionRejected={expanded.selectionRejected}
+              onClosed={close}
+              renderUsage={renderUsage}
+              request={expanded.request}
+            />
+          </MessageContentProvider>
         ) : null}
       </ExpandAnswerContextProvider>
     </ChatContinuationContext>

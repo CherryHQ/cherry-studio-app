@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
 import { application } from '@/backend/core/application';
@@ -21,7 +22,7 @@ jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
 }));
 
 const mockBackend = { kind: 'backend' };
-const mockAgentHostDependencies = { configureVoice: jest.fn() };
+const mockAgentHostDependencies = { configureVoice: jest.fn(), configureProjects: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
 const mockDataApi = { kind: 'data-api' };
 const mockDataApiHandlers = { kind: 'handlers' };
@@ -89,6 +90,10 @@ const mockRemoteAgent = {
 };
 const mockDesktopConnections = { kind: 'desktop-connections' };
 const mockBrowser = { kind: 'browser' };
+const mockGetWorkspaceRunner = jest.fn((): unknown => null);
+jest.mock('../../../../modules/workspace-runner', () => ({
+  getWorkspaceRunner: () => mockGetWorkspaceRunner(),
+}));
 const mockSsh = { kind: 'ssh', hasPendingStorageWork: () => false };
 const mockDiagnostics = { kind: 'diagnostics' };
 const mockJobRuntime = { kind: 'job-runtime', hasPendingStorageWork: () => false };
@@ -96,7 +101,7 @@ const mockScreenAwake = { acquire: jest.fn() };
 const mockMcpRuntime = { kind: 'mcp-runtime', hasPendingStorageWork: jest.fn(() => false) };
 const mockPreference = {
   kind: 'preference',
-  readCached: jest.fn(() => false),
+  readCached: jest.fn((_key: string) => false),
   subscribeChange: jest.fn((_key: string) => (_listener: () => void) => () => {}),
 };
 const mockDesktopConnectionManager = {
@@ -396,6 +401,7 @@ describe('createAppBootstrapRuntime', () => {
         { id: 'miniApps', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'skills', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'painting', backup: 'tracked', dispose: 'none' },
+        { id: 'runtimePlugins', backup: 'tracked', dispose: 'beforeHost' },
         { id: 'voice', backup: 'none', dispose: 'beforeHost' },
         { id: 'appUpdate', backup: 'none', dispose: 'beforeHost' },
         { id: 'notifications', backup: 'none', dispose: 'beforeHost' },
@@ -412,6 +418,65 @@ describe('createAppBootstrapRuntime', () => {
     }
     expect(mockConversationImportConstructor).not.toHaveBeenCalled();
     expect(mockDisposeConversationImport).not.toHaveBeenCalled();
+    expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+  });
+
+  test('the Agent resolves the complete linked project runner lazily without booting Linux', async () => {
+    const digest = '1'.repeat(64);
+    const execute = jest.fn();
+    mockGetWorkspaceRunner.mockReturnValueOnce({
+      configuration: () => ({
+        protocol: 1,
+        environmentVersion: 1,
+        projectProtocol: 3,
+        architecture: 'arm64',
+        kernelAbi: 7,
+        host: Platform.OS === 'android' ? 'android-v8' : 'ios-jsc',
+        fingerprint: 'current',
+        privateRoot: 'file:///private/runtime',
+        bundledRoot: 'file:///assets/linux',
+        bundle: { version: 'linux-1', digests: [digest] },
+        catalogs: [{ tag: 'base', name: 'catalog.json', bytes: 10, sha256: digest }],
+      }),
+      restoreBundledAsset: jest.fn(),
+      execute,
+    });
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      runtime.backend.agent.getSessionStatusIds();
+      expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+      const resolveProjects = mockAgentHostDependencies.configureProjects.mock.calls.at(-1)![0];
+      const projects = resolveProjects();
+      expect(projects.supported()).toBe(true);
+      expect(projects.sharedLinux()).toBe(true);
+      expect(projects.projectFiles()).toBe(true);
+      expect(resolveProjects()).toBe(projects);
+      const info = jest
+        .spyOn(FileSystem, 'getInfoAsync')
+        .mockImplementation(async (uri) => ({ exists: false, uri, isDirectory: false }));
+      try {
+        expect(await projects.available(new AbortController().signal)).toBe(true);
+      } finally {
+        info.mockRestore();
+      }
+      expect(mockGetWorkspaceRunner).toHaveBeenCalledTimes(1);
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
+  test('only an explicit runtime query looks up the optional device binding', async () => {
+    const runtime = createRuntimeWithRealComposition();
+    try {
+      const plugins = runtime.backend.runtimePlugins;
+      expect(mockGetWorkspaceRunner).not.toHaveBeenCalled();
+      expect(plugins.availability()).toEqual({ status: 'unavailable' });
+      expect(mockGetWorkspaceRunner).toHaveBeenCalledTimes(1);
+      expect(mockRegion.getRegion).not.toHaveBeenCalled();
+    } finally {
+      await runtime.dispose();
+    }
   });
 
   test('real backend composition blocks backup on tracked module work and drains dispose before uninstall', async () => {
@@ -1074,7 +1139,7 @@ describe('createAppBootstrapRuntime', () => {
       assistantPresenter: expect.any(Object),
       getColorScheme: expect.any(Function),
       isPresentationEnabled: expect.any(Function),
-      isReplyCompletionNotificationEnabled: expect.any(Function),
+      getNotificationMode: expect.any(Function),
       // The jest host runs the iOS preset, so the reply completion notifier is composed in.
       replyNotifications: expect.any(Object),
       subscribePresentationEnabled: expect.any(Function),
@@ -1147,7 +1212,7 @@ describe('createAppBootstrapRuntime', () => {
     mockAccountState.needsSignIn = false;
   });
 
-  test('applies the shared presentation switch only to iOS Live Activities', async () => {
+  test('controls iOS Live Activities separately from Android task notifications', async () => {
     const originalPlatform = Platform.OS;
     const runtime = createRuntime();
     await runtime.initialize();
@@ -1161,11 +1226,46 @@ describe('createAppBootstrapRuntime', () => {
       mockPreference.readCached.mockReturnValueOnce(true);
       expect(config.isPresentationEnabled?.()).toBe(true);
       Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      expect(config.isPresentationEnabled?.()).toBe(false);
+      expect(mockPreference.readCached).toHaveBeenLastCalledWith('chat.notifications.enabled');
+      mockPreference.readCached.mockReturnValueOnce(true);
       expect(config.isPresentationEnabled?.()).toBe(true);
     } finally {
       Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatform });
     }
     return runtime.dispose();
+  });
+
+  test('reads the master, category and sound preferences at delivery without changing other choices', async () => {
+    const runtime = createRuntime();
+    const config = mockBackgroundActivityEnvironment.configure.mock
+      .calls[0]![0] as BackgroundActivityEnvironmentConfig;
+    const disabled = new Set([
+      'chat.completion_notifications.enabled',
+      'chat.notification_sound.enabled',
+    ]);
+    mockPreference.readCached.mockImplementation((key) => !disabled.has(key));
+    try {
+      expect(config.getNotificationMode('completed')).toBe('off');
+      expect(config.getNotificationMode('failed')).toBe('silent');
+      disabled.add('chat.notifications.enabled');
+      expect(config.getNotificationMode('awaiting-answer')).toBe('off');
+      expect(config.getNotificationMode('responding')).toBe('off');
+      expect(config.isPresentationEnabled?.()).toBe(true);
+      disabled.delete('chat.notifications.enabled');
+      expect(config.getNotificationMode('awaiting-approval')).toBe('silent');
+      disabled.delete('chat.notification_sound.enabled');
+      disabled.add('chat.decision_notifications.enabled');
+      expect(config.getNotificationMode('awaiting-answer')).toBe('off');
+      expect(config.getNotificationMode('awaiting-approval')).toBe('off');
+      expect(config.getNotificationMode('failed')).toBe('sound');
+      disabled.add('chat.failure_notifications.enabled');
+      expect(config.getNotificationMode('failed')).toBe('off');
+      expect(config.getNotificationMode('completed')).toBe('off');
+    } finally {
+      mockPreference.readCached.mockReturnValue(false);
+      await runtime.dispose();
+    }
   });
 
   test('installs its host so services resolve through application', async () => {

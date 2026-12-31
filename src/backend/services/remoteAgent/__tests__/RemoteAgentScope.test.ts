@@ -3016,3 +3016,142 @@ it('re-attaches approval actions to the recreated background reply card after on
     await test.source.drain();
   }
 });
+
+it('degrades sessionManagement and agentControls on additive-param UPGRADE_REQUIRED without setting connection-wide upgrade-required', async () => {
+  const test = fixture();
+  const baseRequest = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method: string, params: any) => {
+    if (method === 'agent.sessions.list' && ('search' in params || 'inTrash' in params)) {
+      throw new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Old desktop' });
+    }
+    if (method === 'agent.sessions.create' && 'effort' in params) {
+      throw new RemoteFailureError({ reason: 'UPGRADE_REQUIRED', message: 'Old desktop' });
+    }
+    return baseRequest(method, params);
+  });
+
+  await expect(
+    test.source.listSessions(undefined, undefined, new AbortController().signal, {
+      search: 'test',
+    }),
+  ).rejects.toMatchObject({ code: 'UPGRADE_REQUIRED' });
+  expect(test.source.getState().sessionManagement).toBe(false);
+  expect(test.source.getState().reason).toBeUndefined();
+
+  await expect(
+    test.source.start({
+      draftId: 'draft-effort',
+      agentId: 'a',
+      workspaceId: 'w',
+      effort: { controlId: 'thought', value: 'high' },
+      text: 'hi',
+    }),
+  ).resolves.toMatchObject({ status: 'rejected', error: 'UPGRADE_REQUIRED' });
+  expect(test.source.getState().agentControls).toBe(false);
+  expect(test.source.getState().reason).toBeUndefined();
+
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('preserves direct session updates in live snapshots and readCache even when updatedAt is unchanged or optional fields are cleared', async () => {
+  const cache = new RemoteSessionReadCache();
+  const test = fixture(cache);
+  let latestSnapshot: RemoteSessionSnapshot | undefined;
+  const baseRequest = test.request.getMockImplementation()!;
+  let currentPinned: boolean | undefined;
+  test.request.mockImplementation(async (method: string, params: any) => {
+    if (method === 'agent.sessions.update') {
+      if (params.pinned !== undefined) currentPinned = params.pinned;
+      return {
+        session: {
+          ...test.projection.session,
+          ...(currentPinned !== undefined ? { pinned: currentPinned } : {}),
+          ...(params.completed ? { completedAt: '2026-09-22T00:00:00.000Z' } : {}),
+        },
+      };
+    }
+    return baseRequest(method, params);
+  });
+
+  test.source.observe('s', (snapshot) => {
+    latestSnapshot = snapshot;
+  });
+  await settle();
+
+  await test.source.updateSession({ sessionId: 's', pinned: true, completed: true });
+  expect(latestSnapshot?.session.pinned).toBe(true);
+  expect(latestSnapshot?.session.completedAt).toBe('2026-09-22T00:00:00.000Z');
+  const cachedAfterPin = test.source.peekSession('s');
+  expect(cachedAfterPin?.session.pinned).toBe(true);
+  expect(cachedAfterPin?.session.completedAt).toBe('2026-09-22T00:00:00.000Z');
+
+  // Clearing completedAt with unchanged updatedAt must remove completedAt rather than reverting.
+  await test.source.updateSession({ sessionId: 's', completed: false });
+  expect(latestSnapshot?.session.completedAt).toBeUndefined();
+  expect(test.source.peekSession('s')?.session.completedAt).toBeUndefined();
+
+  // Streaming deltas and history.committed must preserve directSession without rewriting readCache on deltas.
+  const readNotifications = jest.fn();
+  const unreads = test.source.subscribeReads('s', readNotifications);
+  const deliver = (event: Record<string, unknown>) => {
+    test.notify({
+      method: 'agent.events',
+      params: {
+        sessionId: 's',
+        streamEpoch: 'epoch',
+        subscriptionId: 'sub',
+        events: [event],
+      },
+    });
+  };
+  deliver({
+    seq: '1',
+    kind: 'history.committed',
+    payload: { historyRevision: '2', messages: [] },
+  });
+  await settle();
+  expect(latestSnapshot?.session.pinned).toBe(true);
+  expect(latestSnapshot?.session.historyVersion).toBe('2');
+
+  readNotifications.mockClear();
+  deliver({
+    seq: '2',
+    kind: 'message.created',
+    payload: {
+      messageId: 'm-live',
+      revision: '1',
+      role: 'assistant',
+      status: 'pending',
+      partIds: [],
+    },
+  });
+  await settle();
+  expect(latestSnapshot?.session.pinned).toBe(true);
+  expect(readNotifications).not.toHaveBeenCalled();
+  unreads();
+
+  test.source.dispose();
+  await test.source.drain();
+});
+
+it('rejects mismatched direct command receipts with PROTOCOL_ERROR', async () => {
+  const test = fixture();
+  const baseRequest = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method: string, params: any) => {
+    if (method === 'agent.sessions.delete') {
+      return {
+        commandId: 'wrong-command-id',
+        method,
+        status: 'applied',
+        admittedAt: '2026-09-22T00:00:00.000Z',
+        sessionId: params.sessionId,
+      };
+    }
+    return baseRequest(method, params);
+  });
+
+  await expect(test.source.deleteSession('s')).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' });
+  test.source.dispose();
+  await test.source.drain();
+});

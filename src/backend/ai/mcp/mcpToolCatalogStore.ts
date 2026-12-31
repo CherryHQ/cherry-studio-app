@@ -23,6 +23,7 @@ const logger = loggerService.withContext('McpToolCatalogStore');
  */
 const StoredMcpToolCatalogSchema = z.object({
   connectionKey: z.string().min(1),
+  pluginFilter: z.string().optional(),
   discoveredAt: z.number().int().nonnegative(),
   expiresAt: z.number().finite().nonnegative(),
   serverId: z.string().min(1),

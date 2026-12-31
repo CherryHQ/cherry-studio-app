@@ -262,6 +262,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   )
     throw new AgentSessionPartInvariantError(
       `Expected one distinct non-negative integer sequence per part of message ${messageId}.`,
+      'invalid_part_sequence',
     );
 
   const message = agentSessionMessageTable;
@@ -272,6 +273,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   if (owner?.sessionId !== sessionId)
     throw new AgentSessionPartInvariantError(
       `Message ${messageId} does not belong to session ${sessionId}.`,
+      'message_session_mismatch',
     );
 
   const table = agentSessionMessagePartTable;
@@ -298,6 +300,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   if (ids.length !== parts.length || kept.size !== ids.length)
     throw new AgentSessionPartInvariantError(
       `Expected one distinct storage ID per part of message ${messageId}.`,
+      'invalid_storage_ids',
     );
   const bodies = parts.map((part, index) =>
     MessagePartBody.fromPart(
@@ -315,6 +318,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   if (collision)
     throw new AgentSessionPartInvariantError(
       `Part ${collision.id} belongs to another message or session.`,
+      'part_id_collision',
     );
 
   const output = agentSessionToolOutputTable;
@@ -334,6 +338,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
     if (!stored)
       throw new AgentSessionPartInvariantError(
         `Deferred output is missing for part ${ref.partId}.`,
+        'missing_deferred_output',
       );
   }
   if (replace) {
@@ -345,6 +350,7 @@ async function writePartsTx(tx: Database, input: WritePartsByIdInput): Promise<v
   } else if (existing.some(({ id, seq }) => !kept.has(id) && seqSet.has(seq))) {
     throw new AgentSessionPartInvariantError(
       `Incremental write overlaps an untouched part of message ${messageId}.`,
+      'incremental_seq_overlap',
     );
   }
 
@@ -569,13 +575,14 @@ function bindList(values: readonly string[]) {
 
 // Keep JSON operations total for unreadable rows, then let the view reader decide how to surface them.
 export const validMessagePartPayload = sql`CASE WHEN json_valid(part.payload) THEN part.payload ELSE 'null' END`;
+// Match String.trim() when checking stored reply or reasoning text in SQLite.
+export const hasNonBlankPartText = sql`trim(json_extract(${validMessagePartPayload}, '$.text'), ${' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'}) <> ''`;
 function partPayload(omitReasoningText: boolean) {
   if (!omitReasoningText) return sql`part.payload`;
   const payload = validMessagePartPayload;
   return sql`CASE WHEN part.type = 'reasoning' AND json_type(${payload}, '$.text') = 'text'
     THEN json_set(${payload}, '$.text', '', '$.hasText',
-      CASE WHEN json_extract(${payload}, '$.hasText') = 1 OR
-        trim(json_extract(${payload}, '$.text'), ${' \t\r\n\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'}) <> ''
+      CASE WHEN json_extract(${payload}, '$.hasText') = 1 OR ${hasNonBlankPartText}
       THEN json('true') ELSE json('false') END)
     ELSE part.payload END`;
 }

@@ -15,10 +15,17 @@ through the backend's visible-task subscription, so no screen listens for presen
 ## Ownership And Behavior
 
 `KeepAliveCoordinator` selects `AndroidBackgroundActivityRuntime`. Local chat and painting acquire
-leases through this facade. Conversation protection is unconditional during preparation, execution,
-questions/approvals, persistence, and final delivery. Foreground and background work share one
-`dataSync` foreground service; the last released lease stops it. Notification preferences and
-permission do not govern execution demand.
+leases through this facade during preparation, execution, questions, approvals, persistence and
+final delivery. **Continue tasks in the background** controls whether that demand runs one shared
+`dataSync` foreground service. The device-local preference `app.android_background_service.enabled`
+defaults to on. Turning it off stops the service without cancelling work or disabling notifications.
+Turning it back on while the app is visible can protect existing demand. The last release stops
+the service. Android may suspend or terminate work without protection.
+
+Turning off **Task notifications** suppresses permission prompts, removes task and connection notices,
+and preserves execution demand. A running service first moves to a silent generic notice without a
+task title, preview, actions or destination link. Only notifications marked with the task owner are
+swept, including results from earlier processes. Cold startup normally keeps finished results.
 
 Android remote Agent connections additionally hold user-started connection demand through
 `RemoteConnectionNotificationRuntime`. Each PC has an ordinary, silent ongoing connection notice
@@ -68,9 +75,13 @@ task content.
 
 SystemIntegration builds notifications with the same IDs because Expo's scheduled-notification
 identifiers do not expose the service's numeric Android identity. This is a notification bridge,
-not another service or execution owner. Progress is silent. Background approval and failure alert
-once per phase; completion alerts honor their preference and event-time visibility. Foreground
-attention uses the existing toast event when the task is not visible. Metadata changes update
+not another service or execution owner. Progress is silent. Disabled categories withdraw the task
+card, including when it previously anchored the service. Enabled decisions and failures can alert
+once per phase. **Reply completed** controls chat only. Painting results follow **Task notifications**
+and **Notification sound**, and both task types respect **Task failed**. Completions respect
+event-time visibility. **Notification sound** mutes delivery
+on the results channel while keeping the notification and its controls. Foreground attention uses
+the existing toast event when the task is not visible. Metadata changes update
 content without repeating an alert. Delivery failure logs once and does not retain the lease.
 
 The focused foreground destination retires terminal results, including those left by a previous
@@ -96,11 +107,10 @@ chat retains partial content and persists `INTERRUPTED`; painting persists `JOB_
 an automatic retry. Serial painting jobs retain their dispatcher lease across successor handoff.
 Cold startup clears orphaned ongoing cards and reconciles interrupted work without replaying it.
 
-The public execution status distinguishes starting, active (native foreground proof), limited,
-interrupted, and idle. It is independent of notification permission and power settings. The
-settings screen reports battery-optimization exemption and power-saving status, links to system
-settings, and explains manufacturer-specific autostart/background/recent-app-lock requirements.
-First-use guidance is remembered; vendor settings are not represented as automatically verified.
+The public execution status distinguishes disabled, starting, active (native foreground proof),
+limited, interrupted and idle. It is independent of notification permission and power settings.
+The settings screen reports battery optimization and power-saving status and links to system
+settings. First-use guidance is remembered. Vendor restrictions require manual confirmation.
 
 ## Shared Lifecycle
 
@@ -141,9 +151,10 @@ is idle in the background, and only that destruction interrupts the work. Neithe
 paid requests. Whole-process termination still requires reconciliation at the next process start.
 See [Android service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout).
 
-The notification permission is requested in context after a task's service admission attempt, even
-if admission failed. If the app leaves before the prompt, returning while the service runs requests
-it. A native request error permits a later attempt; a user's denial does not cause repeated prompts
+With task notifications enabled, permission is requested in context after the service admission
+decision, including when protection is disabled or admission failed. A queued prompt rechecks the
+setting and active work. A return to the foreground with live work can retry a deferred request.
+A native request error permits a later attempt. A user's denial prevents repeated prompts
 within the runtime. Denial does not prevent the foreground service, but Android hides its notification
 from the ordinary drawer.
 See [notification permission behavior](https://developer.android.com/develop/ui/compose/notifications/notification-permission).
@@ -179,6 +190,10 @@ cutoff remains explicit; Android destruction uses the patched `stopped` event, s
 library's iOS-only `expiration` event.
 
 ## Verification And Development Client
+
+The Android native update adds owner-scoped cleanup of old results and keeps muted alerts on the
+results channel. Earlier clients can still mute via the silent progress channel and retire known
+notices. Full cleanup across processes requires the updated native client.
 
 These native dependencies, the patch, and config plugins require a rebuilt development client. Metro reloads
 and EAS Updates cannot add native modules. Use [Local EAS Builds](../guides/local-builds.md) when a

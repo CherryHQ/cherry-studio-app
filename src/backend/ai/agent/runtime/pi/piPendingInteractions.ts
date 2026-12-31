@@ -22,7 +22,7 @@ export const UserQuestionAnswerSignal = defineSignal({
 
 type PendingTask = { taskId: number; key: string };
 export type StoredPendingApproval = Omit<RuntimePendingApproval, 'id'> &
-  PendingTask & { executionSettingsKey?: string };
+  PendingTask & { executionSettingsKey?: string; sessionApprovalKey?: string };
 export type StoredPendingQuestion = RuntimePendingQuestion & PendingTask;
 
 export const PiPendingApprovalsDoc = defineDoc<{ items: Record<string, StoredPendingApproval> }>({

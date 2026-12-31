@@ -1,3 +1,4 @@
+import { AgentSessionPartInvariantError } from '@/backend/data/services/utils/MessagePartBody';
 import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
 import { ManagedTextError } from '@/backend/services/file/text';
 import { HttpError } from '@/backend/services/http';
@@ -1470,4 +1471,135 @@ test('drops private hostnames, IPv4 addresses, and long numeric IDs in error and
     ]),
   );
   expect(log?.facts).toEqual({ providerId: 'openai' });
+});
+
+test.each(['searchKeywords', 'fetchUrls'] as const)(
+  'preserves Web search input failed template and %s capability without leaking private fields',
+  (capability) => {
+    const raw = createLogRecord('warn', 'Web search input failed', 'WebSearchService', {}, [
+      {
+        providerId: 'deepseek',
+        capability,
+        input: 'private user search query',
+        kind: 'http',
+        message: 'private raw error message',
+        code: 'http_error',
+        status: 404,
+      },
+    ]);
+    const expectedFacts = {
+      providerId: 'deepseek',
+      capability,
+      code: 'http_error',
+      status: 404,
+      'error.code': 'http_error',
+      'http.status_code': 404,
+    };
+    const projected = projectDiagnosticLog(raw);
+    expect(projected?.message).toBe('Web search input failed');
+    expect(projected?.facts).toEqual(expectedFacts);
+    expect(projectDiagnosticLog(projected!)?.facts).toEqual(expectedFacts);
+  },
+);
+
+test('drops unknown web search capability values during projection and re-projection', () => {
+  const raw = createLogRecord('warn', 'Web search input failed', 'WebSearchService', {}, [
+    {
+      providerId: 'deepseek',
+      capability: 'private-custom-value',
+      code: 'http_error',
+      status: 404,
+    },
+  ]);
+  const expectedFacts = {
+    providerId: 'deepseek',
+    code: 'http_error',
+    status: 404,
+    'error.code': 'http_error',
+    'http.status_code': 404,
+  };
+  const projected = projectDiagnosticLog(raw);
+  expect(projected?.message).toBe('Web search input failed');
+  expect(projected?.facts).toEqual(expectedFacts);
+  expect(
+    projectDiagnosticLog({
+      ...projected!,
+      facts: { ...projected!.facts, capability: 'private-custom-value' },
+    })?.facts,
+  ).toEqual(expectedFacts);
+});
+
+test.each([
+  ['WebSearchService', 'Web search configuration lookup failed', 'Application warning'],
+  ['BuiltInToolSource', 'Web search provider lookup failed', 'Application warning'],
+  ['OtherModule', 'Web search input failed', 'Web search input failed'],
+] as const)(
+  'drops valid web search capability on non-target event %s / %s during projection and re-projection',
+  (moduleName, message, expectedMessage) => {
+    const raw = createLogRecord('warn', message, moduleName, {}, [
+      {
+        providerId: 'deepseek',
+        capability: 'searchKeywords',
+        code: 'http_error',
+        status: 404,
+      },
+    ]);
+    const expectedFacts = {
+      providerId: 'deepseek',
+      code: 'http_error',
+      status: 404,
+      'error.code': 'http_error',
+      'http.status_code': 404,
+    };
+    const projected = projectDiagnosticLog(raw);
+    expect(projected?.message).toBe(expectedMessage);
+    expect(projected?.facts).toEqual(expectedFacts);
+    expect(
+      projectDiagnosticLog({
+        ...projected!,
+        facts: { ...projected!.facts, capability: 'searchKeywords' },
+      })?.facts,
+    ).toEqual(expectedFacts);
+  },
+);
+
+test('preserves closed AgentSessionPartInvariantError reasons and save warning template without leaking IDs', () => {
+  const error = new AgentSessionPartInvariantError(
+    'Oversized output is stored inline for part secret-part-id.',
+    'inline_oversized_output',
+  );
+  const attributes = traceErrorAttributes(error);
+  expect(attributes).toMatchObject({
+    'error.type': 'AgentSessionPartInvariantError',
+    'error.code': 'inline_oversized_output',
+  });
+  expect(JSON.stringify(attributes)).not.toContain('secret-part-id');
+
+  const log = projectDiagnosticLog(
+    createLogRecord(
+      'warn',
+      'Could not save completed Agent message parts',
+      'DurableAgentHost',
+      {},
+      [error, { sessionId: 'session-1', turnId: 'turn-1', messageId: 'secret-message' }],
+    ),
+  );
+  expect(log?.message).toBe('Could not save completed Agent message parts');
+  expect(log?.facts).toMatchObject({
+    sessionId: 'session-1',
+    turnId: 'turn-1',
+    'error.type': 'AgentSessionPartInvariantError',
+    'error.code': 'inline_oversized_output',
+  });
+  expect(JSON.stringify(log)).not.toContain('secret-part-id');
+  expect(JSON.stringify(log)).not.toContain('secret-message');
+
+  // Re-projection at archive export must preserve the closed reason and template without raw IDs.
+  const exported = log
+    ? projectDiagnosticLog(log as unknown as Record<string, unknown>)
+    : undefined;
+  expect(exported?.message).toBe('Could not save completed Agent message parts');
+  expect(exported?.facts).toEqual(log?.facts);
+  expect(JSON.stringify(exported)).not.toContain('secret-part-id');
+  expect(JSON.stringify(exported)).not.toContain('secret-message');
 });

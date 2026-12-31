@@ -113,6 +113,7 @@ export const builtInToolIconNames = {
   generate_image: 'image',
   web_search: 'web',
   run_js: 'code',
+  run_workspace: 'code',
   codemode: 'code',
   web_fetch: 'web',
   http_request: 'web',
@@ -120,6 +121,7 @@ export const builtInToolIconNames = {
 
 export type BuiltInToolRendererKind =
   | 'agentMutation'
+  | 'browser'
   | 'editFile'
   | 'generateImage'
   | 'generic'
@@ -133,7 +135,7 @@ export type BuiltInToolRendererKind =
   | 'writeFile';
 
 export type BuiltInToolPlacementRule =
-  | 'invisible'
+  | 'browserReceipt'
   | 'process'
   | 'body'
   | 'bodyOnOutput'
@@ -162,9 +164,9 @@ const BUILT_IN_TOOL_SPECIAL_PRESENTATIONS: Partial<
   run_js: { renderer: 'runJs' },
   codemode: { renderer: 'runJs' },
   run_office_script: { renderer: 'runJs' },
-  browser_open: { placement: 'invisible' },
-  browser_use: { placement: 'invisible' },
-  browser_capture: { placement: 'invisible' },
+  browser_open: { renderer: 'browser', placement: 'browserReceipt' },
+  browser_use: { renderer: 'browser', placement: 'browserReceipt' },
+  browser_capture: { renderer: 'browser', placement: 'browserReceipt' },
   ssh_execute: { renderer: 'sshExecute' },
   generate_image: { renderer: 'generateImage', placement: 'bodyWhileGenerating' },
   ask_user_question: { renderer: 'userQuestion', placement: 'body' },

@@ -22,6 +22,10 @@ jest.mock('expo-file-system', () => {
     get size() {
       return mockFiles.get(this.uri)?.length ?? 0;
     }
+    async write(base64: string, options: { encoding: 'base64' }) {
+      await mockCopyGate;
+      mockFiles.set(this.uri, Uint8Array.from(Buffer.from(base64, options.encoding)));
+    }
     async copy(destination: File) {
       await mockCopyGate;
       const bytes = mockFiles.get(this.uri);
@@ -37,6 +41,44 @@ beforeEach(() => {
   mockCopyGate = undefined;
 });
 const source = { uri: 'file:///remote/photo.png', filename: '图片.png', mediaType: 'image/png' };
+const imageDataUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
+test('inline images retain the original bytes until the viewer releases the cache file', async () => {
+  const preview = await prepareTemporaryFilePreview({ imageDataUrl }, new AbortController().signal);
+  expect(preview.entry).toMatchObject({ filename: 'image.gif', mediaType: 'image/gif' });
+  expect(Buffer.from(mockFiles.get(preview.uri)!).toString('base64')).toBe(
+    imageDataUrl.split(',')[1],
+  );
+  preview.release();
+  expect(mockFiles.size).toBe(0);
+});
+
+test.each([
+  'file:///private/image.png',
+  'https://example.org/image.png',
+  'data:image/png;base64,!!!',
+  'data:image/png;base64,R0lGODlh',
+  'data:image/svg+xml;base64,PHN2Zy8+',
+  imageDataUrl.slice(0, -1),
+])('rejects malformed or mismatched image data before writing', async (url) => {
+  await expect(
+    prepareTemporaryFilePreview({ imageDataUrl: url }, new AbortController().signal),
+  ).rejects.toThrow();
+  expect(mockFiles.size).toBe(0);
+});
+
+test('closing during a native image write discards the late file', async () => {
+  let finish!: () => void;
+  mockCopyGate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const controller = new AbortController();
+  const pending = prepareTemporaryFilePreview({ imageDataUrl }, controller.signal);
+  controller.abort();
+  finish();
+  await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockFiles.size).toBe(0);
+});
 
 test('preview bytes survive source retirement and are released by their own lease', async () => {
   const bytes = Uint8Array.from([0, 255, 128, 65]);

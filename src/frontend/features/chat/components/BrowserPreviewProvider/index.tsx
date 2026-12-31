@@ -25,6 +25,8 @@ const steps = {
   answering: 'browser.answering',
   open: 'browser.open',
   read: 'browser.read',
+  find: 'browser.action.find',
+  wait: 'browser.action.wait',
   click: 'browser.click',
   fill: 'browser.fill',
   search: 'chat.webSearch.searching',

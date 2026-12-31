@@ -34,7 +34,10 @@ import { FilePickerBottomSheet } from './components/FilePickerBottomSheet';
 
 const logger = loggerService.withContext('ChatToolsMenu');
 
-type ActivePanel<TPanel extends string> = { kind: 'files' } | { kind: 'custom'; id: TPanel } | null;
+type ActivePanel<TPanel extends string> =
+  | { kind: 'files'; closing: boolean }
+  | { kind: 'custom'; id: TPanel; closing: boolean }
+  | null;
 
 export type ChatToolsMenuController<TPanel extends string> = {
   panel: TPanel | null;
@@ -54,6 +57,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   allowCreateFolder = true,
   dismissToken,
   enabled,
+  isPanelAvailable,
   maxAttachments,
   media,
   mediaDisabled = false,
@@ -64,6 +68,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
   allowCreateFolder?: boolean;
   dismissToken?: string;
   enabled: boolean;
+  isPanelAvailable?: (panel: TPanel) => boolean;
   maxAttachments?: number;
   media: 'all' | 'images' | 'none';
   mediaDisabled?: boolean;
@@ -99,6 +104,14 @@ export function ChatToolsMenu<TPanel extends string = never>({
   if (isOpen && activePanel?.kind === 'files' && (media !== 'all' || mediaDisabled)) {
     setActivePanel(null);
   }
+  if (
+    isOpen &&
+    activePanel?.kind === 'custom' &&
+    isPanelAvailable &&
+    !isPanelAvailable(activePanel.id)
+  ) {
+    setActivePanel(null);
+  }
   const [shownDismissToken, setShownDismissToken] = useState(dismissToken);
   if (dismissToken !== shownDismissToken) {
     setShownDismissToken(dismissToken);
@@ -114,8 +127,14 @@ export function ChatToolsMenu<TPanel extends string = never>({
   const triggerRef = useRef<ViewInstance>(null);
   const fileRef = useRef<ViewInstance>(null);
   const closingSurfaces = useRef(new Set<'menu' | 'panel'>());
-  const closePanel = useCallback(() => setActivePanel(null), []);
-  const openPanel = useCallback((id: TPanel) => setActivePanel({ kind: 'custom', id }), []);
+  const closePanel = useCallback(
+    () => setActivePanel((current) => (current ? { ...current, closing: true } : null)),
+    [],
+  );
+  const openPanel = useCallback(
+    (id: TPanel) => setActivePanel({ kind: 'custom', id, closing: false }),
+    [],
+  );
   const closeMenu = useCallback(
     (afterClose?: () => void) => {
       if (closingSurfaces.current.size > 0) return false;
@@ -133,6 +152,10 @@ export function ChatToolsMenu<TPanel extends string = never>({
 
   const surfaceClosed = useCallback(
     (surface: 'menu' | 'panel') => {
+      if (surface === 'panel' && closingSurfaces.current.size === 0) {
+        setActivePanel((current) => (current?.closing ? null : current));
+        return;
+      }
       // A preview only hides these sheets; a deliberate close waits for both exit motions.
       if (!closingSurfaces.current.delete(surface) || closingSurfaces.current.size > 0) return;
       setActivePanel(null);
@@ -200,18 +223,19 @@ export function ChatToolsMenu<TPanel extends string = never>({
   if (open && !sheetMounted) {
     setSheetMounted(true);
   }
+  const panelOpen = open && Boolean(activePanel && !activePanel.closing);
   const panel = activePanel?.kind === 'custom' ? activePanel.id : null;
   const controller = useMemo<ChatToolsMenuController<TPanel>>(
     () => ({
       panel,
-      open,
+      open: panelOpen,
       openPanel,
       closePanel,
       closeMenu,
       completeSelection,
       onPanelClosed,
     }),
-    [closeMenu, closePanel, completeSelection, onPanelClosed, open, openPanel, panel],
+    [closeMenu, closePanel, completeSelection, onPanelClosed, openPanel, panel, panelOpen],
   );
 
   return (
@@ -229,7 +253,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
         </ContentStack>
       </FeatureGuideTarget>
       <BottomSheet
-        active={activePanel === null}
+        active={activePanel === null || activePanel.closing}
         onClose={() => closeMenu()}
         onClosed={() => surfaceClosed('menu')}
         open={open}
@@ -259,7 +283,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
                   disabled={mediaDisabled}
                   icon={<Glyph icon={FileTextIcon} size="action" />}
                   label={t('chat.media.file')}
-                  onPress={() => setActivePanel({ kind: 'files' })}
+                  onPress={() => setActivePanel({ kind: 'files', closing: false })}
                   ref={fileRef}
                 />
               ) : null}
@@ -305,7 +329,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
           onClosed={() => surfaceClosed('panel')}
           onSelect={completeSelection}
           onUpload={() => openMedia(openDocumentPicker)}
-          open={open}
+          open={panelOpen}
           returnFocusRef={fileRef}
         />
       ) : null}

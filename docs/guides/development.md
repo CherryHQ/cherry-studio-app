@@ -103,7 +103,7 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 91
+`patches/react-native-enriched-markdown@1.2.0.patch` is the app's largest dependency patch: 93
 files of native code, build-time vendoring scripts, and matching JavaScript and TypeScript (upstream
 1.2.0 generates native codegen files at build time from `src/*NativeComponent.ts` instead of
 shipping `ios/generated` or `android/generated`). An upgrade re-ports every native block below and
@@ -135,6 +135,7 @@ upstream ships an equivalent.
 | Table scrolling | Bug fix | #606 | Not upstream | Upstream scrolls wide tables |
 | Android and iOS table cell and row copy | Product feature | #1639 | 1.2.0 copies the whole table | Upstream supports localized cell and tab-separated row copy |
 | Android table touches cancel the pending drawer swipe | Bug fix | #1914 | 1.2.0 leaves the drawer eligible on touch-down | Upstream reserves drags starting on the table grid while allowing the parent list to scroll vertically |
+| Android table and code block scrolling inside answer pages | Bug fix | #2989 | A parent pager can intercept the first horizontal move before an overflowing block starts to scroll | Upstream keeps horizontal drags in scrollable content until release and allows vertical scrolling and new outward drags at either edge |
 | Android code-block context menu cancels ancestor gestures | Bug fix | #606 | Not upstream | Upstream cancels ancestor recognizers before showing the code-block menu |
 | Native soft-keyboard submit and Send label on iOS and Android, plus hardware Return on iOS | Product feature | #1573, #1591, #1879 | Not upstream | Upstream supplies a submit event that preserves IME composition and explicit newlines |
 | Native input custom edit actions at the caret and selection | Product feature | #1573, #1591 | 1.2.0 limits custom actions to nonempty selections | Upstream exposes custom actions in both insertion and selection menus |

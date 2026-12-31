@@ -8,7 +8,7 @@ import {
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useMemo, useState } from 'react';
 
-import { AssistantMessage } from '@/frontend/components/Message';
+import { AssistantMessage, MessageContentProvider } from '@/frontend/components/Message';
 import {
   type SubagentDetailProps,
   useSubagents,
@@ -126,7 +126,9 @@ export function SubagentDetail({ task, onClose, onStop }: SubagentDetailProps) {
       footer={footer}
     >
       {answer ? (
-        <AssistantMessage message={answer} />
+        <MessageContentProvider>
+          <AssistantMessage message={answer} />
+        </MessageContentProvider>
       ) : isError ? (
         <ContentState.Error
           title={t('chat.tool.callError')}

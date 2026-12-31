@@ -2,10 +2,12 @@ import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { NavigationReadingContext } from '../../../layout/reading-dock';
 import {
   GLASS_LENS_BLEED_X,
   GLASS_LENS_BLEED_Y,
 } from '../../../materials/glass-lens/glass-lens-shader';
+import { ReadingProvider } from '../../navigation-dock/reading-provider';
 import { BottomTabBar } from '../bottom-tab-bar.ios';
 import {
   BOTTOM_TAB_BAR_PILL_HEIGHT,
@@ -23,6 +25,12 @@ const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
 let mockCommittedImage: unknown;
 let mockReducedMotion = false;
 let mockReducedTransparency = false;
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
+}));
+jest.mock('../../surface', () => ({ Surface: 'Surface' }));
+jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 
 jest.mock('../../../haptics', () => ({
   haptics: {
@@ -148,15 +156,28 @@ jest.mock('react-native-reanimated', () => {
     },
     Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never', System: 'system' },
+    useAnimatedProps: (factory: () => Record<string, unknown>) => factory,
+    useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};
       mockAnimatedStyles.set(style, factory);
       return style;
     },
-    useDerivedValue: (factory: () => Record<string, unknown>) => ({
-      get: () => factory(),
-      value: factory(),
-    }),
+    useDerivedValue: <T,>(factory: () => T) => {
+      // Reanimated keeps the same handle when it replaces the updater.
+      const { useMemo, useRef } = jest.requireActual<typeof import('react')>('react');
+      const updater = useRef(factory);
+      updater.current = factory;
+      return useMemo(
+        () => ({
+          get: () => updater.current(),
+          get value() {
+            return updater.current();
+          },
+        }),
+        [],
+      );
+    },
     useSharedValue: <T,>(initialValue: T) => {
       const { useRef } = jest.requireActual('react');
       const ref = useRef(null as unknown);
@@ -300,6 +321,72 @@ describe('BottomTabBar.ios', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('hands touches to the editor and expands without remounting or navigating', () => {
+    const items = makeItems();
+    const onValueChange = jest.fn();
+    const expand = jest.fn();
+    let progress = 1;
+    const reading = {
+      enabled: true,
+      expandLabel: 'Show menu',
+      progress: { get: () => progress },
+      actions: { expand, requestCollapse: jest.fn() },
+      row: { reportAvailability: jest.fn(), release: jest.fn() },
+    };
+    const renderBar = (scope = reading) => (
+      <NavigationReadingContext value={scope}>
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />
+      </NavigationReadingContext>
+    );
+    act(() => {
+      renderer = create(renderBar());
+    });
+    measureStrip();
+    const strip = renderer!.root.findByProps({ testID: 'dock-strip' });
+    const agentsIcon = renderer!.root
+      .findByProps({ testID: 'tab-agents' })
+      .findByProps({ pointerEvents: 'none' });
+    const iconOpacity = () => readAnimatedStyle(agentsIcon.props.style).opacity;
+    expect(iconOpacity()).toBe(0);
+    expect(strip.props.animatedProps()).toMatchObject({
+      pointerEvents: 'none',
+      accessibilityElementsHidden: true,
+    });
+    expect(renderer!.root.findByProps({ testID: 'dock-row' }).props.pointerEvents).toBe('box-none');
+    const button = renderer!.root.findByType('TactilePressable' as never);
+    expect(button.props.accessibilityLabel).toBe('Show menu');
+    expect(button.parent!.props.animatedProps()).toMatchObject({
+      pointerEvents: 'box-none',
+      accessibilityElementsHidden: false,
+    });
+    act(() => button.props.onPress());
+    expect(expand).toHaveBeenCalledTimes(1);
+    expect(onValueChange).not.toHaveBeenCalled();
+    progress = 0;
+    expect(strip.props.animatedProps()).toMatchObject({
+      pointerEvents: 'auto',
+      accessibilityElementsHidden: false,
+    });
+    expect(button.parent!.props.animatedProps()).toMatchObject({
+      pointerEvents: 'none',
+      accessibilityElementsHidden: true,
+    });
+    expect(renderer!.root.findByType('TactilePressable' as never)).toBe(button);
+
+    // A different destination owns the row before the previous animation resets.
+    progress = 1;
+    act(() => renderer!.update(renderBar({ ...reading, enabled: false })));
+    expect(strip.props.animatedProps().pointerEvents).toBe('auto');
+    expect(iconOpacity()).toBe(1);
+    expect(button.parent!.props.animatedProps().pointerEvents).toBe('none');
+    expect(renderer!.root.findByType('TactilePressable' as never)).toBe(button);
+
+    progress = 0.15;
+    act(() => renderer!.update(renderBar()));
+    expect(iconOpacity()).toBeGreaterThan(0);
+    expect(iconOpacity()).toBeLessThan(1);
   });
 
   it('restores the icon scale when Reduce Motion turns on during a press', () => {
@@ -576,30 +663,40 @@ describe('BottomTabBar.ios', () => {
     expect(getPillX()).toEqual([{ translateX: targetMoreX }]);
   });
 
-  it('keeps an unaffected slot and both active-icon strips stable across tab switches', async () => {
-    const renderIcon = jest.fn(() => <View />);
-    const items = makeItems({ drawings: { renderIcon } });
-    const onValueChange = jest.fn();
-    act(() => {
-      renderer = create(
-        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
-      );
-    });
-    measureStrip();
-    await flushCaptureFrames();
-    renderIcon.mockClear();
+  it.each([false, true])(
+    'keeps unrelated slots and icon strips stable on tab round trips (reading provider enabled for chat = %s)',
+    async (withReadingProvider) => {
+      const renderIcon = jest.fn(() => <View />);
+      const items = makeItems({ drawings: { renderIcon } });
+      const onValueChange = jest.fn();
+      const renderBar = (value: string) => {
+        const bar = (
+          <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value={value} />
+        );
+        if (!withReadingProvider) return bar;
+        return (
+          <ReadingProvider enabled={value === 'chat'} expandLabel="Show menu">
+            {bar}
+          </ReadingProvider>
+        );
+      };
+      act(() => {
+        renderer = create(renderBar('chat'));
+      });
+      measureStrip();
+      await flushCaptureFrames();
+      renderIcon.mockClear();
 
-    act(() => {
-      renderer!.update(
-        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="more" />,
-      );
-    });
-    expect(renderIcon).not.toHaveBeenCalled();
+      act(() => renderer!.update(renderBar('more')));
+      expect(renderIcon).not.toHaveBeenCalled();
 
-    act(() => renderer!.root.findByProps({ testID: 'tab-more' }).props.onPress());
-    expect(onValueChange).toHaveBeenCalledWith('more');
-    expect(mockHapticsSelection).not.toHaveBeenCalled();
-  });
+      act(() => renderer!.root.findByProps({ testID: 'tab-more' }).props.onPress());
+      expect(onValueChange).toHaveBeenCalledWith('more');
+      expect(mockHapticsSelection).not.toHaveBeenCalled();
+      act(() => renderer!.update(renderBar('chat')));
+      expect(renderIcon).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps the same scrub gesture when the selected tab changes', () => {
     const items = makeItems();

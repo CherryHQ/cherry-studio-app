@@ -1,3 +1,4 @@
+import type { ConversationSummary } from '@/frontend/appShell/conversation';
 import type { AppSearchPage } from '@/frontend/appShell/search';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import type { SessionMessageContentSearchItem } from '@/shared/data/api/schemas/search';
@@ -5,7 +6,8 @@ import type { ApiClient } from '@/shared/data/api/types';
 
 export type SessionSearchResult =
   | { kind: 'session'; item: AgentSessionEntity }
-  | { kind: 'message'; item: SessionMessageContentSearchItem; query: string };
+  | { kind: 'message'; item: SessionMessageContentSearchItem; query: string }
+  | { kind: 'remote-session'; item: ConversationSummary };
 
 /** The initial query loads both groups; each continuation advances only its own source. */
 export async function searchSessions(

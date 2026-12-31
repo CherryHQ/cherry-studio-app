@@ -86,6 +86,7 @@ import {
   restoreLoadedWorkflows,
   type PluginWorkflow,
 } from '../tools/workflow';
+import { bindWorkspaceTargets } from '../tools/workspace/connections';
 import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
@@ -189,6 +190,7 @@ export type TurnPlan = {
   autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
+  canSelectWorkspace?: boolean;
   documentParserMode: DocumentParserMode;
   /** False only for a truly empty Session; drives first-message auto-naming. */
   hasMessages: boolean;
@@ -1041,6 +1043,7 @@ export async function prepareResolvedTurn(
   // mid-turn changes cannot alter the active catalog. The catalog closes over
   // this turn's resource ledger, never a global file surface. System capability
   // resolution remains optional; configured MCP binding resolution fails closed.
+  const workspaceTargets = new Map<string, RuntimeTool>();
   let systemTools: readonly RuntimeTool[] = [];
   let configuredTools: readonly RuntimeTool[] = [];
   let discoveredNamespaces: readonly RuntimeMcpNamespace[] = [];
@@ -1088,6 +1091,7 @@ export async function prepareResolvedTurn(
             });
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
+            workspaceTargets,
             sessionId: parsed.sessionId,
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
@@ -1328,6 +1332,7 @@ export async function prepareResolvedTurn(
       ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
     ]);
   }
+  bindWorkspaceTargets(workspaceTargets, tools, pluginGuides);
   const hasSubagentHistory =
     policy.canUseSubagents && dependencies.store.subagents?.list
       ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0
@@ -1433,6 +1438,14 @@ export async function prepareResolvedTurn(
     mcpNamespaces,
     webTools,
     toolDiscoveryWarnings,
+    ...(policy.canUseStandardTools &&
+    !scope.delegated &&
+    !scope.readOnlyTools &&
+    !session.workspaceFolderId &&
+    systemTools.length &&
+    dependencies.systemCapabilities?.supportsWorkspace?.()
+      ? { canSelectWorkspace: true }
+      : {}),
     userParts,
     pluginGuides,
     workflowInstructions,

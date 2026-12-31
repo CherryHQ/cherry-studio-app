@@ -71,6 +71,7 @@ import {
   type PreferenceSchema,
 } from '@/shared/data/preference';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 
 import {
   buildAgentSystemPrompt,
@@ -87,6 +88,7 @@ import { createRunJsTool } from '../../../tools/runJs';
 import { createSkillTools } from '../../../tools/skill/skillTools';
 import { createWebTools } from '../../../tools/web/webTools';
 import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflow';
+import { createWorkspaceTool } from '../../../tools/workspace';
 import type {
   RuntimeConversationEvent,
   RuntimeDurableSubmission,
@@ -98,7 +100,12 @@ import type {
   RuntimeSqlDatabase,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
-import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
+import {
+  laneKey,
+  RuntimeCorruptLaneError,
+  runtimeLane,
+  RuntimeToolDiscoveryError,
+} from '../../durableTypes';
 import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -202,7 +209,7 @@ function fixture() {
       validateUserAnswers(question, parsed);
     },
     admitArtifacts: jest.fn(async () => undefined),
-    recordUsage: jest.fn(async () => undefined),
+    recordUsage: jest.fn(async () => true),
   };
   const dependencies: PiRuntimeDependencies = {
     preflightModel: async () => ({
@@ -321,7 +328,7 @@ function durableHostFixture(
       discard: () => {},
       notifyTranscript: () => {},
     },
-    recordDurableUsage: async () => {},
+    recordDurableUsage: async () => true,
   };
   const background = {
     prepareSession: jest.fn((_id: string) => () => {}),
@@ -1497,6 +1504,206 @@ describe('durable human interactions', () => {
       }
     },
   );
+
+  test.each(['run', 'npm', 'pip'])(
+    'auto-approved Linux %s runs once without publishing a pending approval',
+    async (action) => {
+      const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+      const tool = createWorkspaceTool(
+        { sharedLinux: () => true, available: async () => true, execute },
+        {
+          folderId: 'folder',
+          library: {
+            folder: async () => ({
+              id: 'folder',
+              name: 'test',
+              parentId: null,
+              deletedAt: null,
+              updatedAt: 1,
+              createdAt: 1,
+            }),
+          },
+        },
+        'agent',
+      );
+      const args = {
+        action,
+        args: action === 'run' ? ['sh', '-c', 'echo ok > result.txt'] : ['demo'],
+      };
+      const approval = applyToolApprovalMode(tool.approval, 'auto', tool.autoApprovalEligible);
+      const { runtime, requests } = await start({ ...tool, approval }, args);
+      const observed = await observe(runtime);
+      try {
+        await runtime.submit(lane, input('auto-' + action));
+        expect(
+          await Promise.race([
+            observed.approval.promise.then(() => 'prompt'),
+            observed.terminal.promise.then(() => 'done'),
+          ]),
+        ).toBe('done');
+        expect(getCurrentTools(requests[0]!.messages).map(({ name }) => name)).toContain(
+          'run_workspace',
+        );
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(execute).toHaveBeenCalledWith(
+          'folder',
+          action === 'run'
+            ? { kind: 'run', argv: args.args }
+            : { kind: 'install', manager: action, packages: args.args },
+          expect.anything(),
+        );
+      } finally {
+        await observed.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
+
+  test.each(['selected account', 'unrelated plugin', 'temporary discovery failure'])(
+    'rechecks only the selected account after a workspace approval (%s)',
+    async (changed) => {
+      const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+      const plugin: RuntimeTool = {
+        ref: { source: 'mcp', serverId: 'server', rawToolName: 'issue_write' },
+        providerName: 'mcp_issue_write',
+        displayName: 'Edit issue',
+        description: '',
+        inputSchema: { type: 'object', properties: {} },
+        approval: 'ask',
+        executionSettingsKey: 'original',
+        execute: jest.fn(),
+      };
+      const targets = new Map([['github:issue_write', plugin]]);
+      const workspace = createWorkspaceTool(
+        { sharedLinux: () => true, connections: () => true, available: async () => true, execute },
+        {
+          folderId: 'folder',
+          library: {
+            folder: async () => ({
+              id: 'folder',
+              name: 'test',
+              parentId: null,
+              deletedAt: null,
+              updatedAt: 1,
+              createdAt: 1,
+            }),
+          },
+        },
+        'agent',
+        undefined,
+        undefined,
+        targets,
+      );
+      const { runtime, ports } = await start(workspace, {
+        action: 'run',
+        args: ['sh', '-c', 'wget -qO- "$CHERRY_URL"'],
+        connection: { name: 'github:issue_write' },
+      });
+      await runtime.configure(lane, { ...seed.configuration, tools: [workspace, plugin] });
+      const observed = await observe(runtime);
+      try {
+        await runtime.submit(lane, input('workspace-approval'));
+        const pending = await Promise.race([
+          observed.approval.promise,
+          observed.terminal.promise.then(() => {
+            throw new Error('Expected a pending approval');
+          }),
+        ]);
+        await waitForIdle(runtime);
+        if (changed === 'temporary discovery failure') {
+          jest.mocked(ports.resolveTool).mockRejectedValueOnce(new RuntimeToolDiscoveryError());
+        } else {
+          targets.set(changed === 'selected account' ? 'github:issue_write' : 'other:write', {
+            ...plugin,
+            executionSettingsKey: 'changed',
+          });
+        }
+        expect(await runtime.respondApproval(lane, pending.id, 'approve')).toBe(true);
+        await observed.terminal.promise;
+        expect(execute).toHaveBeenCalledTimes(changed === 'selected account' ? 0 : 1);
+      } finally {
+        await observed.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
+
+  test('remembers explicit consent only for the live lane, settings and action until close', async () => {
+    const execute = jest.fn(async () => ({ value: 'ok', artifacts: [] }));
+    const args = { action: 'npm', args: ['example'] };
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'run_workspace' },
+      providerName: 'run_workspace',
+      displayName: 'Run in workspace',
+      description: 'Use the project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string' },
+          args: { type: 'array', items: { type: 'string' } },
+        },
+      },
+      approval: 'ask',
+      executionSettingsKey: 'folder',
+      sessionApproval: () => args.action,
+      execute,
+    };
+    const state = await start(tool, args);
+    let runtime = state.runtime;
+    let observed = await observe(runtime);
+    async function submit(id: string) {
+      await observed.unsubscribe();
+      observed = await observe(runtime);
+      state.requests.length = 0;
+      await runtime.submit(lane, input(id));
+      return Promise.race([
+        observed.approval.promise.then((item) => item.id),
+        observed.terminal.promise.then(() => ''),
+      ]);
+    }
+    try {
+      const first = await submit('once');
+      expect(first).toBeTruthy();
+      expect((await observed.approval.promise).canRemember).toBe(true);
+      expect(await runtime.respondApproval(lane, first, 'approve')).toBe(true);
+      await observed.terminal.promise;
+      const next = await submit('remember');
+      expect(next).toBeTruthy();
+      expect(await runtime.respondApproval(lane, next, 'approve', true)).toBe(true);
+      await observed.terminal.promise;
+      expect(await submit('same-action')).toBe('');
+      expect(execute).toHaveBeenCalledTimes(3);
+      tool.executionSettingsKey = 'other-folder';
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      const otherFolder = await submit('other-folder');
+      expect(otherFolder).toBeTruthy();
+      expect(await runtime.respondApproval(lane, otherFolder, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      tool.executionSettingsKey = 'folder';
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      args.action = 'pip';
+      const other = await submit('other-action');
+      expect(other).toBeTruthy();
+      expect(await runtime.respondApproval(lane, other, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      await observed.unsubscribe();
+      await runtime.close();
+      runtime = state.create();
+      await state.initialize(runtime);
+      await runtime.configure(lane, { ...seed.configuration, tools: [tool] });
+      runtime.resume();
+      args.action = 'npm';
+      observed = await observe(runtime);
+      const reopened = await submit('after-restart');
+      expect(reopened).toBeTruthy();
+      expect(await runtime.respondApproval(lane, reopened, 'deny')).toBe(true);
+      await observed.terminal.promise;
+      expect(execute).toHaveBeenCalledTimes(3);
+    } finally {
+      await observed.unsubscribe();
+      await runtime.close();
+    }
+  });
 
   test('clears pending approval atomically with signal delivery across crash before wake runs', async () => {
     const execute = jest.fn(async () => ({ value: { saved: true }, artifacts: [] }));
@@ -6615,6 +6822,7 @@ describe('Persistent Agent facade', () => {
     }
   });
   test.each([
+    ['deferred usage transaction', 'retry'],
     [
       'invalid owner',
       new ZodError([{ code: 'custom', path: ['owner'], message: 'Invalid historical owner' }]),
@@ -6630,8 +6838,12 @@ describe('Persistent Agent facade', () => {
       const delivered: (string | null)[] = [];
       let unreadable = true;
       state.ports.recordUsage = async (owner) => {
-        if (owner.requestId === 'unreadable' && unreadable) throw failure;
+        if (owner.requestId === 'unreadable' && unreadable) {
+          if (failure === 'retry') return false;
+          throw failure;
+        }
         delivered.push(owner.requestId);
+        return true;
       };
       let runtime = state.create();
       await runtime.initialize(state.database, state.ports);
@@ -6683,6 +6895,7 @@ describe('Persistent Agent facade', () => {
     state.ports.recordUsage = async (owner) => {
       if (failUsage) throw new Error('SQLITE_NOMEM');
       delivered.push(owner.requestId);
+      return true;
     };
     const runtime = state.create();
     await runtime.initialize(state.database, state.ports);

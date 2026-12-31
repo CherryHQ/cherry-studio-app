@@ -24,6 +24,25 @@ function mockScope(lease: DesktopDomainLease) {
     scope: 'scope',
     draftScope: lease.scope,
     listAgents: jest.fn(async () => ({ items: [] })),
+    getAgent: jest.fn(async () => ({ id: 'agent-1' })),
+    updateAgentControls: jest.fn(async () => ({ id: 'agent-1' })),
+    setSessionModel: jest.fn(async () => ({ id: 'session-1' })),
+    setSessionEffort: jest.fn(async () => ({ id: 'session-1' })),
+    setSessionConfigOption: jest.fn(async () => ({ id: 'session-1' })),
+    prepareSessionControls: jest.fn(async () => ({ id: 'session-1' })),
+    updateSession: jest.fn(async () => ({ id: 'session-1' })),
+    deleteSession: jest.fn(async () => undefined),
+    restoreSession: jest.fn(async () => undefined),
+    setSessionWorkspace: jest.fn(async () => ({ id: 'session-1' })),
+    listAttention: jest.fn(async () => ({ items: [] })),
+    syncCatalog: jest.fn(async () => ({ agents: [], sessions: [], reset: false })),
+    listFollowups: jest.fn(async () => ({ items: [] })),
+    enqueueFollowup: jest.fn(async () => undefined),
+    steerFollowup: jest.fn(async () => undefined),
+    editFollowup: jest.fn(async () => undefined),
+    reorderFollowups: jest.fn(async () => undefined),
+    withdrawFollowup: jest.fn(async () => undefined),
+    setFollowupsPaused: jest.fn(async () => undefined),
     tasks: {
       list: jest.fn(async () => ({ items: [] })),
       listSessions: jest.fn(async () => ({ items: [] })),
@@ -445,4 +464,96 @@ it('retains running execution after receipts settle and disposes only after the 
   scope.executing(false);
   await settle();
   expect(lease.release).toHaveBeenCalledTimes(1);
+});
+
+it('forwards all extension RemoteAgentSource methods and rejects calls after dispose', async () => {
+  const source = await runtime.open('pc', signal());
+  const scope = mockScopes[0]!;
+  const abort = signal();
+
+  const forwardedCalls: [keyof typeof source, () => unknown][] = [
+    ['getAgent', () => source.getAgent!('agent-1', 'session-1', abort)],
+    [
+      'updateAgentControls',
+      () => source.updateAgentControls!({ agentId: 'agent-1', reasoningEffort: 'high' }),
+    ],
+    [
+      'setSessionModel',
+      () => source.setSessionModel!('session-1', { providerId: 'p', modelId: 'm' }),
+    ],
+    [
+      'setSessionEffort',
+      () => source.setSessionEffort!({ sessionId: 'session-1', controlId: 'c', value: 'high' }),
+    ],
+    [
+      'setSessionConfigOption',
+      () => source.setSessionConfigOption!({ sessionId: 'session-1', configId: 'k', value: true }),
+    ],
+    ['prepareSessionControls', () => source.prepareSessionControls!('session-1', abort)],
+    ['updateSession', () => source.updateSession!({ sessionId: 'session-1', title: 'New' })],
+    ['deleteSession', () => source.deleteSession!('session-1')],
+    ['restoreSession', () => source.restoreSession!('session-1')],
+    ['setSessionWorkspace', () => source.setSessionWorkspace!('session-1', { kind: 'system' })],
+    ['listAttention', () => source.listAttention!({ agentId: 'agent-1' }, abort)],
+    ['syncCatalog', () => source.syncCatalog!({ sinceRevision: '1' }, abort)],
+    ['listFollowups', () => source.listFollowups!('session-1', undefined, abort)],
+    [
+      'enqueueFollowup',
+      () =>
+        source.enqueueFollowup!({
+          sessionId: 'session-1',
+          text: 'hi',
+          mode: 'queue',
+        }),
+    ],
+    [
+      'steerFollowup',
+      () =>
+        source.steerFollowup!({
+          sessionId: 'session-1',
+          followupId: 'f-1',
+          expectedRevision: '1',
+          expectedExecutionId: 'exec-1',
+        }),
+    ],
+    [
+      'editFollowup',
+      () =>
+        source.editFollowup!({
+          sessionId: 'session-1',
+          followupId: 'f-1',
+          expectedRevision: '1',
+          text: 'edited',
+        }),
+    ],
+    [
+      'reorderFollowups',
+      () =>
+        source.reorderFollowups!({
+          sessionId: 'session-1',
+          expectedOrder: ['f-1'],
+          order: ['f-1'],
+        }),
+    ],
+    [
+      'withdrawFollowup',
+      () => source.withdrawFollowup!({ sessionId: 'session-1', followupId: 'f-1' }),
+    ],
+    [
+      'setFollowupsPaused',
+      () => source.setFollowupsPaused!({ sessionId: 'session-1', paused: true }),
+    ],
+  ];
+
+  for (const [name, invoke] of forwardedCalls) {
+    expect(typeof source[name]).toBe('function');
+    await invoke();
+    expect(scope[name as keyof typeof scope]).toHaveBeenCalledTimes(1);
+  }
+
+  source.dispose();
+
+  for (const [, invoke] of forwardedCalls) {
+    expect(() => invoke()).toThrow('Source released');
+  }
 });

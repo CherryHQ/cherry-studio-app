@@ -8,8 +8,8 @@ describe('useTransientValue', () => {
   });
 
   afterEach(() => {
-    jest.useRealTimers();
     jest.restoreAllMocks();
+    jest.useRealTimers();
   });
 
   it('auto-clears after durationMs and resets when resetKey changes', () => {
@@ -39,6 +39,31 @@ describe('useTransientValue', () => {
     act(() => renderer.update(<Probe resetKey="session-2" />));
     expect(state.value).toBeUndefined();
 
+    act(() => renderer.unmount());
+  });
+
+  it('ignores idle clears and cancels feedback even before its first render', () => {
+    let state!: ReturnType<typeof useTransientValue<string>>;
+    function Probe() {
+      state = useTransientValue(500);
+      return null;
+    }
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(<Probe />);
+    });
+    const cancel = jest.spyOn(globalThis, 'clearTimeout');
+    act(() => {
+      state.clear();
+      state.clear();
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    act(() => {
+      state.show('highlight');
+      state.clear();
+    });
+    expect(state.value).toBeUndefined();
+    expect(jest.getTimerCount()).toBe(0);
     act(() => renderer.unmount());
   });
 

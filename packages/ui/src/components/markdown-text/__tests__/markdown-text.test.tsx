@@ -83,6 +83,27 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
+  test('routes native image presses independently from links', () => {
+    const onImagePress = jest.fn();
+    const onLinkPress = jest.fn();
+    const url = 'data:image/png;base64,AAAA';
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        <MarkdownText
+          fontSizeStep={0}
+          markdown={`![image](${url})`}
+          onImagePress={onImagePress}
+          onLinkPress={onLinkPress}
+        />,
+      );
+    });
+    renderer.root.findByType('EnrichedMarkdownText').props.onImagePress({ url, altText: 'image' });
+    expect(onImagePress).toHaveBeenCalledWith(url);
+    expect(onLinkPress).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
   test('shares theme subscriptions and style objects across mounted Markdown messages', () => {
     const onLinkPress = jest.fn();
     const tree = (fontSizeStep: 0 | 2) => (

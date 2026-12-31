@@ -115,6 +115,7 @@ jest.mock('react-native-reanimated', () => {
     },
     Easing: { bezier: () => 'bezier', linear: 'linear' },
     ReduceMotion: { Never: 'never', System: 'system' },
+    useAnimatedProps: (factory: () => Record<string, unknown>) => factory(),
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};
       mockAnimatedStyles.set(style, factory);

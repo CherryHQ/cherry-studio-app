@@ -570,6 +570,7 @@ export const AgentInputPartSchema = z.union([
 export type AgentInputPart = z.infer<typeof AgentInputPartSchema>;
 
 export const AgentApprovalViewSchema = z.strictObject({
+  canRemember: z.boolean().optional(),
   id: z.string().min(1),
   sessionId: z.string().min(1),
   turnId: z.string().min(1),

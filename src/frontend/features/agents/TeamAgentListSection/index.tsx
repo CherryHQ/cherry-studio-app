@@ -1,7 +1,3 @@
-import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { ContentState, IdentityList } from '@cherrystudio/ui/components';
-import { PageContainer, StateRegion } from '@cherrystudio/ui/layout';
-import { type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 
 import {
@@ -12,7 +8,10 @@ import {
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { CloudMark } from '@/frontend/components/CloudMark';
 import { useI18n } from '@/frontend/i18n';
+import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 import type { TeamAgent } from '@/shared/contracts/teamAgent';
+
+import { ExternalAgentDirectoryList } from '../ExternalAgentDirectoryList';
 
 const STATUS_LABELS = {
   preparing: 'teamAgent.statusPreparing',
@@ -27,16 +26,6 @@ type TeamAgentListSectionProps = {
   query: string;
 };
 
-type TeamAgentExtraData = {
-  cloudLabel: string;
-  lastId: string | undefined;
-  onSelectAgent: (agentId: string) => void;
-};
-
-function teamAgentKeyExtractor(agent: TeamAgent) {
-  return agent.id;
-}
-
 /** Readonly directory of enterprise Team Agents shown under the Agents tab when signed in. */
 export function TeamAgentListSection({
   bottomInset,
@@ -48,32 +37,19 @@ export function TeamAgentListSection({
   const { module, state } = useTeamAgentState();
   const [detailAgentId, setDetailAgentId] = useState<string>();
   const selectedDetailAgent = state.agents.find((agent) => agent.id === detailAgentId);
-  const retry = () => void module.refresh().catch(() => {});
+  const retry = useCallback(() => void module.refresh().catch(() => {}), [module]);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const keywords = useMemo(() => toSearchKeywords(query), [query]);
   const filteredAgents = useMemo(() => {
-    if (!normalizedQuery) return [...state.agents];
+    if (keywords.length === 0) return [...state.agents];
     return state.agents.filter((agent) =>
-      [agent.name, agent.groupName, agent.description].some((field) =>
-        field?.toLowerCase().includes(normalizedQuery),
-      ),
+      matchesSearchKeywords(keywords, [agent.name, agent.groupName, agent.description]),
     );
-  }, [normalizedQuery, state.agents]);
+  }, [keywords, state.agents]);
 
-  const lastId = filteredAgents.at(-1)?.id;
-  const listExtraData = useMemo<TeamAgentExtraData>(
-    () => ({
-      cloudLabel: t('teamAgent.cloudExecution'),
-      lastId,
-      onSelectAgent,
-    }),
-    [lastId, onSelectAgent, t],
-  );
-  const renderItem = useCallback(
-    ({ extraData, index, item }: LegendListRenderItemProps<TeamAgent>) => {
-      const { cloudLabel, lastId, onSelectAgent: selectAgent } = extraData as TeamAgentExtraData;
-      const isFirst = index === 0;
-      const isLast = item.id === lastId;
+  const cloudLabel = t('teamAgent.cloudExecution');
+  const renderRow = useCallback(
+    (item: TeamAgent, label: string) => {
       const status =
         !item.canCreateSession && item.status && item.status !== 'ready'
           ? t(STATUS_LABELS[item.status])
@@ -85,72 +61,44 @@ export function TeamAgentListSection({
         .filter(Boolean)
         .join(' · ');
 
-      return (
-        <PageContainer gutter="none" maxWidth="reading">
-          <IdentityList.Slice first={isFirst} last={isLast}>
-            <IdentityList.Row
-              layout="split"
-              accessibilityLabel={[item.name, cloudLabel, status].filter(Boolean).join(', ')}
-              onPress={() => selectAgent(item.id)}
-              testID={`team-agent-list-${item.id}`}
-              avatar={<AgentAvatar name={item.name} uri={item.avatarUri} />}
-              title={item.name}
-              mark={<CloudMark />}
-              description={subtitle || undefined}
-              status={status}
-              action={{
-                icon: InfoIcon,
-                label: t('teamAgent.details'),
-                onPress: () => setDetailAgentId(item.id),
-                testID: `team-agent-detail-${item.id}`,
-              }}
-            />
-          </IdentityList.Slice>
-        </PageContainer>
-      );
+      return {
+        accessibilityLabel: [item.name, label, status].filter(Boolean).join(', '),
+        avatar: <AgentAvatar name={item.name} uri={item.avatarUri} />,
+        description: subtitle || undefined,
+        detailAction: {
+          label: t('agent.details'),
+          onPress: () => setDetailAgentId(item.id),
+          testID: `team-agent-detail-${item.id}`,
+        },
+        mark: <CloudMark />,
+        rowTestID: `team-agent-list-${item.id}`,
+        status,
+        title: item.name,
+      };
     },
     [t],
   );
 
-  const listEmpty =
-    state.phase === 'loading' && !state.agents.length ? (
-      <StateRegion>
-        <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
-      </StateRegion>
-    ) : state.phase === 'error' && !state.agents.length ? (
-      <StateRegion>
-        <ContentState.Error
-          primaryAction={{
-            children: t('common.retry'),
-            onPress: retry,
-          }}
-          title={t('teamAgent.unavailable')}
-        />
-      </StateRegion>
-    ) : isFiltering ? (
-      <StateRegion>
-        <ContentState.Empty title={t('agent.list.noResults')} />
-      </StateRegion>
-    ) : (
-      <StateRegion>
-        <ContentState.Empty title={t('teamAgent.noAgents')} />
-      </StateRegion>
-    );
-
   return (
     <>
-      <IdentityList
+      <ExternalAgentDirectoryList
         bottomInset={bottomInset}
-        data={filteredAgents}
-        extraData={listExtraData}
-        keyExtractor={teamAgentKeyExtractor}
-        ListEmptyComponent={listEmpty}
-        ListHeaderComponent={
+        context={cloudLabel}
+        emptyTitle={t('teamAgent.noAgents')}
+        errorTitle={t('teamAgent.unavailable')}
+        isError={state.phase === 'error' && !state.agents.length}
+        isFiltering={isFiltering}
+        isLoading={state.phase === 'loading' && !state.agents.length}
+        items={filteredAgents}
+        listHeader={
           state.phase === 'error' && state.agents.length ? (
             <TeamCatalogErrorNotice onRetry={retry} />
           ) : undefined
         }
-        renderItem={renderItem}
+        loadingAccessibilityLabel={t('remoteAgent.loading')}
+        onRetry={retry}
+        onSelectAgent={onSelectAgent}
+        renderRow={renderRow}
         testID="team-agent-list"
       />
       {selectedDetailAgent ? (

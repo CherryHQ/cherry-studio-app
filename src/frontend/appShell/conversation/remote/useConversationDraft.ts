@@ -13,14 +13,9 @@ export function useConversationDraft(
   model?: RemoteModelSelection,
 ) {
   const source = useRemoteConversationSource();
-  const key = JSON.stringify([
-    source.scope,
-    agent,
-    workspace,
-    draftId,
-    model?.providerId,
-    model?.modelId,
-  ]);
+  const modelProviderId = model?.providerId;
+  const modelId = model?.modelId;
+  const key = JSON.stringify([source.scope, agent, workspace, draftId, modelProviderId, modelId]);
   const [resolved, setResolved] = useState<{
     key: string;
     draft?: ConversationDraft;
@@ -30,8 +25,10 @@ export function useConversationDraft(
     if (!agent || !draftId) return;
     const lifetime = new AbortController();
     let draft: ConversationDraft | undefined;
+    const selectedModel =
+      modelProviderId && modelId ? { providerId: modelProviderId, modelId } : undefined;
     void source.catalog
-      .prepareDraft({ agent, workspace, draftId, model }, lifetime.signal)
+      .prepareDraft({ agent, workspace, draftId, model: selectedModel }, lifetime.signal)
       .then((value) => {
         draft = value;
         if (lifetime.signal.aborted) value.dispose();
@@ -44,7 +41,7 @@ export function useConversationDraft(
       lifetime.abort();
       draft?.dispose();
     };
-  }, [source, agent, workspace, draftId, model, key]);
+  }, [source, agent, workspace, draftId, modelProviderId, modelId, key]);
   const draft = resolved?.key === key ? resolved.draft : undefined;
   const state = useSyncExternalStore(
     draft?.state.subscribe ?? subscribeNone,

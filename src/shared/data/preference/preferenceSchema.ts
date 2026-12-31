@@ -141,9 +141,14 @@ export interface PreferenceSchema {
   'app.background_audio.consent': boolean | null;
   /** Allows iOS to continue explicitly started tasks on this device. */
   'app.ios_continued_processing.enabled': boolean;
+  'app.android_background_service.enabled': boolean;
 
-  /** iOS presentation only; unfinished conversation execution is always protected. */
+  /** Cherry Live Activities on iOS, independent of system progress and notification delivery. */
   'chat.background_reply.enabled': boolean;
+  'chat.notifications.enabled': boolean;
+  'chat.notification_sound.enabled': boolean;
+  'chat.decision_notifications.enabled': boolean;
+  'chat.failure_notifications.enabled': boolean;
   'chat.completion_notifications.enabled': boolean;
   'chat.multi_model.cards_enabled': boolean;
   'chat.process.auto_collapse': boolean;
@@ -220,8 +225,13 @@ export const PreferenceDefaults = {
   'app.background_run_guidance.seen': false,
   'app.background_audio.consent': null,
   'app.ios_continued_processing.enabled': true,
+  'app.android_background_service.enabled': true,
 
   'chat.background_reply.enabled': true,
+  'chat.notifications.enabled': true,
+  'chat.notification_sound.enabled': true,
+  'chat.decision_notifications.enabled': true,
+  'chat.failure_notifications.enabled': true,
   'chat.completion_notifications.enabled': true,
   'chat.multi_model.cards_enabled': true,
   'chat.process.auto_collapse': true,
@@ -298,8 +308,13 @@ export const PREFERENCE_LIFECYCLE = {
   'app.background_run_guidance.seen': { inherit: 'copy', restore: 'keepDeviceValue' },
   'app.background_audio.consent': { inherit: 'never', restore: 'keepDeviceValue' },
   'app.ios_continued_processing.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
+  'app.android_background_service.enabled': { inherit: 'never', restore: 'keepDeviceValue' },
 
   'chat.background_reply.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.notification_sound.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.decision_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
+  'chat.failure_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
   'chat.completion_notifications.enabled': { inherit: 'copy', restore: 'keepDeviceValue' },
   'chat.multi_model.cards_enabled': { inherit: 'never', restore: 'portable' },
   'chat.process.auto_collapse': { inherit: 'never', restore: 'portable' },

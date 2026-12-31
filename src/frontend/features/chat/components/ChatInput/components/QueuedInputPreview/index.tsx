@@ -1,7 +1,5 @@
-import { BottomSheet, Button, Typography, InputQueue } from '@cherrystudio/ui/components';
+import { Typography, InputQueue } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
-import { useIsFocused } from 'expo-router';
-import { useCallback, useState } from 'react';
 
 import { useComposerIsSubmitting } from '@/frontend/components/Composer';
 import {
@@ -14,6 +12,7 @@ import type { AgentQueuedInput } from '@/shared/contracts/agent';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import { messageQuoteLine } from '../../../../quotes/MessageQuotePreview';
+import { QueuedInputPreviewSheetFrame, useRetainedFocusedItem } from '../QueuedInputPreviewSheet';
 
 export function QueuedInputPreview({
   input,
@@ -28,28 +27,23 @@ export function QueuedInputPreview({
   onRemove: () => void;
   onTakeBack: () => void;
 }) {
-  const focused = useIsFocused();
-  const open = Boolean(input) && focused;
-  const [retainedInput, setRetainedInput] = useState<AgentQueuedInput>();
-  if (open && input !== retainedInput) setRetainedInput(input);
-  const displayedInput = input ?? retainedInput;
-  const handleClosed = useCallback(() => setRetainedInput(undefined), []);
-  if (!displayedInput) return null;
+  const { clearRetained, displayed, open } = useRetainedFocusedItem(input);
+  if (!displayed) return null;
 
   return (
-    <QueuedInputPreviewSheet
-      displayedInput={displayedInput}
+    <LocalQueuedInputPreviewSheet
+      displayedInput={displayed}
       open={open}
       pending={pending}
       onClose={onClose}
-      onClosed={handleClosed}
+      onClosed={clearRetained}
       onRemove={onRemove}
       onTakeBack={onTakeBack}
     />
   );
 }
 
-function QueuedInputPreviewSheet({
+function LocalQueuedInputPreviewSheet({
   displayedInput,
   open,
   pending,
@@ -68,56 +62,35 @@ function QueuedInputPreviewSheet({
 }) {
   const { t } = useI18n();
   const isSubmitting = useComposerIsSubmitting();
-  const isPending = pending || isSubmitting;
 
   return (
-    <BottomSheet
+    <QueuedInputPreviewSheetFrame
       open={open}
-      size="large"
-      title={t('chat.queue.preview')}
+      pending={pending || isSubmitting}
+      primaryAction={{
+        label: t('chat.queue.takeBack'),
+        onPress: onTakeBack,
+        testID: 'queue-take-back',
+      }}
       onClose={onClose}
       onClosed={onClosed}
-      closeAction={{ accessibilityLabel: t('common.close') }}
-      footer={
-        <ContentStack gap="compact">
-          <Button
-            accessibilityLabel={t('chat.queue.takeBack')}
-            disabled={isPending}
-            loading={isPending}
-            onPress={onTakeBack}
-            testID="queue-take-back"
-          >
-            {t('chat.queue.takeBack')}
-          </Button>
-          <Button
-            accessibilityLabel={t('common.remove')}
-            disabled={isPending}
-            onPress={onRemove}
-            variant="ghost"
-            testID="queue-detail-remove"
-          >
-            {t('common.remove')}
-          </Button>
-        </ContentStack>
-      }
+      onRemove={onRemove}
     >
-      <InputQueue.Preview>
-        {displayedInput.userMessage.parts.map((part) =>
-          part.type === 'text' ? (
-            <ContentStack key={part.id} gap="compact">
-              {part.text ? <Typography.Body selectable>{part.text}</Typography.Body> : null}
-              {part.quotes ? (
-                <Typography.Description selectable>
-                  {messageQuoteLine(part, t)}
-                </Typography.Description>
-              ) : null}
-            </ContentStack>
-          ) : part.type === 'file' ? (
-            <QueuedInputAttachment key={part.id} entryId={part.fileEntryId} onClose={onClose} />
-          ) : null,
-        )}
-      </InputQueue.Preview>
-    </BottomSheet>
+      {displayedInput.userMessage.parts.map((part) =>
+        part.type === 'text' ? (
+          <ContentStack key={part.id} gap="compact">
+            {part.text ? <Typography.Body selectable>{part.text}</Typography.Body> : null}
+            {part.quotes ? (
+              <Typography.Description selectable>
+                {messageQuoteLine(part, t)}
+              </Typography.Description>
+            ) : null}
+          </ContentStack>
+        ) : part.type === 'file' ? (
+          <QueuedInputAttachment key={part.id} entryId={part.fileEntryId} onClose={onClose} />
+        ) : null,
+      )}
+    </QueuedInputPreviewSheetFrame>
   );
 }
 

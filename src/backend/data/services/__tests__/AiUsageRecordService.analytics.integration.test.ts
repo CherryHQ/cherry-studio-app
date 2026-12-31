@@ -755,7 +755,7 @@ describe('AI usage analytics', () => {
     }
   });
 
-  test('does not emit usage facts when the transaction rolls back', async () => {
+  test('signals a rollback to the durable writer and publishes once across retries', async () => {
     const dbService = application.get('DbService');
     const write = dbService.withWriteTx.bind(dbService);
     const failure = jest.spyOn(dbService, 'withWriteTx').mockImplementationOnce((callback) =>
@@ -771,7 +771,8 @@ describe('AI usage analytics', () => {
     });
     const subscription = service.onInvocationsCommitted(committed);
     try {
-      await service.recordInvocation(invocation('rolled-back', 1000, { inputTokens: 1 }));
+      const input = invocation('rolled-back', 1000, { inputTokens: 1 });
+      expect(await service.recordInvocations([input])).toBe(false);
       expect(committed).not.toHaveBeenCalled();
       expect(sqlite.prepare('SELECT COUNT(*) AS count FROM ai_usage_record').get()?.count).toBe(0);
       expect(logged).toEqual([
@@ -788,6 +789,10 @@ describe('AI usage analytics', () => {
           ],
         }),
       ]);
+      expect(await service.recordInvocations([input])).toBe(true);
+      expect(await service.recordInvocations([input])).toBe(true);
+      expect(committed).toHaveBeenCalledTimes(1);
+      expect(sqlite.prepare('SELECT COUNT(*) AS count FROM ai_usage_record').get()?.count).toBe(1);
     } finally {
       disposeLog();
       subscription.dispose();

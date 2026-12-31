@@ -6,10 +6,13 @@ import {
   ConversationSourceBoundary,
   useConversationSourceState,
 } from '@/frontend/appShell/conversation';
+import { useRemoteCatalogSync } from '@/frontend/appShell/conversation/remote';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import { destinations } from '@/frontend/appShell/navigation/destinations';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 import { useI18n } from '@/frontend/i18n';
+
+import { useSidebarPresence } from '../../hooks/useSidebarPresence';
 
 export const SidebarDesktopSource = memo(function SidebarDesktopSource({
   header,
@@ -70,6 +73,7 @@ export const SidebarDesktopSource = memo(function SidebarDesktopSource({
         )
       }
     >
+      <RemoteSidebarCatalogSync />
       {children(remoteHeader)}
     </ConversationSourceBoundary>
   ) : (
@@ -98,6 +102,13 @@ function RemoteSidebarHeader({ header, status }: { header: ReactNode; status?: R
       {header}
     </Drawer.Heading>
   );
+}
+
+function RemoteSidebarCatalogSync() {
+  const { availability } = useConversationSourceState();
+  const visible = useSidebarPresence() !== 'closed';
+  useRemoteCatalogSync(visible && availability.state === 'enabled');
+  return null;
 }
 
 function RemoteConnectionStatus({ name }: { name: string }) {

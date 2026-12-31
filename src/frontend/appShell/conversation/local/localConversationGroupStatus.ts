@@ -2,17 +2,13 @@ import type { AgentProtocol } from '@/shared/contracts/agent';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import type { ApiClient } from '@/shared/data/api/types';
 
-import type { ConversationListStatus, Readable } from '../contracts';
+import {
+  type ConversationListStatus,
+  higherConversationListStatus,
+  type Readable,
+} from '../contracts';
 import { toConversationListStatus, type ConversationReadMarks } from './localConversationPreview';
 
-// Decisions the user must resolve take precedence over progress and terminal outcomes.
-const priority: Record<ConversationListStatus, number> = {
-  'awaiting-approval': 0,
-  'awaiting-input': 1,
-  running: 2,
-  failed: 3,
-  unread: 4,
-};
 type Group = { agentId: string } | { sessionId: string };
 type StatusPath = {
   path?: readonly AgentSessionEntity[];
@@ -118,7 +114,7 @@ export function createLocalConversationGroupStatus(input: {
               input.agent.getSessionStatus(id),
               input.readMarks?.get(id),
             );
-            if (status && (!result || priority[status] < priority[result])) result = status;
+            result = higherConversationListStatus(result, status);
           }
           return result;
         },

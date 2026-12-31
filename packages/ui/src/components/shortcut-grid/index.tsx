@@ -40,6 +40,7 @@ export type ShortcutGridProps = {
   maxColumns?: 2 | 3;
   wide: boolean;
   bottomClearance: number;
+  leadingClearance?: number;
   trailingClearance?: number;
   emptyLabel?: string;
   hint: string;
@@ -53,6 +54,7 @@ function ShortcutGridRoot({
   maxColumns = 3,
   wide,
   bottomClearance,
+  leadingClearance = 0,
   trailingClearance = 0,
   emptyLabel,
   hint,
@@ -64,7 +66,7 @@ function ShortcutGridRoot({
   const { fontScale } = useWindowDimensions();
   const { onLayout, width: containerWidth } = useLayoutWidth();
   const safeBottom = Platform.OS === 'ios' ? 0 : bottom;
-  const paddingLeft = left + layoutSpacing.pageGutter;
+  const paddingLeft = Math.max(left, leadingClearance) + layoutSpacing.pageGutter;
   const paddingRight = Math.max(right, trailingClearance) + layoutSpacing.pageGutter;
   const resolvedColumns = resolveShortcutGridColumns({
     containerWidth,

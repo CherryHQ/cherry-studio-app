@@ -301,9 +301,13 @@ export function TranscriptList<T extends TranscriptItem>({
     ],
   );
   const liveTailRef = useRef<MessageListLiveTailHandle>(null);
-  const syncLiveTailVisibility = useCallback((key: string | undefined, isInView: boolean) => {
-    liveTailRef.current?.setInView(key, isInView);
-  }, []);
+  // Pass one stable bridge to the UI runtime. An older scroll callback must not
+  // retain the list render that created it when the follow state changes.
+  const syncLiveTailVisibility = useCommittedCallback(
+    (key: string | undefined, isInView: boolean) => {
+      liveTailRef.current?.setInView(key, isInView);
+    },
+  );
   const isLiveTailInView = useSharedValue({ dataKey, isInView: true });
   const handleListContentSizeChange = useCallback(
     (_width: number, height: number) => {

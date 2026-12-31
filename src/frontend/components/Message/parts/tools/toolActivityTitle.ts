@@ -40,6 +40,10 @@ export function getToolActivityTitle(part: ToolMessagePart, t: Translate): strin
     }
   }
   switch (getBuiltInToolLookupName(part)) {
+    case 'browser_open':
+    case 'browser_capture':
+    case 'browser_use':
+      return getBrowserActionTitle(part, t);
     case 'read_file': {
       const target = readFilename(part.input.path);
       if (!target) return undefined;
@@ -64,5 +68,36 @@ export function getToolActivityTitle(part: ToolMessagePart, t: Translate): strin
     }
     default:
       return undefined;
+  }
+}
+
+export function getBrowserActionTitle(part: ToolMessagePart, t: Translate) {
+  const name = getBuiltInToolLookupName(part);
+  if (name === 'browser_open') return t('browser.open');
+  if (name === 'browser_capture') return t('browser.capture');
+  const command = isRecord(part.input) ? part.input.command : undefined;
+  switch (isRecord(command) ? command.action : undefined) {
+    case 'read':
+      return t('browser.action.read');
+    case 'click':
+      return t('browser.action.click');
+    case 'fill':
+      return t('browser.action.fill');
+    case 'find':
+      return t('browser.action.find');
+    case 'wait':
+      return t('browser.action.wait');
+    case 'search':
+      return t('browser.action.search');
+    case 'back':
+      return t('common.back');
+    case 'scroll':
+      return t('browser.action.scroll');
+    case 'switch':
+      return t('browser.action.switch');
+    case 'handover':
+      return t('browser.action.handover');
+    default:
+      return t('browser.use');
   }
 }

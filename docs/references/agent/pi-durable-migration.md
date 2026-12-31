@@ -550,7 +550,7 @@ request. It uses `{ kind: "failure", failure, detail? }` alongside the upstream 
 `summary` tags, and blocking compaction and overflow recovery preserve structured provider failure
 detail (#2238).
 
-The [Pi Durable 1.11.0 patch](../../../patches/@earendil-works__pi-durable@1.11.0.patch) also retains
+The [Pi Durable 1.12.0 patch](../../../patches/@earendil-works__pi-durable@1.12.0.patch) also retains
 two-stage payload-overflow recovery. It selects how much prior history to keep by UTF-8 byte budget
 and protects the current run, including its input. If the rebuilt request still exceeds payload
 limits, a second pass can compact up to the protected boundary when eligible history remains.

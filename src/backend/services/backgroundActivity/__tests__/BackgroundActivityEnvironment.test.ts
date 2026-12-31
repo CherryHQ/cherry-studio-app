@@ -37,7 +37,7 @@ describe('BackgroundActivityEnvironment', () => {
   it('keeps reply completion notifications off until bootstrap configures them', () => {
     const environment = new BackgroundActivityEnvironment();
 
-    expect(environment.isReplyCompletionNotificationEnabled()).toBe(false);
+    expect(environment.getNotificationMode('completed')).toBe('off');
   });
 
   beforeEach(() => {
@@ -78,7 +78,7 @@ describe('BackgroundActivityEnvironment', () => {
       assistantPresenter: environment.assistantPresenter,
       paintingPresenter: environment.paintingPresenter,
       getColorScheme: () => 'light',
-      isReplyCompletionNotificationEnabled: () => false,
+      getNotificationMode: () => 'off',
       translate: (key) => key,
       subscribeActions,
     });

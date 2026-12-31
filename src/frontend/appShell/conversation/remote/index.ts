@@ -12,6 +12,7 @@ export type {
   RemoteConversationSession,
   RemoteConversationSnapshot,
   RemoteConversationSource,
+  RemoteFollowupActions,
   Submission,
   UndeliveredMessage,
 } from './remoteContracts';
@@ -23,6 +24,18 @@ export {
 } from './useConversationHistory';
 export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
+export { useRemoteAgentDetail } from './useRemoteAgentDetail';
+export { useRemoteCatalogSync } from './useRemoteCatalogSync';
+export { useRemoteFollowups } from './useRemoteFollowups';
+export {
+  buildDraftEffortSelection,
+  buildFallbackRemoteAgentDetail,
+  getRemoteAgentControlCapabilities,
+  isFullAccessPermissionMode,
+  normalizeRemoteEffortOptions,
+  resolveRemoteEffortSelection,
+  type RemoteAgentControlCapabilities,
+} from './remoteControls';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
 export { selectRemoteAgentAvatarDigest, useRemoteAgentAvatarUri } from './useRemoteAgentAvatarUri';
 export { useRemoteTaskRuns, useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
@@ -39,3 +52,12 @@ export {
 export { restoreRemoteInput } from './restoreRemoteInput';
 export { useRemoteDraftPromotion } from './useRemoteDraftPromotion';
 export { useRemoteDraftAttachmentRecovery } from './useRemoteDraftAttachmentRecovery';
+export { RemoteAgentDetailSheet, type RemoteAgentDetailSheetProps } from './RemoteAgentDetailSheet';
+export { RemoteModelPicker } from './RemoteModelPicker';
+export { resolveRemoteModelAvatarProps } from './remoteModelDisplay';
+export {
+  getRemoteEffortLabel,
+  resolveRemoteComposerEffortState,
+  resolveRemoteComposerModelState,
+} from './remoteControlsPresentation';
+export { useConfirmRemoteRiskAction } from './useConfirmRemoteRiskAction';

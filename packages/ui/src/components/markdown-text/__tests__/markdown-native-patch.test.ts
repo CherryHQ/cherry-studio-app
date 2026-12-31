@@ -114,6 +114,26 @@ describe('native Markdown code-block menu patch', () => {
 });
 
 describe('native Markdown table interaction patch', () => {
+  test('keeps scrollable Android tables and code blocks ahead of horizontal answer paging', () => {
+    const segments =
+      'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/segments';
+    for (const block of ['TableContainerView', 'CodeBlockContainerView']) {
+      expect(readFileSync(`${segments}/${block}.kt`, 'utf8')).toMatch(
+        /private val scrollView =\s+MarkdownHorizontalScrollView\(context\)/,
+      );
+    }
+    const scroll = readFileSync(`${segments}/MarkdownHorizontalScrollView.kt`, 'utf8');
+    expect(scroll).toContain('canScrollHorizontally(-1) || canScrollHorizontally(1)');
+    expect(scroll).toContain('scaledTouchSlop');
+    expect(scroll).toContain('ancestors.firstOrNull { it is HorizontalScrollView }');
+    expect(scroll).toContain('val horizontal = abs(dx) > abs(dy)');
+    expect(scroll).toContain('horizontal && canScrollHorizontally(if (dx > 0) -1 else 1)');
+    // A diagonal vertical swipe must release the page while keeping the pager out.
+    expect(scroll).toMatch(
+      /cancel\.action = MotionEvent\.ACTION_CANCEL\s+super\.dispatchTouchEvent\(cancel\)[\s\S]*?parent\?\.requestDisallowInterceptTouchEvent\(false\)[\s\S]*?if \(!horizontal\) pager\.requestDisallowInterceptTouchEvent\(true\)/,
+    );
+  });
+
   test('reserves touches on the Android table grid and releases parent interception before cell dispatch', () => {
     const table = readFileSync(
       `${process.cwd()}/node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt`,
