@@ -1,16 +1,21 @@
-import { applyFontSizeStep } from '../theme-runtime';
+import { applyFontSizeStep, applyThemeMode } from '../theme-runtime';
 
 const mockSetTheme = jest.fn();
 const mockUpdateCSSVariables = jest.fn();
 let mockCurrentTheme = 'light';
+let mockAdaptive = true;
 
 jest.mock('uniwind', () => ({
   Uniwind: {
+    get hasAdaptiveThemes() {
+      return mockAdaptive;
+    },
     get currentTheme() {
       return mockCurrentTheme;
     },
     setTheme: (theme: string) => {
       mockSetTheme(theme);
+      mockAdaptive = theme === 'system';
       if (theme === 'dark' || theme === 'light') {
         mockCurrentTheme = theme;
       }
@@ -23,6 +28,17 @@ describe('theme runtime', () => {
     mockSetTheme.mockClear();
     mockUpdateCSSVariables.mockClear();
     mockCurrentTheme = 'light';
+    mockAdaptive = true;
+  });
+
+  test('distinguishes a fixed theme from the same system color and skips duplicate updates', () => {
+    applyThemeMode('system');
+    expect(mockSetTheme).not.toHaveBeenCalled();
+    applyThemeMode('light');
+    applyThemeMode('light');
+    applyThemeMode('system');
+    applyThemeMode('system');
+    expect(mockSetTheme.mock.calls).toEqual([['light'], ['system']]);
   });
 
   test('skips resetting typography at startup when step is default 0, and resets after customization', () => {
@@ -35,6 +51,7 @@ describe('theme runtime', () => {
       expect(mockSetTheme).toHaveBeenCalledWith('dark');
       expect(mockUpdateCSSVariables).not.toHaveBeenCalled();
 
+      applyFontIsolated(1);
       applyFontIsolated(1);
       expect(mockUpdateCSSVariables).toHaveBeenCalledTimes(2);
       expect(mockUpdateCSSVariables).toHaveBeenLastCalledWith(

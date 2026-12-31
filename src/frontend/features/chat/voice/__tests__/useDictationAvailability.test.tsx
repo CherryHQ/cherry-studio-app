@@ -59,3 +59,9 @@ test('keeps the enabled action available to guide a missing system default', () 
   mockSystemStatus = 'needs-setup';
   expect(available()).toBe(true);
 });
+
+test('a model verification failure keeps the action available to explain recovery', () => {
+  mockEngine = 'sensevoice';
+  mockSystemStatus = 'model-verification-failed';
+  expect(available()).toBe(true);
+});

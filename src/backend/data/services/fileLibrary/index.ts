@@ -453,7 +453,11 @@ export class FileLibraryService {
     return this.folderWithDb(db, session.folderId);
   }
 
-  async bindWorkspace(sessionId: string, folderId: string | null): Promise<FileFolder | null> {
+  async bindWorkspace(
+    sessionId: string,
+    folderId: string | null,
+    expected?: string | null,
+  ): Promise<FileFolder | null> {
     await this.mutate(async (tx) => {
       await requireActiveFolder(tx, folderId);
       const rows = await tx
@@ -462,8 +466,30 @@ export class FileLibraryService {
           workspaceFolderId: folderId,
           updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
         })
-        .where(and(eq(agentSessionTable.id, sessionId), isNull(agentSessionTable.deletedAt)))
+        .where(
+          and(
+            eq(agentSessionTable.id, sessionId),
+            isNull(agentSessionTable.deletedAt),
+            expected === undefined
+              ? undefined
+              : and(
+                  isNull(agentSessionTable.ownerSessionId),
+                  inArray(
+                    agentSessionTable.agentId,
+                    tx
+                      .select({ id: agentTable.id })
+                      .from(agentTable)
+                      .where(isNull(agentTable.deletedAt)),
+                  ),
+                  expected === null
+                    ? isNull(agentSessionTable.workspaceFolderId)
+                    : eq(agentSessionTable.workspaceFolderId, expected),
+                ),
+          ),
+        )
         .returning({ id: agentSessionTable.id });
+      if (!rows.length && expected !== undefined)
+        throw DataApiErrorFactory.conflict('Workspace changed.');
       if (!rows.length) throw DataApiErrorFactory.notFound('AgentSession', sessionId);
     });
     publishDataApiChanges(['/files/workspace', '/agent-sessions', `/agent-sessions/${sessionId}`]);

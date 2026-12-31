@@ -7,10 +7,14 @@ import type {
   SpeechPlaybackRate,
   SpeechProgress,
   SpeechVoice,
+  ModelEngineId,
+  VoiceEngineCapabilities,
   VoiceEngineId,
   VoiceEngineStatus,
 } from '@/shared/contracts/voice';
 import type { AppLanguage } from '@/shared/utils/languages';
+
+import type { VoiceModel } from './voiceModel';
 
 export type DictationStart = {
   language: AppLanguage;
@@ -78,9 +82,18 @@ export interface TranscriptionEngine {
   ): Promise<AudioTranscriptionResult>;
 }
 
-/** An engine may serve only one capability; a missing entry is unsupported. */
-export type VoiceEngines = {
-  dictation: Partial<Record<VoiceEngineId, DictationEngine>>;
-  speech: Partial<Record<VoiceEngineId, SpeechEngine>>;
-  transcription: Partial<Record<VoiceEngineId, TranscriptionEngine>>;
+type EngineByCapability = {
+  dictation: DictationEngine;
+  speech: SpeechEngine;
+  transcription: TranscriptionEngine;
 };
+
+/** Each engine binds its declared capabilities and owns its optional download. */
+export type RegisteredVoiceEngines = {
+  [E in VoiceEngineId]: Pick<EngineByCapability, VoiceEngineCapabilities<E>> &
+    (E extends ModelEngineId
+      ? { model: VoiceModel; modelStatus(signal: AbortSignal): Promise<VoiceEngineStatus> }
+      : unknown);
+};
+
+export type VoiceEngines = Partial<Record<VoiceEngineId, Partial<EngineByCapability>>>;

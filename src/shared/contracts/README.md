@@ -136,6 +136,7 @@ Private disposers stay with bootstrap, and callers release their own observation
 | `uuRemote` | Bind a target, open UU Remote and handle its callback | The workflow resolves the binding for each connection |
 | `miniApps` | Review, install and run mini apps | The mini app host owns each live runtime and its capabilities |
 | `modelSetup` | Apply initial model choices | Model and provider records remain in the data layer |
+| `serviceSetup` | Connect a preset provider, bundled plugin or HTTPS MCP service from a local approval | The host owns pending decisions. Account and MCP services handle credentials. Only public selections and status cross the Agent boundary. |
 | `storage` | Inspect disk usage and request cleanup | The storage workflow applies resource policies and active-use protections |
 | `voice` | Dictate, transcribe audio and read text aloud | Voice sessions own their recording and cancellation |
 | `agent` | `MobileAgentHost` / `DurableAgentHost`: local conversation admission, branches, approvals and execution projection | Host-owned execution; Cherry owns durable transcripts. Route observation release does not cancel turns |

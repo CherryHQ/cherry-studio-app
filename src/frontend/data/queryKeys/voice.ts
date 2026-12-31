@@ -5,6 +5,7 @@ const root = ['voice'] as const;
 
 export const voiceQueryKeys = {
   all: () => root,
+  modelPackage: (id: string) => [...root, 'model-package', id] as const,
   effectiveEngine: (capability: VoiceCapability, engine: VoiceEngineId | null) =>
     [...root, 'effective-engine', capability, engine] as const,
   engineStatus: (capability: VoiceCapability, engine: VoiceEngineId | undefined) =>

@@ -139,15 +139,14 @@ function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: Shortcu
       <Pressable
         accessibilityLabel={label}
         accessibilityRole="button"
-        className={`min-h-29 w-full grow flex-col items-start justify-between rounded-3xl border-continuous border p-4 ${tileStates[state]}`}
+        className={`min-h-29 w-full grow flex-col items-start justify-between gap-3 rounded-3xl border-continuous border p-4 ${tileStates[state]}`}
         onPress={onPress}
         testID={testID}
       >
         <Typography.Body emphasis="medium" numberOfLines={2}>
           {label}
         </Typography.Body>
-        {/* Compensate for the 24x24 viewBox inner margin so the glyph's left edge aligns with the title. */}
-        <View className="-ml-0.5">{icon}</View>
+        <View>{icon}</View>
       </Pressable>
     </DockDragHandle>
   );

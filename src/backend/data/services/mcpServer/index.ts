@@ -32,12 +32,12 @@ import { denyUnless, guardMethods, managedRowPolicy } from '../managedResources'
 import { timestampToISO } from '../utils/rowMappers';
 
 export type McpServerMutations = {
-  createServer(input: CreateMcpServerDto): Promise<McpServer>;
+  createServer(input: CreateMcpServerDto, check?: () => void): Promise<McpServer>;
   removeServer(id: string): Promise<void>;
   updateServer(
     id: string,
     input: UpdateMcpServerDto,
-    options?: { expectedUpdatedAt?: string },
+    options?: { expectedUpdatedAt?: string; check?: () => void },
   ): Promise<McpUpdateServerResult>;
 };
 
@@ -109,14 +109,15 @@ export class McpServerService {
     };
   }
 
-  async create(dto: CreateMcpServerDto): Promise<McpServer> {
+  async create(dto: CreateMcpServerDto, check?: () => void): Promise<McpServer> {
     const parsed = CreateMcpServerSchema.parse(dto);
     const name = parsed.name.trim();
     this.validateName(name);
 
     const [row] = await this.dbService.withWriteTx(async (tx) => {
       await this.assertNameAvailable(tx, name);
-      return tx
+      check?.();
+      const rows = await tx
         .insert(mcpServerTable)
         .values({
           disabledTools: parsed.disabledTools ?? [],
@@ -126,6 +127,8 @@ export class McpServerService {
           name,
         })
         .returning();
+      check?.();
+      return rows;
     });
 
     return rowToMcpServer(row);
@@ -134,7 +137,7 @@ export class McpServerService {
   async update(
     id: string,
     dto: UpdateMcpServerDto,
-    options: { expectedUpdatedAt?: string } = {},
+    options: { expectedUpdatedAt?: string; check?: () => void } = {},
   ): Promise<McpServer> {
     const existing = await this.getById(id);
     const expectedTimestamp =
@@ -199,7 +202,8 @@ export class McpServerService {
       if (name !== undefined) {
         await this.assertNameAvailable(tx, name, id);
       }
-      return tx
+      options.check?.();
+      const rows = await tx
         .update(mcpServerTable)
         .set({ ...txUpdates, updatedAt: monotonicUpdateTimestamp(mcpServerTable.updatedAt) })
         .where(
@@ -211,6 +215,8 @@ export class McpServerService {
           ),
         )
         .returning();
+      options.check?.();
+      return rows;
     });
 
     if (!row) {
@@ -230,6 +236,7 @@ export class McpServerService {
     oauth: NonNullable<RemoteMcpServer['oauth']>,
     previous?: McpServer,
     signal?: AbortSignal,
+    check?: () => void,
   ): Promise<McpServer> {
     const parsed = CreateMcpServerSchema.parse(input);
     const reference = McpOAuthReferenceSchema.parse(oauth);
@@ -257,6 +264,7 @@ export class McpServerService {
       }
       await this.assertNameAvailable(tx, name, previous?.id);
       signal?.throwIfAborted();
+      check?.();
       const values = {
         name,
         endpointUrl: parsed.endpointUrl,
@@ -272,6 +280,7 @@ export class McpServerService {
             .returning()
         : tx.insert(mcpServerTable).values(values).returning());
       signal?.throwIfAborted();
+      check?.();
       return rows;
     });
     return rowToMcpServer(row);

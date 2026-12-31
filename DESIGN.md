@@ -305,7 +305,7 @@ Long-tail utility icons wrap `lucide-react-native/icons/*` via `createIcon(...)`
 - **Concise action bars.** Keep inline message action bars light and breathable (3–4
   highest-frequency actions) and place secondary or power actions in contextual menus.
 
-Icons are not decoration. Do not place them in coloured tiles and do not add them to fill space. Prefer words where words are clearer.
+Icons are not decoration. Do not place them in coloured tiles and do not add them to fill space. Prefer words where words are clearer. The More launcher cards are a narrow artwork exception: they reuse Desktop's curated light/dark Launchpad app icons inside the existing cards while the bottom dock, vertical rail, and wide rail keep monochrome dual-state glyphs.
 
 ## Rejected
 

@@ -15,11 +15,21 @@ import {
   NavigationShellActionsContext,
 } from '@/frontend/appShell/navigationShell/state';
 import { AssistantMessage, MessageContentProvider } from '@/frontend/components/Message';
+import { PluginConnect } from '@/frontend/components/PluginConnect';
 import type { InteractionForm } from '@/shared/contracts/interaction';
+import { ModelPullError } from '@/shared/contracts/models';
 
 import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
 import { LocalApprovalDock } from '../LocalApprovalDock';
+
+jest.mock('@/frontend/hooks/plugin', () => ({ usePluginConnections: () => ({ data: [] }) }));
+jest.mock('@/frontend/components/Avatar', () => ({
+  ProviderBrandAvatar: jest.requireActual('react-native').View,
+}));
+jest.mock('@/frontend/components/PluginIcon', () => ({
+  PluginIcon: jest.requireActual('react-native').View,
+}));
 
 const mockToast = jest.fn();
 const mockDismissInput = jest.fn();
@@ -82,8 +92,19 @@ jest.mock('../../../runtime/localConversationView', () => ({
   createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
 }));
 
+const mockSetup = {
+  connect: jest.fn(),
+  inspect: jest.fn(),
+  configureProvider: jest.fn(),
+  connectMcp: jest.fn(),
+};
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
+}));
 jest.mock('@/frontend/data', () => ({
-  useBackendModule: () => ({ availability: mockRuntimeAvailability }),
+  useBackendModule: (key: string) =>
+    key === 'runtimePlugins' ? { availability: mockRuntimeAvailability } : mockSetup,
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
@@ -110,6 +131,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    BrandAvatar: jest.requireActual('@cherrystudio/ui/components').BrandAvatar,
     NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -150,6 +172,9 @@ jest.mock('@cherrystudio/ui/components', () => {
         ),
     },
     Slider: 'Slider',
+    DisclosureContent: View,
+    DisclosureChevron: View,
+    TextField: Object.assign(View, { Label: Text }),
     Input: jest.requireActual('react-native').TextInput,
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
@@ -334,6 +359,307 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined!;
   queryClient.clear();
+});
+
+function connectionFixture(kind: 'provider' | 'mcp' | 'plugin' = 'provider', modelId?: string) {
+  const test = fixture();
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        title: 'Connection',
+        toolName: 'service_connect',
+        localServiceSetup: true,
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'json',
+            complete: true,
+            value: {
+              sessionId: 'session-1',
+              profileId: 'local',
+              kind,
+              ...(modelId ? { modelId } : {}),
+              ...(kind === 'plugin'
+                ? { name: 'github', target: 'github', destination: 'https://github.com' }
+                : {
+                    name: 'DeepSeek',
+                    target: 'deepseek',
+                    destination: 'https://api.deepseek.com',
+                  }),
+            },
+          },
+        },
+      },
+    ],
+  });
+  return test;
+}
+
+it('submits private input once to the local service and only the decision to the conversation', async () => {
+  mockSetup.inspect
+    .mockResolvedValueOnce({ type: 'provider', key: true, signIn: false })
+    .mockResolvedValue({ type: 'ready' });
+  const test = connectionFixture();
+  await renderHost(test);
+  const value = 'private-canary';
+  expect(queryByTestID('tool-approval-approve')).toHaveLength(0);
+  expect(findByTestID('service-setup-private').props.type).toBe('password');
+  await act(async () => findByTestID('service-setup-private').props.onChangeText(value));
+  await act(async () => {
+    const submit = findPressableByTestID('service-setup-submit').props.onPress;
+    submit();
+    submit();
+    await settle();
+  });
+  expect(mockSetup.configureProvider).toHaveBeenCalledTimes(1);
+  expect(mockSetup.configureProvider).toHaveBeenCalledWith(
+    expect.objectContaining({ approvalId: 'decision' }),
+    expect.anything(),
+    value,
+  );
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(
+    JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
+  ).not.toContain(value);
+});
+it('preserves a plugin attempt on collapse and aborts it when its chat card is cancelled', async () => {
+  mockSetup.inspect.mockResolvedValue({
+    type: 'plugin',
+    entry: { id: 'github', icon: 'github', authMethods: [] },
+  });
+  const test = connectionFixture('plugin');
+  await renderHost(test);
+  const signal: AbortSignal = renderer.root.findByType(PluginConnect).props.task.signal;
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(signal.aborted).toBe(false);
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(renderer.root.findByType(PluginConnect).props.task.signal).toBe(signal);
+  await act(async () => findPressableByTestID('service-setup-cancel').props.onPress());
+  expect(signal.aborted).toBe(true);
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'deny' }]]);
+});
+
+it('shows the permission summary and lets people read details without resetting private input', async () => {
+  mockSetup.inspect.mockResolvedValue({
+    type: 'plugin',
+    entry: {
+      id: 'github',
+      icon: 'github',
+      links: { credentials: 'https://github.com' },
+      authMethods: [
+        {
+          id: 'personal_token',
+          kind: 'credentials',
+          requiresDisconnect: true,
+          fields: [{ id: 'token', secret: true, maxLength: 4096 }],
+        },
+      ],
+    },
+  });
+  const test = connectionFixture('plugin');
+  await renderHost(test);
+  const rendered = () => JSON.stringify(renderer.toJSON());
+  expect(rendered()).toContain('plugins.catalog.github.authMethods.personal_token.summary');
+  expect(rendered()).not.toContain('chat.connection.private');
+  expect(rendered()).not.toContain('plugins.catalog.github.authMethods.personal_token.setup');
+  await act(async () => findByTestID('plugin-field-token').props.onChangeText('private-canary'));
+  const toggle = async () =>
+    act(async () => findPressableByTestID('plugin-connection-details').props.onPress());
+  await toggle();
+  expect(rendered()).toContain('plugins.catalog.github.authMethods.personal_token.setup');
+  expect(rendered()).toContain('chat.connection.private');
+  await toggle();
+  expect(rendered()).not.toContain('plugins.catalog.github.authMethods.personal_token.setup');
+  expect(findByTestID('plugin-field-token').props).toMatchObject({
+    type: 'password',
+    value: 'private-canary',
+  });
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => findByTestID('plugin-field-token').props.onChangeText('updated-canary'));
+  mockSetup.inspect.mockResolvedValueOnce({ type: 'plugin' }).mockResolvedValue({ type: 'ready' });
+  await act(async () => {
+    findPressableByTestID('plugin-connect-submit').props.onPress();
+    await settle();
+  });
+  expect(mockSetup.connect).toHaveBeenCalledWith(
+    { pluginId: 'github', authMethod: 'personal_token', fields: { token: 'updated-canary' } },
+    expect.anything(),
+  );
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(
+    JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
+  ).not.toContain('canary');
+});
+
+it('keeps each renewed header masked and delivers the entire map only to the native service', async () => {
+  mockSetup.inspect
+    .mockResolvedValueOnce({ type: 'mcp', canAuthorize: false, renewal: 'headers' })
+    .mockResolvedValue({ type: 'ready' });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  await act(async () => findPressableByTestID('service-setup-headers').props.onPress());
+  const first = findByTestID('service-setup-private');
+  expect(first.props.type).toBe('password');
+  await act(async () => first.props.onChangeText('X-Key=canary-one'));
+  await act(async () => findPressableByTestID('service-setup-add-header').props.onPress());
+  const second = findByTestID('service-setup-private-1');
+  expect(second.props.type).toBe('password');
+  await act(async () => second.props.onChangeText('X-Client=canary-two'));
+  await act(async () => {
+    findPressableByTestID('service-setup-submit').props.onPress();
+    await settle();
+  });
+  expect(mockSetup.connectMcp).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+    type: 'headers',
+    value: 'X-Key=canary-one\nX-Client=canary-two',
+  });
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(
+    JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
+  ).not.toContain('canary-');
+});
+
+it('retains masked header rows only while the same local request is pending', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  const press = async (id: string) => act(async () => findByTestID(id).props.onPress());
+  await press('service-setup-headers');
+  await act(async () =>
+    findByTestID('service-setup-private').props.onChangeText('X-Test=private-canary'),
+  );
+  await press('service-setup-add-header');
+  await press('interaction-dock-collapse');
+  expect(findByTestID('interaction-dock-expand')).toBeDefined();
+  await press('interaction-dock-expand');
+  expect(findByTestID('service-setup-private')?.props).toMatchObject({
+    value: 'X-Test=private-canary',
+    type: 'password',
+  });
+  expect(findByTestID('service-setup-private-1').props.value).toBe('');
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(JSON.stringify(test.snapshot)).not.toContain('private-canary');
+  test.update({
+    ...test.snapshot,
+    interactions: [{ ...test.snapshot.interactions[0], id: 'new-request' }],
+  });
+  await renderHost(test);
+  expect(queryByTestID('service-setup-private')).toHaveLength(0);
+  await press('service-setup-headers');
+  expect(findByTestID('service-setup-private').props.value).toBe('');
+});
+
+it('keeps the remaining private header and discards it when switching methods', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  const press = async (id: string) => act(async () => findPressableByTestID(id).props.onPress());
+  await press('service-setup-headers');
+  await act(async () => findByTestID('service-setup-private').props.onChangeText('X-A=first'));
+  await press('service-setup-add-header');
+  await act(async () => findByTestID('service-setup-private-1').props.onChangeText('X-B=second'));
+  await press('service-setup-remove-header-0');
+  expect(findByTestID('service-setup-private').props).toMatchObject({
+    type: 'password',
+    value: 'X-B=second',
+  });
+  expect(queryByTestID('service-setup-remove-header-1')).toHaveLength(0);
+  await press('service-setup-back');
+  await press('service-setup-token');
+  expect(findByTestID('service-setup-private').props).toMatchObject({
+    type: 'password',
+    value: '',
+  });
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(mockSetup.connectMcp).not.toHaveBeenCalled();
+});
+
+it('offers reauthorization instead of private headers for a saved OAuth server', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true, renewal: 'oauth' });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  expect(findPressableByTestID('service-setup-reauthorize')).toBeDefined();
+  expect(queryByTestID('service-setup-headers')).toHaveLength(0);
+  expect(queryByTestID('service-setup-token')).toHaveLength(0);
+  expect(test.respond).not.toHaveBeenCalled();
+});
+
+it('keeps a rejected key masked for correction and only approves the successful retry', async () => {
+  const test = connectionFixture();
+  mockSetup.inspect.mockResolvedValue({ type: 'provider', key: true, signIn: false });
+  mockSetup.configureProvider.mockRejectedValueOnce(new ModelPullError({ reasonCode: 'auth' }));
+  await renderHost(test);
+  const submit = async (key: string) => {
+    await act(async () => findByTestID('service-setup-private').props.onChangeText(key));
+    await act(async () => {
+      findPressableByTestID('service-setup-submit').props.onPress();
+      await settle();
+    });
+  };
+  await submit('wrong-key');
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(findByTestID('service-setup-private').props).toMatchObject({
+    type: 'password',
+    value: 'wrong-key',
+  });
+  mockSetup.inspect.mockResolvedValue({ type: 'ready' });
+  await submit('corrected-key');
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(queryByTestID('service-setup-private')).toHaveLength(0);
+});
+
+it.each(['disabled', 'missing'])(
+  'offers alternatives without another credential or a second write for a %s model',
+  async (reason) => {
+    const test = connectionFixture('provider', 'unavailable-model');
+    if (reason === 'disabled')
+      mockSetup.inspect.mockResolvedValue({ type: 'model-unavailable', reason });
+    else {
+      mockSetup.inspect.mockResolvedValue({ type: 'provider', authorized: true });
+      mockSetup.configureProvider.mockResolvedValueOnce('model-unavailable');
+    }
+    await renderHost(test);
+    if (reason === 'missing')
+      await act(async () => {
+        findPressableByTestID('service-setup-provider').props.onPress();
+        await settle();
+      });
+    expect(queryByTestID('service-setup-private')).toHaveLength(0);
+    expect(queryByTestID('service-setup-provider')).toHaveLength(0);
+    expect(test.respond).not.toHaveBeenCalled();
+    await act(async () => findPressableByTestID('service-setup-alternatives').props.onPress());
+    expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+    expect(mockSetup.configureProvider).toHaveBeenCalledTimes(reason === 'disabled' ? 0 : 1);
+  },
+);
+
+it('recovers a completed connection without asking for another credential or a second approval', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'ready' });
+  const test = connectionFixture();
+  await renderHost(test);
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(mockSetup.configureProvider).not.toHaveBeenCalled();
+});
+it('keeps the task pending after a partial save, and cancellation never submits another action', async () => {
+  const test = connectionFixture();
+  mockSetup.inspect
+    .mockResolvedValueOnce({ type: 'provider', key: true, signIn: false })
+    .mockResolvedValue({ type: 'provider', authorized: true });
+  mockSetup.configureProvider.mockRejectedValueOnce(new Error('private-canary'));
+  await renderHost(test);
+  await act(async () => findByTestID('service-setup-private').props.onChangeText('private-canary'));
+  await act(async () => {
+    findPressableByTestID('service-setup-submit').props.onPress();
+    await settle();
+  });
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(queryByTestID('service-setup-private')).toHaveLength(0);
+  expect(findByTestID('service-setup-provider')).toBeDefined();
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('private-canary');
+  await act(async () => findByTestID('service-setup-cancel').props.onPress());
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'deny' }]]);
 });
 
 it.each(['run', 'npm', 'pip'])(
@@ -1803,4 +2129,56 @@ it('does not leak raw desktop dispatch arguments in LocalApprovalDock when appro
   expect(test.respond).not.toHaveBeenCalled();
   await act(async () => findByTestID('tool-approval-deny').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({ kind: 'deny' });
+});
+
+it('shows every confirmed change without transport fields and keeps the original approval command', async () => {
+  const test = fixture();
+  const interaction = test.snapshot.interactions[0]!;
+  test.update({
+    ...test.snapshot,
+    interactions: [{ ...interaction, toolName: 'settings_update' }],
+  });
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      from: { theme: 'system', keep_screen_on: true },
+      to: { theme: 'light', keep_screen_on: false },
+      changed: ['theme', 'keep_screen_on'],
+      existing_session_models_changed: false,
+    },
+  });
+  await renderHost(test);
+  const rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('settings.options.theme.system → settings.options.theme.light');
+  expect(rendered).toContain('chat.interactive.on → chat.interactive.off');
+  expect(rendered).not.toContain('existing_session_models_changed');
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+});
+
+it('keeps ordinary web key setup to a single privacy line', async () => {
+  mockSetup.inspect.mockResolvedValue({
+    type: 'plugin',
+    entry: {
+      id: 'amap',
+      icon: 'amap',
+      links: { credentials: 'https://example.com' },
+      authMethods: [
+        {
+          id: 'api_key',
+          kind: 'credentials',
+          requiresDisconnect: true,
+          fields: [{ id: 'key', secret: true, maxLength: 4096 }],
+        },
+      ],
+    },
+  });
+  await renderHost(connectionFixture('plugin'));
+  expect(findByTestID('plugin-field-key').props.type).toBe('password');
+  expect(queryHostByTestID('plugin-connection-details')).toHaveLength(0);
+  const rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('chat.connection.private');
+  expect(rendered).not.toContain('plugins.privacy');
+  expect(rendered).not.toContain('plugins.catalog.amap.authMethods.api_key.summary');
 });

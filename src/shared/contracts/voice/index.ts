@@ -1,66 +1,137 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
-/** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
-export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
-export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
-
-/** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
-
-export type VoiceEngineDefinition = {
-  readonly capabilities: readonly VoiceCapability[];
-  readonly automaticSelection: boolean;
-  readonly setup: 'system' | 'model' | 'provider';
+export type SpeechVoice = {
+  id: string;
+  name: string;
+  language?: string;
 };
 
+type VoiceEngineDefinition = {
+  capabilities: readonly VoiceCapability[];
+  /** Engines with fixed speech voices use the first preset by default. */
+  voices?: readonly [SpeechVoice, ...SpeechVoice[]];
+} & (
+  | { setup: 'system' }
+  | {
+      setup: 'model';
+      model: { id: string; name: string; purpose: string };
+    }
+  | {
+      setup: 'provider';
+      provider: {
+        id: string;
+        name: string;
+        setupMessage: string;
+        transcriptionDescription: string;
+      };
+    }
+);
+
+/** Ordered public catalog. Native bindings, files and credentials stay in the backend. */
 export const VOICE_ENGINE_DEFINITIONS = {
   system: {
     capabilities: ['dictation', 'transcription', 'speech'],
-    automaticSelection: true,
     setup: 'system',
   },
   sensevoice: {
     capabilities: ['dictation', 'transcription'],
-    automaticSelection: true,
     setup: 'model',
+    model: {
+      id: 'voice-model',
+      name: 'SenseVoiceSmall',
+      purpose: 'settings.voice.model.recognition',
+    },
   },
   deepseek: {
     capabilities: ['dictation', 'transcription', 'speech'],
-    automaticSelection: false,
     setup: 'provider',
+    provider: {
+      id: 'deepseek',
+      name: 'DeepSeek',
+      setupMessage: 'deepseek.setupRequired',
+      transcriptionDescription: 'deepseek.transcriptionDescription',
+    },
+    voices: [
+      { id: 'stella', name: 'Stella' },
+      { id: 'tide', name: 'Tide' },
+    ],
   },
-} as const satisfies Record<VoiceEngineId, VoiceEngineDefinition>;
+} as const satisfies Record<string, VoiceEngineDefinition>;
 
-export function voiceEnginesForCapability(capability: VoiceCapability): readonly VoiceEngineId[] {
-  return VOICE_ENGINES.filter((engine) =>
+type Definitions = typeof VOICE_ENGINE_DEFINITIONS;
+export type VoiceEngineId = keyof Definitions;
+export type VoiceEngineCapabilities<E extends VoiceEngineId> =
+  Definitions[E]['capabilities'][number];
+type VoiceEngineFor<C extends VoiceCapability> = {
+  [E in VoiceEngineId]: C extends VoiceEngineCapabilities<E> ? E : never;
+}[VoiceEngineId];
+export type SpeechEngineId = VoiceEngineFor<'speech'>;
+export type SpeechVoicePreference<E extends SpeechEngineId = SpeechEngineId> =
+  `feature.voice.${E}_voice`;
+export const VOICE_ENGINES = Object.keys(VOICE_ENGINE_DEFINITIONS) as readonly VoiceEngineId[];
+
+export function voiceEnginesForCapability<C extends VoiceCapability>(capability: C) {
+  return VOICE_ENGINES.filter((engine): engine is VoiceEngineFor<C> =>
     (VOICE_ENGINE_DEFINITIONS[engine].capabilities as readonly VoiceCapability[]).includes(
       capability,
     ),
   );
 }
 
-export function automaticVoiceEnginesForCapability(
-  capability: VoiceCapability,
-): readonly VoiceEngineId[] {
-  return voiceEnginesForCapability(capability).filter(
-    (engine) => VOICE_ENGINE_DEFINITIONS[engine].automaticSelection,
+export const SPEECH_ENGINES = voiceEnginesForCapability('speech');
+
+export function isSpeechEngine(engine: VoiceEngineId): engine is SpeechEngineId {
+  return SPEECH_ENGINES.some((id) => id === engine);
+}
+
+/** System voices are discovered on the device. An empty ID selects its default. */
+export function isSpeechVoiceId(engine: SpeechEngineId, value: unknown): value is string {
+  const definition = VOICE_ENGINE_DEFINITIONS[engine];
+  return (
+    typeof value === 'string' &&
+    (definition.setup === 'system' || definition.voices.some(({ id }) => id === value))
   );
 }
 
-/** Dictation is opt-in; speech finds a supported engine; transcription defaults to SenseVoice. */
+export function speechVoicePreference<E extends SpeechEngineId>(
+  engine: E,
+): SpeechVoicePreference<E> {
+  return `feature.voice.${engine}_voice`;
+}
+
+export function voiceEngineLabelKey(engine: VoiceEngineId) {
+  return `settings.voice.engine.${engine}` as const;
+}
+
+export function voiceProvider(engine: VoiceEngineId) {
+  const definition = VOICE_ENGINE_DEFINITIONS[engine];
+  return definition?.setup === 'provider' ? definition.provider : undefined;
+}
+
+/** Only system speech can start without an explicit speech engine choice. */
+export const DEFAULT_SPEECH_ENGINE = 'system' satisfies VoiceEngineFor<'speech'>;
+export const DEFAULT_TRANSCRIPTION_ENGINE = 'sensevoice' satisfies VoiceEngineFor<'transcription'>;
 export const VOICE_ENGINE_PREFERENCE = {
   dictation: 'feature.voice.dictation_engine',
   speech: 'feature.voice.speech_engine',
   transcription: 'feature.voice.transcription_engine',
 } as const satisfies Record<VoiceCapability, string>;
 
+const MODEL_FAILURES = [
+  'model-download-failed',
+  'model-verification-failed',
+  'model-storage-failed',
+] as const;
+type VoiceModelFailure = (typeof MODEL_FAILURES)[number];
+export type VoiceModelStatus = 'ready' | 'needs-model' | VoiceModelFailure;
+
+export function isVoiceModelFailure(value: unknown): value is VoiceModelFailure {
+  return MODEL_FAILURES.some((code) => code === value);
+}
+
 /** `needs-setup` requires device configuration; `needs-service` needs cloud credentials. */
-export type VoiceEngineStatus =
-  | 'ready'
-  | 'needs-setup'
-  | 'needs-model'
-  | 'needs-service'
-  | 'unsupported';
+export type VoiceEngineStatus = VoiceModelStatus | 'needs-setup' | 'needs-service' | 'unsupported';
 
 export type VoiceModelState = {
   status:
@@ -73,35 +144,32 @@ export type VoiceModelState = {
     | 'failed';
   receivedBytes: number;
   totalBytes: number;
-  failure?: 'download' | 'verification' | 'storage';
+  /** Includes partial downloads and corrupt files that can be removed. */
+  hasLocalFiles: boolean;
+  failure?: VoiceModelFailure;
 };
 
-/** One optional downloaded recognizer. Its transfer outlives settings navigation. */
+/** One optional offline voice package. Its transfer outlives settings navigation. */
 export interface VoiceModelModule {
   getState(): VoiceModelState;
   subscribe(listener: () => void): () => void;
-  refresh(): Promise<void>;
   download(): Promise<void>;
   cancel(): Promise<void>;
   remove(): Promise<void>;
 }
 
-export type SpeechVoice = { id: string; name: string; language?: string };
+export type ModelEngineId = {
+  [E in VoiceEngineId]: Definitions[E]['setup'] extends 'model' ? E : never;
+}[VoiceEngineId];
 
-export const DEEPSEEK_SPEECH_VOICES = [
-  { id: 'stella', name: 'Stella' },
-  { id: 'tide', name: 'Tide' },
-] as const;
-export type DeepseekSpeechVoiceId = (typeof DEEPSEEK_SPEECH_VOICES)[number]['id'];
-export const DEFAULT_DEEPSEEK_SPEECH_VOICE: DeepseekSpeechVoiceId = 'stella';
+export const MODEL_ENGINES = VOICE_ENGINES.filter(
+  (id): id is ModelEngineId => VOICE_ENGINE_DEFINITIONS[id].setup === 'model',
+);
 
-export function isDeepseekSpeechVoiceId(value: unknown): value is DeepseekSpeechVoiceId {
-  return DEEPSEEK_SPEECH_VOICES.some((voice) => voice.id === value);
-}
-
-export function normalizeDeepseekSpeechVoice(value: unknown): DeepseekSpeechVoiceId {
-  return isDeepseekSpeechVoiceId(value) ? value : DEFAULT_DEEPSEEK_SPEECH_VOICE;
-}
+export type VoiceModelPackage = Definitions[ModelEngineId]['model'] & {
+  readonly model: VoiceModelModule;
+  status(signal: AbortSignal): Promise<VoiceEngineStatus>;
+};
 
 export const SPEECH_PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 export type SpeechPlaybackRate = (typeof SPEECH_PLAYBACK_RATES)[number];
@@ -236,6 +304,7 @@ export type VoiceErrorCode =
   | 'recognition-not-configured'
   | 'offline-recognition-unavailable'
   | 'model-not-downloaded'
+  | VoiceModelFailure
   | 'permission-denied'
   | 'permission-blocked'
   | 'invalid-voice'
@@ -248,13 +317,17 @@ export type VoiceErrorCode =
   | 'failed';
 
 export class VoiceError extends Error {
+  readonly provider?: ReturnType<typeof voiceProvider>;
+
   constructor(
     readonly code: VoiceErrorCode,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; engine?: VoiceEngineId },
   ) {
     super(message, options);
     this.name = 'VoiceError';
+    if (code === 'service-not-configured' && options?.engine)
+      this.provider = voiceProvider(options.engine);
   }
 }
 
@@ -264,7 +337,7 @@ export class VoiceError extends Error {
  * One voice operation runs at a time. Backgrounding ends live capture/playback; file work follows its caller's abort signal.
  */
 export interface VoiceModule {
-  readonly localModel: VoiceModelModule;
+  readonly modelPackages: readonly VoiceModelPackage[];
   getTranscriptionStatus(options?: VoiceRequestOptions): Promise<VoiceEngineStatus>;
   getReadyTranscriptionEngine(options?: VoiceRequestOptions): Promise<VoiceEngineId | null>;
   /** Creates a managed text document; an explicitly selected cloud engine uploads audio windows. */

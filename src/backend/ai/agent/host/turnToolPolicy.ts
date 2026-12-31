@@ -74,7 +74,10 @@ export function selectTurnTools(
       (tool) =>
         tool.effect === 'read' &&
         (tool.ref.source !== 'builtin' ||
-          (tool.approval === 'auto' && !tool.ref.capabilityId.startsWith('ssh_'))),
+          (tool.approval === 'auto' &&
+            !tool.ref.capabilityId.startsWith('ssh_') &&
+            tool.ref.capabilityId !== 'session_list' &&
+            tool.ref.capabilityId !== 'workspace_get')),
     );
   }
   return { tools, pluginGuides, mcpNamespaces };

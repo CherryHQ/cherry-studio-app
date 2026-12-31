@@ -48,6 +48,7 @@ import { messageTranslationText } from '@/shared/utils/messageTranslation';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import {
+  settledTurnFilterSql,
   activeNodeIdSql,
   messagePathIdsSql,
   messagePathRowsSql,
@@ -200,6 +201,7 @@ export class AgentSessionMessageService {
     sessionId: string,
     params: ListAgentSessionMessagesQueryParams = {},
     signal?: AbortSignal,
+    window?: { from: number; before: number },
   ): Promise<AgentSessionMessagePage> {
     const query = ListAgentSessionMessagesQuerySchema.parse(params);
     return this.dbService.withRead(async (sqlite) => {
@@ -274,6 +276,7 @@ export class AgentSessionMessageService {
             cursor?.id ?? null,
             settledOnly,
             signal,
+            window,
           );
       const rows =
         older ??
@@ -286,6 +289,7 @@ export class AgentSessionMessageService {
               cursor,
               settledOnly,
               signal,
+              window,
             )
           : []);
       const selectedRows = rows.slice(0, limit);
@@ -572,7 +576,7 @@ export class AgentSessionMessageService {
     partOptions: Parameters<typeof attachAgentSessionMessagePartsAsync>[2],
     signal?: AbortSignal,
   ) {
-    const settled = this.settledTurnFilterSql(settledOnly);
+    const settled = settledTurnFilterSql(settledOnly);
     const eligible = sql`message.session_id = ${sessionId} ${settled ? sql`AND (${settled})` : sql``}`;
     const olderCount = Math.floor((limit - 1) / 2);
     const newerCount = limit - 1 - olderCount;
@@ -648,9 +652,10 @@ export class AgentSessionMessageService {
     cursor: { key: number; id: string },
     settledOnly: boolean,
     signal?: AbortSignal,
+    window?: { from: number; before: number },
   ): Promise<StoredAgentMessageViewRow[]> {
     // Cursor IDs anchor tree position; reservation timestamps do not encode execution order.
-    const settledFilter = this.settledTurnFilterSql(settledOnly);
+    const settledFilter = settledTurnFilterSql(settledOnly);
     const stop = direction === 'asc' ? sql`WHERE path.id <> ${cursor.id}` : sql``;
     // When the cursor is off-branch, the walk reached the root. Subtract the
     // cursor's depth from that distance to put its boundary on the selected path.
@@ -679,6 +684,7 @@ export class AgentSessionMessageService {
         WHERE message.session_id = ${sessionId}
           AND path.distance ${direction === 'asc' ? sql`<` : sql`>`} (SELECT distance FROM cursor_boundary)
           ${settledFilter ? sql`AND (${settledFilter})` : sql``}
+          ${window ? sql`AND message.created_at >= ${window.from} AND message.created_at < ${window.before}` : sql``}
         ORDER BY path.distance ${direction === 'asc' ? sql`DESC` : sql`ASC`}
         LIMIT ${limit}
       `,
@@ -694,8 +700,14 @@ export class AgentSessionMessageService {
     cursorId: string | null,
     settledOnly: boolean,
     signal?: AbortSignal,
+    window?: { from: number; before: number },
   ): Promise<StoredAgentMessageViewRow[] | null> {
-    const settledFilter = this.settledTurnFilterSql(settledOnly);
+    const settledFilter = and(
+      settledTurnFilterSql(settledOnly),
+      window
+        ? sql`message.created_at >= ${window.from} AND message.created_at < ${window.before}`
+        : undefined,
+    );
     const eligible = settledFilter
       ? sql`(message.session_id = ${sessionId} AND (${settledFilter}))`
       : sql`message.session_id = ${sessionId}`;
@@ -785,17 +797,6 @@ export class AgentSessionMessageService {
         siblings && siblings.length > 1 ? { ...item, siblings } : item,
       );
     });
-  }
-
-  private settledTurnFilterSql(settledOnly: boolean): SQL | undefined {
-    if (!settledOnly) return undefined;
-    return sql`message.status NOT IN ('pending', 'streaming') AND NOT EXISTS (
-      SELECT 1 FROM agent_session_message AS unsettled_turn
-      WHERE unsettled_turn.session_id = message.session_id
-        AND unsettled_turn.turn_id = message.turn_id
-        AND unsettled_turn.role = 'assistant'
-        AND unsettled_turn.status IN ('pending', 'streaming')
-    )`;
   }
 }
 

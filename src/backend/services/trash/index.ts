@@ -125,10 +125,15 @@ export class TrashRuntime extends BaseService {
     });
   }
 
-  restore(kind: TrashKind, id: string, signal?: AbortSignal) {
+  restore(
+    kind: TrashKind,
+    id: string,
+    signal?: AbortSignal,
+    expected?: { deletedAt: number; restoreOwner: boolean },
+  ) {
     return this.mutate(async () => {
       if (kind === 'session') {
-        await this.entries.restoreSession(id, signal);
+        await this.entries.restoreSession(id, signal, expected);
         return;
       }
       if (kind === 'agent') {

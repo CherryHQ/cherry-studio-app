@@ -5,6 +5,8 @@ import SquareArrowOutUpRightIcon from '@cherrystudio/app-icons/icons/square-arro
 import {
   Button,
   ContentState,
+  DisclosureChevron,
+  DisclosurePanel,
   Typography,
   useAlert,
   useToast,
@@ -18,6 +20,7 @@ import { useState } from 'react';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import { useRefreshPluginConnections } from '@/frontend/hooks/plugin/useRefreshPluginConnections';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { PluginDisconnectResult } from '@/shared/contracts/plugins';
@@ -25,7 +28,6 @@ import { PluginIdSchema, type PluginId } from '@/shared/data/types/plugin';
 
 import { PluginIdentity } from '../components/PluginIdentity';
 import { PluginPage } from '../components/PluginPage';
-import { useRefreshPluginConnections } from '../useRefreshPluginConnections';
 
 export function PluginDetailScreen() {
   const { pluginId } = useLocalSearchParams<{ pluginId: string }>();
@@ -45,6 +47,7 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
   const connections = usePluginConnections();
   const refresh = useRefreshPluginConnections();
   const [disconnectResult, setDisconnectResult] = useState<PluginDisconnectResult | null>(null);
+  const [expanded, setExpanded] = useState<'examples' | 'privacy'>();
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const connection = connections.data?.find((item) => item.pluginId === pluginId);
   const entry = catalog.data?.find((item) => item.id === pluginId);
@@ -148,7 +151,10 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
         ) : (
           <>
             {entry ? (
-              <PluginIdentity entry={entry} />
+              <PluginIdentity
+                entry={entry}
+                description={t(`plugins.catalog.${pluginId}.description`)}
+              />
             ) : (
               <ContentStack gap="compact">
                 <Typography.SectionTitle>{name}</Typography.SectionTitle>
@@ -196,33 +202,35 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
               </ContentStack>
             ) : null}
             {entry ? (
-              <>
-                <ContentStack gap="item">
-                  <Typography.Body accessibilityRole="header" emphasis="strong">
-                    {t('plugins.capabilities')}
-                  </Typography.Body>
-                  <Typography.Body>{t(`plugins.catalog.${pluginId}.description`)}</Typography.Body>
-                </ContentStack>
-                <ContentStack gap="group">
-                  <Typography.Body accessibilityRole="header" emphasis="strong">
-                    {t('plugins.examples.title')}
-                  </Typography.Body>
+              <Section separators={false}>
+                <Section.Item
+                  label={t('plugins.examples.title')}
+                  accessibilityState={{ expanded: expanded === 'examples' }}
+                  onPress={() => setExpanded(expanded === 'examples' ? undefined : 'examples')}
+                  trailing={<DisclosureChevron expanded={expanded === 'examples'} />}
+                  showChevron={false}
+                  testID="plugin-examples"
+                />
+                <DisclosurePanel expanded={expanded === 'examples'}>
                   <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.first`)}
                   </Typography.Body>
                   <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.second`)}
                   </Typography.Body>
-                  <Typography.Description>{t('plugins.usage')}</Typography.Description>
-                </ContentStack>
-                <ContentStack gap="item">
-                  <Typography.Body accessibilityRole="header" emphasis="strong">
-                    {t('plugins.privacy')}
-                  </Typography.Body>
+                </DisclosurePanel>
+                <Section.Item
+                  label={t('plugins.privacy')}
+                  accessibilityState={{ expanded: expanded === 'privacy' }}
+                  onPress={() => setExpanded(expanded === 'privacy' ? undefined : 'privacy')}
+                  trailing={<DisclosureChevron expanded={expanded === 'privacy'} />}
+                  showChevron={false}
+                  testID="plugin-privacy"
+                />
+                <DisclosurePanel expanded={expanded === 'privacy'}>
                   <Typography.Description>
                     {t(`plugins.catalog.${pluginId}.access`)}
                   </Typography.Description>
-                  <Typography.Description>{t('plugins.privacyDescription')}</Typography.Description>
                   <Inline align="start" gap="group" wrap>
                     <Button
                       size="inline"
@@ -241,8 +249,8 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                       {t('plugins.privacyPolicy')}
                     </Button>
                   </Inline>
-                </ContentStack>
-              </>
+                </DisclosurePanel>
+              </Section>
             ) : null}
           </>
         )}

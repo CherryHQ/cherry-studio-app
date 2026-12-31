@@ -1,6 +1,6 @@
 /* oxlint-disable react/no-array-index-key -- Immutable server details do not carry stable IDs. */
 import { InteractionCard, Typography, NoticeLine } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
@@ -69,6 +69,16 @@ export function DockHeader({
     />
   );
 }
+export function DockActionRow({ action, dismiss }: { action: ReactNode; dismiss: ReactNode }) {
+  if (!action) return dismiss;
+  return (
+    <Inline gap="control">
+      <ContentStack size="accessory">{dismiss}</ContentStack>
+      <ContentStack size="remaining">{action}</ContentStack>
+    </Inline>
+  );
+}
+
 export function CollapsedInteractionBar({
   onExpand,
   title,

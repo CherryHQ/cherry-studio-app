@@ -1705,6 +1705,50 @@ describe('durable human interactions', () => {
     }
   });
 
+  test('replays only the approved time bounds alongside the original history query after reopening', async () => {
+    const range = {
+      from: '2026-12-30T00:00:00.000Z',
+      through: '2026-12-30T23:59:59.999Z',
+      time_zone: 'UTC',
+    };
+    const args = { period: 'yesterday' };
+    const execute = jest.fn(async () => ({ value: { items: [] }, artifacts: [] }));
+    const state = await start(
+      {
+        ref: { source: 'builtin', capabilityId: 'history_search' },
+        providerName: 'history_search',
+        displayName: 'Search history',
+        description: 'Search past chats.',
+        inputSchema: { type: 'object', properties: { period: { type: 'string' } } },
+        approval: 'ask',
+        prepareApproval: async () => ({ ...args, ...range, scope: 'all_visible_chats' }),
+        execute,
+      },
+      args,
+    );
+    let runtime = state.runtime;
+    let observed = await observe(runtime);
+    try {
+      await runtime.submit(lane, input('approved-history'));
+      const approval = await observed.approval.promise;
+      await waitForIdle(runtime);
+      await observed.unsubscribe();
+      await runtime.close();
+      runtime = state.create();
+      await state.initialize(runtime);
+      observed = await observe(runtime);
+      expect(await runtime.respondApproval(lane, approval.id, 'approve')).toBe(true);
+      runtime.resume();
+      await observed.terminal.promise;
+      expect(execute).toHaveBeenCalledWith(
+        expect.objectContaining({ input: args, approvedRange: range }),
+      );
+    } finally {
+      await observed.unsubscribe();
+      await runtime.close();
+    }
+  });
+
   test('clears pending approval atomically with signal delivery across crash before wake runs', async () => {
     const execute = jest.fn(async () => ({ value: { saved: true }, artifacts: [] }));
     const state = await start(
@@ -3547,6 +3591,73 @@ describe('Persistent Agent facade', () => {
       expect(installed('fit-images')).toHaveLength(1);
     } finally {
       opened.mockRestore();
+      await runtime.close();
+    }
+  });
+
+  test('resumes the original request with a newly connected deferred tool, without another user message', async () => {
+    const state = fixture();
+    const lookup = jest.fn(async () => ({ value: 'calendar result', artifacts: [] }));
+    const mcp: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'calendar', rawToolName: 'lookup' },
+      providerName: 'mcp_calendar_lookup',
+      displayName: 'Lookup',
+      description: 'List events',
+      inputSchema: { type: 'object', properties: {} },
+      approval: 'auto',
+      deferred: true,
+      execute: lookup,
+    };
+    const connect: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      description: 'Connect a service',
+      inputSchema: { type: 'object', properties: {} },
+      approval: 'auto',
+      deferred: true,
+      execute: async () => ({
+        value: { kind: 'plugin', server_id: 'calendar', status: 'connected', catalog: 'next_turn' },
+        artifacts: [],
+      }),
+    };
+    state.ports.resolveTool = async (_, ref) => (ref.source === 'mcp' ? mcp : connect);
+    state.ports.refreshConnectedTools = jest.fn(async () => ({
+      tools: [mcp],
+      mcpNamespaces: [{ name: 'calendar', serverId: 'calendar', description: 'Calendar' }],
+    }));
+    scriptedToolRequests(state, [
+      [{ name: 'tool_search', arguments: { query: 'service_connect' } }],
+      [{ name: 'service_connect', arguments: {} }],
+      [{ name: 'tool_search', arguments: { query: 'mcp_calendar_lookup' } }],
+      [{ name: 'mcp_calendar_lookup', arguments: {} }],
+    ]);
+    const runtime = state.create();
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools: [connect] },
+      });
+      await submitAndWait(runtime, input('connect'));
+      expect(state.ports.refreshConnectedTools).toHaveBeenCalledTimes(1);
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(state.requests).toHaveLength(5);
+      expect(getCurrentTools(state.requests[0]!.messages).map((t) => t.name)).not.toContain(
+        mcp.providerName,
+      );
+      expect(getCurrentTools(state.requests[3]!.messages).map((t) => t.name)).toEqual(
+        expect.arrayContaining(['service_connect', mcp.providerName]),
+      );
+      expect(JSON.stringify(state.requests[2]!.messages)).toContain('Use tool_search to continue');
+      expect(state.requests[4]!.messages.filter((message) => message.role === 'user')).toHaveLength(
+        1,
+      );
+      expect(JSON.stringify(state.requests[4]!.messages)).toContain('calendar result');
+      expect((await runtime.configuration(lane)).tools.map((t) => t.providerName)).toContain(
+        mcp.providerName,
+      );
+    } finally {
       await runtime.close();
     }
   });

@@ -26,6 +26,7 @@ import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
 import { prepareAgentPrompt } from '../../host/agentSystemPrompt';
+import { selectTurnTools } from '../../host/turnToolPolicy';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
@@ -131,25 +132,25 @@ describe('createSystemCapabilitySource', () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  test.each([null, 'sensevoice', 'deepseek'] as const)(
-    'offers the available transcription engine: %s',
-    async (engine) => {
-      const tools = await resolve({
-        voice: { getReadyTranscriptionEngine: async () => engine, transcribeAudio: jest.fn() },
+  test.each([
+    [null, null],
+    ['system', 'on-device'],
+    ['sensevoice', 'on-device'],
+    ['deepseek', 'sent to DeepSeek'],
+  ] as const)('offers the available transcription engine: %s', async (engine, disclosure) => {
+    const tools = await resolve({
+      voice: { getReadyTranscriptionEngine: async () => engine, transcribeAudio: jest.fn() },
+    });
+    const tool = tools.find(({ providerName }) => providerName === 'transcribe_audio');
+    if (engine) {
+      expect(tool).toMatchObject({
+        executionSettingsKey: engine,
+        approval: 'auto',
+        deferred: true,
       });
-      const tool = tools.find(({ providerName }) => providerName === 'transcribe_audio');
-      if (engine) {
-        expect(tool).toMatchObject({
-          executionSettingsKey: engine,
-          approval: 'auto',
-          deferred: true,
-        });
-        expect(tool?.description).toContain(
-          engine === 'deepseek' ? 'sent to DeepSeek' : 'on-device',
-        );
-      } else expect(tool).toBeUndefined();
-    },
-  );
+      expect(tool?.description).toContain(disclosure);
+    } else expect(tool).toBeUndefined();
+  });
 
   test('offers the always-available catalog when nothing is granted or configured', async () => {
     const tools = await resolve({ deviceAccess: {}, paintingModel: null });
@@ -1723,6 +1724,7 @@ describe('createSystemCapabilitySource', () => {
     const source = createSystemCapabilitySource(
       {
         ...SERVICES,
+        application: { serviceSetup: {} } as NonNullable<SystemCapabilityServices['application']>,
         projects: { available: async () => true, execute: jest.fn() },
         agentConfiguration: {
           create: jest.fn(),
@@ -1823,6 +1825,7 @@ describe('createSystemCapabilitySource', () => {
       documentParserMode: 'builtin',
       model: MODEL,
       resources: TURN_RESOURCES,
+      agentId: 'agent-1',
       workspaceFolderId: 'folder-1',
       resolveUsageAttribution: () => ({
         source: { type: 'agent', id: 'agent', name: 'Agent', icon: null },
@@ -1830,6 +1833,35 @@ describe('createSystemCapabilitySource', () => {
       }),
     });
 
+    const applications = tools.filter((tool) =>
+      builtInToolsWithPromptRole('application').has(tool.providerName),
+    );
+    expect(applications).toHaveLength(16);
+    const connection = applications.find((tool) => tool.providerName === 'service_connect')!;
+    expect(connection.requiresApproval?.({ kind: 'provider' })).toBe(false);
+    expect(connection.requiresApproval?.({ kind: 'provider', target: 'openrouter' })).toBe(true);
+    expect(applications.every((tool) => tool.deferred)).toBe(true);
+    const catalog = { tools: applications, pluginGuides: [], mcpNamespaces: [] };
+    expect(selectTurnTools(catalog, 'auto', { delegated: true }).tools).toEqual([]);
+    expect(
+      selectTurnTools(catalog, 'auto', { readOnlyTools: true })
+        .tools.map((tool) => tool.providerName)
+        .sort(),
+    ).toEqual(['model_list', 'provider_list', 'settings_get', 'usage_summary']);
+    expect(
+      selectTurnTools(catalog, 'auto', {})
+        .tools.filter((tool) => tool.approval === 'ask')
+        .map((tool) => tool.providerName)
+        .sort(),
+    ).toEqual([
+      'diagnose_issue',
+      'history_read',
+      'history_search',
+      'session_restore',
+      'session_set_model',
+      'session_trash',
+      'workspace_set',
+    ]);
     const actualNames = new Set(tools.map((tool) => tool.providerName));
     expect(tools.find((tool) => tool.providerName === 'browser_open')).toMatchObject({
       approval: 'ask',

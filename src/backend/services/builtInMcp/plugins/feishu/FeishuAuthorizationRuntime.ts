@@ -99,13 +99,14 @@ export class FeishuAuthorizationRuntime implements PluginAuthorizationRuntime {
     return this.serialize(async () => this.project(await this.read()));
   }
 
-  begin() {
+  begin(owner?: AbortSignal) {
     const signal = this.attemptSignal;
     return this.serialize(async () => {
       signal.throwIfAborted();
       const state = await this.read();
       if (state.pending?.status === 'waiting' || state.pending?.status === 'ready')
         return this.project(state);
+      this.lifecycle.bindAttempt(owner, () => this.cancel());
       const stage = state.application ? 'user' : 'registration';
       const challenge = state.application
         ? await feishuOauth.beginUser(state.application, signal)

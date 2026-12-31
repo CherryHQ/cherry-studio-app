@@ -111,7 +111,7 @@ export type ProviderAuthorizationRequest = {
 export interface ProviderAccountsModule {
   getCapabilities(provider: ProviderAccountIdentity): ProviderAccountCapabilities;
   getStatus(providerId: string): Promise<ProviderAccountStatus>;
-  begin(providerId: string): Promise<ProviderAuthorizationRequest>;
+  begin(providerId: string, signal?: AbortSignal): Promise<ProviderAuthorizationRequest>;
   signIn(providerId: string, interaction: ProviderSignInInteraction): Promise<void>;
   cancel(attemptId: string): Promise<void>;
   receiveRedirect(url: string): Promise<string | null>;

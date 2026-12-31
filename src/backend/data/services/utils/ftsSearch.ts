@@ -43,6 +43,7 @@ type SearchWithCursorOptions<Row, PublicItem> = {
   limit?: number;
   mapRow: (row: Row, context: SearchMapContext) => SearchMappedItem<PublicItem>;
   maxCandidates?: number;
+  allowEmptyQuery?: boolean;
   q: string;
   signal?: AbortSignal;
 };
@@ -79,12 +80,13 @@ export async function searchWithCursor<Row, PublicItem>({
   getSearchableText,
   limit = defaultFtsSearchLimit,
   mapRow,
+  allowEmptyQuery = false,
   maxCandidates = ftsSearchMaxCandidates,
   q,
   signal,
 }: SearchWithCursorOptions<Row, PublicItem>): Promise<CursorPaginationResponse<PublicItem>> {
   const terms = splitKeywordsToTerms(q);
-  if (terms.length === 0) return { items: [] };
+  if (terms.length === 0 && !allowEmptyQuery) return { items: [] };
 
   const matchMode: KeywordMatchMode = 'substring';
   const fetchLimit = limit + 1;

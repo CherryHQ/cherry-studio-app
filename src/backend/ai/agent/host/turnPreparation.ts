@@ -79,6 +79,7 @@ import {
 import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
+  LOAD_WORKFLOW_TOOL_NAME,
   getFileWorkflow,
   getOpenUIWorkflow,
   getPluginWorkflows,
@@ -186,6 +187,7 @@ export type TurnPreparationDependencies = {
 
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
+  modelSource?: 'turn' | 'session' | 'agent';
   agent: AgentDefinition;
   autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
@@ -305,6 +307,7 @@ function createTurnUsageAttribution(agent: AgentDefinition): TurnUsageAttributio
  * Session's selected leaf. A multi-model answer limits its tools to reads.
  */
 export type TurnScope = {
+  modelSource?: TurnPlan['modelSource'];
   through?: string | null;
   /** A delegated turn inherits the originating workspace, including an explicit unbound workspace. */
   workspaceFolderId?: string | null;
@@ -799,6 +802,7 @@ export async function prepareQueuedTurn(
   const documentParserMode = dependencies.documentParserMode();
   const basePlan = {
     agent,
+    modelSource: overrides.modelSource,
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: true,
@@ -924,10 +928,9 @@ export async function prepareResolvedTurn(
   scope: TurnScope = {},
   contextTokensStale = false,
 ): Promise<TurnPlan> {
-  const agent = applyTurnOverrides(
-    configuredAgent,
-    resolveTurnOverrides(parsed, session, configuredAgent),
-  );
+  const overrides = resolveTurnOverrides(parsed, session, configuredAgent);
+  const modelSource = scope.recovering ? scope.modelSource : overrides.modelSource;
+  const agent = applyTurnOverrides(configuredAgent, overrides);
   if (
     scope.readOnlyTools &&
     (parsed.imageGeneration || parsed.skillIds?.length || parsed.skillAction)
@@ -1039,8 +1042,8 @@ export async function prepareResolvedTurn(
     policy.canUseStandardTools && resources.availableFiles.size > 0
       ? createReadFileContentReader(dependencies.files, documentParserMode)
       : undefined;
-  // Freeze system capabilities, configured MCP tools, and connected plugins so
-  // mid-turn changes cannot alter the active catalog. The catalog closes over
+  // Only an approved service_connect can refresh its server between requests.
+  // All other changes wait for the next turn. The catalog closes over
   // this turn's resource ledger, never a global file surface. System capability
   // resolution remains optional; configured MCP binding resolution fails closed.
   const workspaceTargets = new Map<string, RuntimeTool>();
@@ -1101,6 +1104,7 @@ export async function prepareResolvedTurn(
             approvedLibraryReads,
             askUser: dependencies.askUser,
             model: agent.model,
+            modelSource,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
             resources,
             dispatchedDesktopSessions,
@@ -1412,6 +1416,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    modelSource,
     ...(autoRouting ? { autoRouting } : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
@@ -1475,8 +1480,14 @@ function resolveTurnOverrides(
   if (allowedModelIds && !allowedModelIds.includes(resolvedModelId)) {
     fail('CAPABILITY_UNSUPPORTED', `Model is not in the Agent's allowed pool: ${resolvedModelId}`);
   }
+  const modelSource: TurnPlan['modelSource'] = parsed.modelId
+    ? 'turn'
+    : sessionModel
+      ? 'session'
+      : 'agent';
   return {
     modelId: overrideModelId,
+    modelSource,
     reasoningEffort:
       !parsed.reasoningEffortModelId || parsed.reasoningEffortModelId === resolvedModelId
         ? parsed.reasoningEffort
@@ -1928,4 +1939,81 @@ function applyTurnOverrides(
     ...(input.modelId ? { model: parseUniqueModelId(input.modelId) } : {}),
     options,
   };
+}
+
+// Keep the admitted file ledger, user choices and other connections pinned. A reconnected
+// plugin must pass the same workflow and approval gates as on the next user submission.
+export async function refreshConnectedServer(
+  dependencies: TurnPreparationDependencies,
+  plan: TurnPlan,
+  serverId: string,
+  signal: AbortSignal,
+) {
+  if (
+    plan.delegated ||
+    plan.readOnlyTools ||
+    plan.agent.mode !== 'standard' ||
+    !plan.tools.some(
+      (t) =>
+        t.ref.source === 'builtin' &&
+        t.ref.capabilityId === 'service_connect' &&
+        t.approval !== 'deny',
+    )
+  )
+    return;
+  const agent = await dependencies.agents.getAgent(
+    plan.agent.id,
+    plan.inferenceSnapshot.model.uniqueModelId,
+  );
+  if (agent?.mode !== 'standard' || agent.toolApprovalMode !== plan.agent.toolApprovalMode) return;
+  const current = await dependencies.runtimeTools.resolve(
+    agent.id,
+    undefined,
+    signal,
+    plan.workspaceFolderId ?? null,
+    { serverId },
+  );
+  signal.throwIfAborted();
+  if (current.unavailableServerIds?.includes(serverId)) return;
+  const selected = selectTurnTools(
+    {
+      tools: current.tools.filter(
+        (t) => t.ref.source === 'mcp' && t.ref.serverId === serverId && t.approval !== 'deny',
+      ),
+      pluginGuides: current.pluginGuides.filter((g) => g.serverId === serverId),
+      mcpNamespaces: current.mcpNamespaces?.filter((n) => n.serverId === serverId) ?? [],
+    },
+    agent.toolApprovalMode,
+    plan,
+  );
+  if (!selected.tools.length) return;
+  const pluginGuides = [
+    ...plan.pluginGuides.filter((g) => g.serverId !== serverId),
+    ...selected.pluginGuides,
+  ];
+  const workflows = [getOpenUIWorkflow(), getFileWorkflow(), ...getPluginWorkflows(pluginGuides)];
+  const tools = requireLoadedWorkflows(selected.tools, workflows);
+  const retained = plan.tools.filter((t) => t.ref.source !== 'mcp' || t.ref.serverId !== serverId);
+  const names = new Set(retained.map((t) => t.providerName));
+  if (tools.some((t) => names.has(t.providerName))) return;
+  const remaining = plan.mcpNamespaces.filter((n) => n.serverId !== serverId);
+  const mcpNamespaces = selected.mcpNamespaces.map((namespace) => {
+    let name = namespace.name;
+    for (let i = 2; remaining.some((n) => n.name === name); i++) name = namespace.name + '_' + i;
+    return { ...namespace, name };
+  });
+  const next: TurnPlan = {
+    ...plan,
+    pluginGuides,
+    mcpNamespaces: [...remaining, ...mcpNamespaces],
+    tools: [
+      ...retained.map((t) =>
+        t.ref.source === 'builtin' && t.ref.capabilityId === LOAD_WORKFLOW_TOOL_NAME
+          ? createLoadWorkflowTool(workflows)
+          : t,
+      ),
+      ...tools,
+    ],
+  };
+  return { next, catalog: { tools, mcpNamespaces } };
 }

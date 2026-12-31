@@ -17,6 +17,7 @@ import { readClipboard, useClipboard } from '@/frontend/hooks/useClipboard';
 import { usePageVisibility } from '@/frontend/hooks/usePageVisibility';
 import { useI18n } from '@/frontend/i18n';
 import type { MiniAppHostCallbacks } from '@/shared/contracts/miniApps';
+import { voiceEngineLabelKey } from '@/shared/contracts/voice';
 import { filenameExtension } from '@/shared/data/types/file';
 import {
   MINI_APP_LIMITS,
@@ -262,13 +263,7 @@ export function useMiniAppBridge({
               title: formatMiniAppPermissionLabel(permission, t),
               description: [
                 appId,
-                permission.startsWith('voice.')
-                  ? detail === 'DeepSeek'
-                    ? t('settings.voice.engine.deepseek')
-                    : detail === 'system'
-                      ? t('settings.voice.engine.system')
-                      : t('settings.voice.engine.sensevoice')
-                  : detail,
+                typeof detail === 'string' ? detail : t(voiceEngineLabelKey(detail.voiceEngine)),
               ].join('\n'),
               confirmLabel: t('mcp.apps.allow'),
               onConfirm: () => resolve(true),
