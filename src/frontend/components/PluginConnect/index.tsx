@@ -10,11 +10,18 @@ import type { PluginConnectProps } from './types';
 
 export type { PluginConnectLayoutProps } from './types';
 
-export function PluginConnect({ entry, task, layout }: PluginConnectProps) {
+export function PluginConnect({ entry, task, renderLayout }: PluginConnectProps) {
   const { t } = useI18n();
   const [methodId, setMethodId] = useState(entry.authMethods[0]?.id);
   const method = entry.authMethods.find((candidate) => candidate.id === methodId);
-  if (!method) return <ContentState.Empty title={t('plugins.unavailable')} />;
+  if (!method)
+    return renderLayout({
+      entry,
+      children: <ContentState.Empty title={t('plugins.unavailable')} />,
+      action: null,
+      alternatives: null,
+      testID: 'plugin-connect',
+    });
   const alternatives =
     entry.authMethods.length > 1 ? (
       <ContentStack gap="compact">
@@ -28,11 +35,23 @@ export function PluginConnect({ entry, task, layout }: PluginConnectProps) {
       </ContentStack>
     ) : null;
   return method.kind === 'interactive' ? (
-    <InteractiveConnect layout={layout} task={task} key={method.id} entry={entry} method={method}>
+    <InteractiveConnect
+      renderLayout={renderLayout}
+      task={task}
+      key={method.id}
+      entry={entry}
+      method={method}
+    >
       {alternatives}
     </InteractiveConnect>
   ) : (
-    <CredentialConnect layout={layout} task={task} key={method.id} entry={entry} method={method}>
+    <CredentialConnect
+      renderLayout={renderLayout}
+      task={task}
+      key={method.id}
+      entry={entry}
+      method={method}
+    >
       {alternatives}
     </CredentialConnect>
   );

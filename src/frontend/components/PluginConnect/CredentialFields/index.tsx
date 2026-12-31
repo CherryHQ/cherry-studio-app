@@ -1,4 +1,6 @@
 import { Input, TextField } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
+import type { ReactNode } from 'react';
 
 import { useI18n } from '@/frontend/i18n';
 import type { PluginCredentialField } from '@/shared/data/types/plugin';
@@ -6,6 +8,7 @@ import type { PluginCredentialField } from '@/shared/data/types/plugin';
 /** Renders a plugin's credential inputs; copy comes from `plugins.catalog.<id>.fields.<field>`. */
 export function CredentialFields({
   pluginId,
+  accessory,
   fields,
   values,
   invalidFields,
@@ -14,6 +17,7 @@ export function CredentialFields({
   onSubmit,
 }: {
   pluginId: string;
+  accessory?: ReactNode;
   fields: readonly PluginCredentialField[];
   values: Record<string, string>;
   invalidFields: ReadonlySet<string>;
@@ -24,12 +28,19 @@ export function CredentialFields({
   const { t } = useI18n();
   return (
     <>
-      {fields.map((field) => {
+      {fields.map((field, index) => {
         const invalid = invalidFields.has(field.id);
         const label = t(`plugins.catalog.${pluginId}.fields.${field.id}.label`);
         return (
           <TextField key={field.id} invalid={invalid} disabled={disabled}>
-            <TextField.Label>{label}</TextField.Label>
+            {index === 0 && accessory ? (
+              <Inline gap="compact" justify="between" wrap>
+                <TextField.Label>{label}</TextField.Label>
+                {accessory}
+              </Inline>
+            ) : (
+              <TextField.Label>{label}</TextField.Label>
+            )}
             <Input
               accessibilityLabel={label}
               {...(field.secret

@@ -2,15 +2,22 @@ import { InteractionCard, ContentState, Typography } from '@cherrystudio/ui/comp
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 
+import { ApplicationToolDetails } from '@/frontend/components/ApplicationToolDetails';
 import { useI18n } from '@/frontend/i18n';
+import {
+  approvalRows,
+  isApplicationTool,
+  toolRecord,
+} from '@/frontend/utils/applicationToolPresentation';
 
 import {
+  ToolApprovalContent,
   parseLocalApprovalPresentation,
   type PendingToolApproval,
   type ToolApprovalRespondInput,
 } from '../../ToolApprovalContent';
 import { formatToolApprovalTitle, summarizeToolApproval } from '../dockPresentation';
-import { DockHeader, DockPreviewStrip } from '../InteractionDockContent';
+import { DockActionRow, DockHeader, DockPreviewStrip } from '../InteractionDockContent';
 
 export type LocalApprovalDockProps = {
   approval?: PendingToolApproval;
@@ -49,7 +56,7 @@ export function LocalApprovalDock({
   pendingCount = 0,
   subtitle,
 }: LocalApprovalDockProps) {
-  const { t } = useI18n();
+  const { t, format } = useI18n();
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
   const [response, setResponse] = useState({
     approvalId: approval?.approvalId,
@@ -89,7 +96,13 @@ export function LocalApprovalDock({
   const presentation = parseLocalApprovalPresentation(currentApproval);
   const desktopDispatchInvalid = presentation.kind === 'invalidDesktopDispatch';
   const effectiveCanApprove = canApprove && !desktopDispatchInvalid;
-  const preview = desktopDispatchInvalid ? undefined : summarizeToolApproval(currentApproval, t);
+  const input = toolRecord(currentApproval.input);
+  const application =
+    !currentApproval.mcp && isApplicationTool(currentApproval.toolName) && input
+      ? approvalRows(currentApproval.toolName, input, t, format)
+      : undefined;
+  const preview =
+    desktopDispatchInvalid || application ? undefined : summarizeToolApproval(currentApproval, t);
 
   const submit = async (approved: boolean) => {
     const { approvalId } = currentApproval;
@@ -109,30 +122,46 @@ export function LocalApprovalDock({
   };
 
   const hasBody = Boolean(
-    consentText || desktopDispatchInvalid || preview || isLoading || isError || children,
+    consentText ||
+    desktopDispatchInvalid ||
+    application ||
+    preview ||
+    isLoading ||
+    isError ||
+    children,
   );
 
+  const approve = (
+    <InteractionCard.Action
+      disabled={!canDecide || !effectiveCanApprove}
+      label={approveLabel}
+      loading={response.isSubmitting}
+      onPress={() => void submit(true)}
+      testID="tool-approval-approve"
+      tone="primary"
+    />
+  );
+  const deny = (
+    <InteractionCard.Action
+      disabled={!canDecide}
+      label={denyLabel}
+      onPress={() => void submit(false)}
+      testID="tool-approval-deny"
+      tone="secondary"
+    />
+  );
   return (
     <InteractionCard
       avoidKeyboard={avoidKeyboard}
       footer={
-        <ContentStack gap="control">
-          <InteractionCard.Action
-            disabled={!canDecide || !effectiveCanApprove}
-            label={approveLabel}
-            loading={response.isSubmitting}
-            onPress={() => void submit(true)}
-            testID="tool-approval-approve"
-            tone="primary"
-          />
-          <InteractionCard.Action
-            disabled={!canDecide}
-            label={denyLabel}
-            onPress={() => void submit(false)}
-            testID="tool-approval-deny"
-            tone="secondary"
-          />
-        </ContentStack>
+        currentApproval.mcp || isApplicationTool(currentApproval.toolName) ? (
+          <DockActionRow action={approve} dismiss={deny} />
+        ) : (
+          <ContentStack gap="control">
+            {approve}
+            {deny}
+          </ContentStack>
+        )
       }
       header={
         <DockHeader
@@ -150,7 +179,7 @@ export function LocalApprovalDock({
       testID="tool-approval-dock"
     >
       {hasBody ? (
-        <InteractionCard.Body layout="static">
+        <InteractionCard.Body layout={application ? 'approval' : 'static'}>
           {consentText ? (
             <Typography.Description selectable>{consentText}</Typography.Description>
           ) : null}
@@ -158,6 +187,31 @@ export function LocalApprovalDock({
             <Typography.Description>
               {t('remoteAgent.interactionUnavailable')}
             </Typography.Description>
+          ) : null}
+          {application ? (
+            <ContentStack
+              key={currentApproval.approvalId}
+              gap="control"
+              testID="tool-approval-preview"
+            >
+              <ApplicationToolDetails rows={application.rows} note={application.note} />
+              {application.instructions || application.details ? (
+                <InteractionCard.Details
+                  showLabel={t(
+                    application.instructions
+                      ? 'chat.application.viewInstructions'
+                      : 'chat.interaction.viewDetails',
+                  )}
+                  hideLabel={t('chat.interaction.collapse')}
+                >
+                  {application.instructions ? (
+                    <Typography.Body selectable>{application.instructions}</Typography.Body>
+                  ) : (
+                    <ToolApprovalContent approval={currentApproval} />
+                  )}
+                </InteractionCard.Details>
+              ) : null}
+            </ContentStack>
           ) : null}
           {preview ? (
             <DockPreviewStrip

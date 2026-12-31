@@ -140,6 +140,7 @@ export function formatToolApprovalTitle(approval: PendingToolApproval, t: Transl
     if (binding.state === 'disabled') return t('chat.tool.approval.mcpDisable', { server });
     return t('chat.tool.approval.mcpRemove', { server });
   }
+  if (approval.toolName === 'agent_set_avatar') return t('agent.form.setAvatar');
   const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
   return titleKey ? t(titleKey) : approval.displayName;
 }
@@ -221,6 +222,14 @@ export function summarizeToolApproval(
 
   if (typeof approval.input === 'object') {
     const record = approval.input as Record<string, unknown>;
+    if (!approval.mcp && approval.toolName === 'diagnose_issue') {
+      return {
+        kind: 'summary',
+        text: t('chat.tool.approval.diagnose'),
+        hasDetails: true,
+        title,
+      };
+    }
     if (typeof record.command === 'string' && record.command.trim()) {
       return {
         kind: 'code',

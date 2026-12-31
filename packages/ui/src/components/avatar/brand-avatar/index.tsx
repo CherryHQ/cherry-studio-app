@@ -280,6 +280,7 @@ export const BrandAvatar = Object.assign(BrandFrame, {
   App: BrandAppIcon,
   InlineMark,
   Tile: BrandTile,
+  tileSize: SIZES.default.size,
   Logo,
   Signature,
   Icon: BrandAvatarIcon,

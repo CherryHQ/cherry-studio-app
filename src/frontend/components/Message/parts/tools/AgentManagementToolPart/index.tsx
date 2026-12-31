@@ -8,16 +8,11 @@ import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useI18n } from '@/frontend/i18n';
 import { AgentMutationToolResultSchema } from '@/shared/data/types/agentManagementTool';
 import { parseUniqueModelId } from '@/shared/data/types/model';
-import { stripMarkdownFormatting } from '@/shared/utils/markdownFormatting';
 
 import { GenericToolPart } from '../GenericToolPart';
 import type { ToolPartDetailProps } from '../toolPartState';
 
 type AgentMutationResult = ReturnType<typeof AgentMutationToolResultSchema.parse>;
-
-function summarizeInstructions(instructions: string): string {
-  return stripMarkdownFormatting(instructions).replace(/\s+/g, ' ').trim();
-}
 
 /** A saved definition is a useful result, not a JSON dump in the execution log. */
 export function AgentManagementToolPart(detailProps: ToolPartDetailProps) {
@@ -38,7 +33,6 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
 
   const statusKey = status === 'created' ? 'chat.agentTool.created' : 'chat.agentTool.updated';
   const statusLabel = t(statusKey);
-  const summary = summarizeInstructions(agent.instructions);
   const modelLabel = agent.model
     ? agent.modelName?.trim() || parseUniqueModelId(agent.model).modelId
     : t('agent.model.none');
@@ -58,8 +52,11 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
       )}
       title={agent.name}
       status={statusLabel}
-      summary={summary}
-      metadata={modelLabel}
+      metadata={
+        agent.mode === 'standard'
+          ? modelLabel
+          : [modelLabel, t(`agent.mode.${agent.mode}.label`)].join(' · ')
+      }
       edit={{
         label: t(agent.model ? 'common.edit' : 'agent.edit.title'),
         onPress: openEdit,

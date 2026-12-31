@@ -150,6 +150,20 @@ describe('AgentManagementToolPart', () => {
     expect(mockUseAgentApiById).not.toHaveBeenCalled();
   });
 
+  it('shows the mode without putting the saved prompt into the conversation card', () => {
+    const root = renderPart({
+      part: makePart({
+        output: makeAgentOutput({ mode: 'minimal', instructions: 'private-canary' }),
+      }),
+    });
+    const texts = root.findAllByType(Text).map((node) => node.props.children);
+    expect(texts).toEqual([
+      'Writer',
+      'chat.agentTool.created',
+      'GPT-4o · agent.mode.minimal.label',
+    ]);
+  });
+
   it('renders the created summary card with Edit and Chat actions', () => {
     const root = renderPart({
       part: makePart({
@@ -172,12 +186,7 @@ describe('AgentManagementToolPart', () => {
     expect(mockUseAgentApiById).toHaveBeenCalledWith(AGENT_ID, { retry: false });
 
     const texts = root.findAllByType(Text).map((node) => node.props.children);
-    expect(texts).toEqual([
-      'Writer',
-      'chat.agentTool.created',
-      'Role Use clear prose with examples.',
-      'GPT-4o',
-    ]);
+    expect(texts).toEqual(['Writer', 'chat.agentTool.created', 'GPT-4o']);
 
     const editButton = root.findByProps({ testID: 'agent-tool-edit-button' });
     const chatButton = root.findByProps({ testID: 'agent-tool-chat-button' });
@@ -247,7 +256,7 @@ describe('AgentManagementToolPart', () => {
     });
 
     const texts = root.findAllByType(Text).map((node) => node.props.children);
-    expect(texts).toEqual(['Writer', 'chat.agentTool.created', 'Write clearly.', 'gpt-4o']);
+    expect(texts).toEqual(['Writer', 'chat.agentTool.created', 'gpt-4o']);
     expect(root.findByProps({ testID: 'agent-tool-chat-button' })).toBeDefined();
   });
 

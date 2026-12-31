@@ -32,6 +32,7 @@ export type Interpolations = {
   'backup.details.sourceValue': 'platform' | 'version';
   'browser.returnToSite': 'site';
   'chat.agentTool.chatWithAgent': 'name';
+  'chat.application.selectable': 'value';
   'chat.attachments.dropFailed': 'count';
   'chat.attachments.importFailed': 'count';
   'chat.branch.length': 'length';
@@ -41,7 +42,9 @@ export type Interpolations = {
   'chat.builtinTool.file.editExcerpt': 'filename' | 'line';
   'chat.builtinTool.file.recognizing': 'completed' | 'total';
   'chat.compaction.compacted': 'count';
+  'chat.connection.header': 'index';
   'chat.connection.model': 'model';
+  'chat.connection.removeHeader': 'index';
   'chat.contextUsage.accessibilityLabel': 'percent';
   'chat.contextUsage.capacityShort': 'value';
   'chat.contextUsage.summary': 'capacity' | 'percent';

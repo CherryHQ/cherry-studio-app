@@ -22,6 +22,14 @@ import { LocalInteractionHost, SubagentDetail } from '../../SubagentActivity';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
 import { LocalApprovalDock } from '../LocalApprovalDock';
 
+jest.mock('@/frontend/hooks/plugin', () => ({ usePluginConnections: () => ({ data: [] }) }));
+jest.mock('@/frontend/components/Avatar', () => ({
+  ProviderBrandAvatar: jest.requireActual('react-native').View,
+}));
+jest.mock('@/frontend/components/PluginIcon', () => ({
+  PluginIcon: jest.requireActual('react-native').View,
+}));
+
 const mockToast = jest.fn();
 const mockDismissInput = jest.fn();
 const mockRecipientQuery = jest.fn((_path?: unknown, _options?: unknown) => ({
@@ -81,7 +89,12 @@ jest.mock('../../../runtime/localConversationView', () => ({
   createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
 }));
 
-const mockSetup = { inspect: jest.fn(), configureProvider: jest.fn(), connectMcp: jest.fn() };
+const mockSetup = {
+  connect: jest.fn(),
+  inspect: jest.fn(),
+  configureProvider: jest.fn(),
+  connectMcp: jest.fn(),
+};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
@@ -114,6 +127,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    BrandAvatar: jest.requireActual('@cherrystudio/ui/components').BrandAvatar,
     NoticeLine: jest.requireActual('@cherrystudio/ui/components').NoticeLine,
 
     Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
@@ -154,6 +168,8 @@ jest.mock('@cherrystudio/ui/components', () => {
         ),
     },
     Slider: 'Slider',
+    DisclosureContent: View,
+    DisclosureChevron: View,
     TextField: Object.assign(View, { Label: Text }),
     Input: jest.requireActual('react-native').TextInput,
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
@@ -341,7 +357,7 @@ afterEach(async () => {
   queryClient.clear();
 });
 
-function connectionFixture(kind: 'provider' | 'mcp' = 'provider') {
+function connectionFixture(kind: 'provider' | 'mcp' | 'plugin' = 'provider') {
   const test = fixture();
   test.update({
     ...test.snapshot,
@@ -360,9 +376,13 @@ function connectionFixture(kind: 'provider' | 'mcp' = 'provider') {
               sessionId: 'session-1',
               profileId: 'local',
               kind,
-              name: 'DeepSeek',
-              target: 'deepseek',
-              destination: 'https://api.deepseek.com',
+              ...(kind === 'plugin'
+                ? { name: 'github', target: 'github', destination: 'https://github.com' }
+                : {
+                    name: 'DeepSeek',
+                    target: 'deepseek',
+                    destination: 'https://api.deepseek.com',
+                  }),
             },
           },
         },
@@ -399,6 +419,58 @@ it('submits private input once to the local service and only the decision to the
     JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
   ).not.toContain(value);
 });
+it('shows the permission summary and lets people read details without resetting private input', async () => {
+  mockSetup.inspect.mockResolvedValue({
+    type: 'plugin',
+    entry: {
+      id: 'github',
+      icon: 'github',
+      links: { credentials: 'https://github.com' },
+      authMethods: [
+        {
+          id: 'personal_token',
+          kind: 'credentials',
+          requiresDisconnect: true,
+          fields: [{ id: 'token', secret: true, maxLength: 4096 }],
+        },
+      ],
+    },
+  });
+  const test = connectionFixture('plugin');
+  await renderHost(test);
+  const rendered = () => JSON.stringify(renderer.toJSON());
+  expect(rendered()).toContain('plugins.catalog.github.authMethods.personal_token.summary');
+  expect(rendered()).not.toContain('chat.connection.private');
+  expect(rendered()).not.toContain('plugins.catalog.github.authMethods.personal_token.setup');
+  await act(async () => findByTestID('plugin-field-token').props.onChangeText('private-canary'));
+  const toggle = async () =>
+    act(async () => findPressableByTestID('plugin-connection-details').props.onPress());
+  await toggle();
+  expect(rendered()).toContain('plugins.catalog.github.authMethods.personal_token.setup');
+  expect(rendered()).toContain('chat.connection.private');
+  await toggle();
+  expect(rendered()).not.toContain('plugins.catalog.github.authMethods.personal_token.setup');
+  expect(findByTestID('plugin-field-token').props).toMatchObject({
+    type: 'password',
+    value: 'private-canary',
+  });
+  expect(test.respond).not.toHaveBeenCalled();
+  await act(async () => findByTestID('plugin-field-token').props.onChangeText('updated-canary'));
+  mockSetup.inspect.mockResolvedValueOnce({ type: 'plugin' }).mockResolvedValue({ type: 'ready' });
+  await act(async () => {
+    findPressableByTestID('plugin-connect-submit').props.onPress();
+    await settle();
+  });
+  expect(mockSetup.connect).toHaveBeenCalledWith(
+    { pluginId: 'github', authMethod: 'personal_token', fields: { token: 'updated-canary' } },
+    expect.anything(),
+  );
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(
+    JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
+  ).not.toContain('canary');
+});
+
 it('keeps each renewed header masked and delivers the entire map only to the native service', async () => {
   mockSetup.inspect
     .mockResolvedValueOnce({ type: 'mcp', canAuthorize: false, renewal: 'headers' })
@@ -455,6 +527,31 @@ it('retains masked header rows only while the same local request is pending', as
   expect(queryByTestID('service-setup-private')).toHaveLength(0);
   await press('service-setup-headers');
   expect(findByTestID('service-setup-private').props.value).toBe('');
+});
+
+it('keeps the remaining private header and discards it when switching methods', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'mcp', canAuthorize: true });
+  const test = connectionFixture('mcp');
+  await renderHost(test);
+  const press = async (id: string) => act(async () => findPressableByTestID(id).props.onPress());
+  await press('service-setup-headers');
+  await act(async () => findByTestID('service-setup-private').props.onChangeText('X-A=first'));
+  await press('service-setup-add-header');
+  await act(async () => findByTestID('service-setup-private-1').props.onChangeText('X-B=second'));
+  await press('service-setup-remove-header-0');
+  expect(findByTestID('service-setup-private').props).toMatchObject({
+    type: 'password',
+    value: 'X-B=second',
+  });
+  expect(queryByTestID('service-setup-remove-header-1')).toHaveLength(0);
+  await press('service-setup-back');
+  await press('service-setup-token');
+  expect(findByTestID('service-setup-private').props).toMatchObject({
+    type: 'password',
+    value: '',
+  });
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(mockSetup.connectMcp).not.toHaveBeenCalled();
 });
 
 it('offers reauthorization instead of private headers for a saved OAuth server', async () => {
@@ -1897,4 +1994,56 @@ it('does not leak raw desktop dispatch arguments in LocalApprovalDock when appro
   expect(test.respond).not.toHaveBeenCalled();
   await act(async () => findByTestID('tool-approval-deny').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({ kind: 'deny' });
+});
+
+it('shows every confirmed change without transport fields and keeps the original approval command', async () => {
+  const test = fixture();
+  const interaction = test.snapshot.interactions[0]!;
+  test.update({
+    ...test.snapshot,
+    interactions: [{ ...interaction, toolName: 'settings_update' }],
+  });
+  test.read.mockResolvedValue({
+    kind: 'json',
+    complete: true,
+    value: {
+      from: { theme: 'system', keep_screen_on: true },
+      to: { theme: 'light', keep_screen_on: false },
+      changed: ['theme', 'keep_screen_on'],
+      existing_session_models_changed: false,
+    },
+  });
+  await renderHost(test);
+  const rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('settings.options.theme.system → settings.options.theme.light');
+  expect(rendered).toContain('chat.interactive.on → chat.interactive.off');
+  expect(rendered).not.toContain('existing_session_models_changed');
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+});
+
+it('keeps ordinary web key setup to a single privacy line', async () => {
+  mockSetup.inspect.mockResolvedValue({
+    type: 'plugin',
+    entry: {
+      id: 'amap',
+      icon: 'amap',
+      links: { credentials: 'https://example.com' },
+      authMethods: [
+        {
+          id: 'api_key',
+          kind: 'credentials',
+          requiresDisconnect: true,
+          fields: [{ id: 'key', secret: true, maxLength: 4096 }],
+        },
+      ],
+    },
+  });
+  await renderHost(connectionFixture('plugin'));
+  expect(findByTestID('plugin-field-key').props.type).toBe('password');
+  expect(queryHostByTestID('plugin-connection-details')).toHaveLength(0);
+  const rendered = JSON.stringify(renderer.toJSON());
+  expect(rendered).toContain('chat.connection.private');
+  expect(rendered).not.toContain('plugins.privacy');
+  expect(rendered).not.toContain('plugins.catalog.amap.authMethods.api_key.summary');
 });
