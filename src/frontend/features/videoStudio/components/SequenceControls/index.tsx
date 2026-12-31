@@ -1,5 +1,3 @@
-import ArrowDownIcon from '@cherrystudio/app-icons/icons/arrow-down';
-import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Button } from '@cherrystudio/ui/components';
@@ -9,6 +7,7 @@ import { useI18n } from '@/frontend/i18n';
 import type { VideoBoard } from '@/shared/data/types/videoBoard';
 
 import { duplicateClip, isClip, moveScene } from '../../utils/storyboard';
+import { OrderButtons } from '../OrderButtons';
 
 export function SequenceControls({
   title,
@@ -27,21 +26,11 @@ export function SequenceControls({
   const item = board.sequence[index];
   return (
     <Inline gap="tight" wrap>
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<ArrowUpIcon />}
-        accessibilityLabel={t('common.moveUp', { name: title })}
-        disabled={index === 0}
-        onPress={() => onEdit(moveScene(board, index, index - 1))}
-      />
-      <Button
-        size="sm"
-        variant="ghost"
-        icon={<ArrowDownIcon />}
-        accessibilityLabel={t('common.moveDown', { name: title })}
-        disabled={index === board.sequence.length - 1}
-        onPress={() => onEdit(moveScene(board, index, index + 1))}
+      <OrderButtons
+        title={title}
+        index={index}
+        count={board.sequence.length}
+        onMove={(to) => onEdit(moveScene(board, index, to))}
       />
       {isClip(item) ? (
         <Button

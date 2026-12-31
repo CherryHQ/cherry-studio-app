@@ -37,6 +37,7 @@ export function StudioHeader({
     talk: t('navigation.chat'),
     tasks: t('videoStudio.tasks'),
     history: t('videoStudio.history'),
+    remix: t('videoStudio.chooseRole'),
     compare: t('videoStudio.compare'),
     take: t('videoStudio.task'),
     review: t('videoStudio.review'),

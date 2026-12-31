@@ -1,5 +1,3 @@
-import ArrowDownIcon from '@cherrystudio/app-icons/icons/arrow-down';
-import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
 import MinusIcon from '@cherrystudio/app-icons/icons/minus';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import { Button, Input, Typography } from '@cherrystudio/ui/components';
@@ -8,8 +6,10 @@ import { v7 as uuid } from 'uuid';
 
 import { useI18n } from '@/frontend/i18n';
 import type { VideoRecipe } from '@/shared/data/types/videoBoard';
+import { reorderLocally } from '@/shared/utils/reorder';
 
 import { seconds } from '../../utils/recipe';
+import { OrderButtons } from '../OrderButtons';
 
 export function ShotList({
   recipe,
@@ -26,11 +26,6 @@ export function ShotList({
       shots: next,
       duration: next.length ? next.reduce((n, item) => n + item.seconds, 0) : undefined,
     });
-  }
-  function move(from: number, to: number) {
-    const next = shots.slice();
-    next.splice(to, 0, ...next.splice(from, 1));
-    update(next);
   }
   if (recipe.mode !== 'multishot')
     return shots.length ? (
@@ -50,21 +45,11 @@ export function ShotList({
             <Inline justify="between" gap="tight" wrap>
               <Typography.Body emphasis="medium">{title}</Typography.Body>
               <Inline gap="tight">
-                <Button
-                  icon={<ArrowUpIcon />}
-                  size="sm"
-                  variant="ghost"
-                  disabled={!index}
-                  accessibilityLabel={t('common.moveUp', { name: title })}
-                  onPress={() => move(index, index - 1)}
-                />
-                <Button
-                  icon={<ArrowDownIcon />}
-                  size="sm"
-                  variant="ghost"
-                  disabled={index === shots.length - 1}
-                  accessibilityLabel={t('common.moveDown', { name: title })}
-                  onPress={() => move(index, index + 1)}
+                <OrderButtons
+                  title={title}
+                  index={index}
+                  count={shots.length}
+                  onMove={(to) => update(reorderLocally(shots, index, to))}
                 />
                 <Button
                   variant="ghost"

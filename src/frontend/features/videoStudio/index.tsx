@@ -9,6 +9,7 @@ import { useI18n } from '@/frontend/i18n';
 
 import { DialogueComposer } from './components/DialogueComposer';
 import { DialogueHistory } from './components/DialogueHistory';
+import { ReceiptRemix } from './components/ReceiptRemix';
 import { ReviewSubmission } from './components/ReviewSubmission';
 import { StudioAssets } from './components/StudioAssets';
 import { StudioCanvas } from './components/StudioCanvas';
@@ -79,6 +80,8 @@ function Workspace({ source }: { source?: StudioSource }) {
       case 'clip':
       case 'pickClip':
         return <StudioTimeline session={session} page={page} />;
+      case 'remix':
+        return <ReceiptRemix key={page.id} id={page.id} onApply={actions.editDraft} />;
       case 'review':
         return (
           <ReviewSubmission
@@ -196,7 +199,7 @@ function Workspace({ source }: { source?: StudioSource }) {
             node={node}
             nodes={board.nodes}
             onEdit={(recipe, group) => actions.edit(replaceNode(board, { ...node, recipe }), group)}
-            onChoose={(role) => nav.push({ kind: 'assets', target: { id: node.id, role } })}
+            onChoose={(slot) => nav.push({ kind: 'assets', target: { id: node.id, ...slot } })}
           >
             <Button variant="secondary" onPress={nav.back}>
               <Button.Label>{t('common.done')}</Button.Label>

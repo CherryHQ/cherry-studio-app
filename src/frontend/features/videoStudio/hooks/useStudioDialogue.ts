@@ -7,6 +7,7 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 
 import type { StudioAsset } from '../utils/assets';
 import { addReference } from '../utils/idea';
+import type { PromptProposal } from './useVideoPlanner';
 
 export function useStudioDialogue(initial?: StudioAsset) {
   const { t } = useI18n();
@@ -16,7 +17,7 @@ export function useStudioDialogue(initial?: StudioAsset) {
   const [assets, setAssets] = useState<StudioAsset[]>(() => (initial ? [initial] : []));
   const [assistant, setAssistant] = useState(false);
   const [modelId, setModelId] = useState<UniqueModelId>();
-  const [proposal, setProposal] = useState<{ idea: string; prompt: string }>();
+  const [proposal, setProposal] = useState<PromptProposal>();
   function attach(files: StudioAsset[]) {
     const next = files.reduce(addReference, assets);
     if (next.length < new Set([...assets, ...files].map((item) => item.fileId)).size) {

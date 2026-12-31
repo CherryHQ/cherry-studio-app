@@ -1,16 +1,9 @@
 import type { Creation } from '@/shared/data/types/creation';
-import type { BoardInput, VideoBoard } from '@/shared/data/types/videoBoard';
+import type { BoardInput, VideoBoard, VideoRecipe } from '@/shared/data/types/videoBoard';
 
 import type { StudioAsset } from './assets';
-import {
-  assetNode,
-  assignInput,
-  bindOutputs,
-  draftVideo,
-  insertNode,
-  nodeOutput,
-  type Position,
-} from './board';
+import { assignInput } from './board';
+import { placeRecipe } from './links';
 
 export function addReference(files: StudioAsset[], asset: StudioAsset) {
   if (files.some((item) => item.fileId === asset.fileId)) return files;
@@ -37,22 +30,10 @@ export function placeIdea(
   idea: string,
   prompt: string,
 ) {
-  let next = bindOutputs(board, receipts);
-  const node = draftVideo(point);
-  node.idea = idea;
-  node.recipe.prompt = prompt;
   const roles = inputRoles(assets);
-  assets.forEach((asset, index) => {
-    let source = next.nodes.find((item) => nodeOutput(item, receipts) === asset.fileId);
-    if (!source) {
-      source = assetNode({ x: point.x - 300, y: point.y + 224 * index }, asset);
-      next = insertNode(next, source);
-    }
-    node.recipe = assignInput(node.recipe, {
-      fileId: asset.fileId,
-      role: roles[index],
-      nodeId: source.id,
-    });
-  });
-  return insertNode(next, node);
+  const recipe = assets.reduce<VideoRecipe>(
+    (draft, asset, index) => assignInput(draft, { fileId: asset.fileId, role: roles[index] }),
+    { mode: 't2v', prompt, shots: [], inputs: [] },
+  );
+  return placeRecipe(board, receipts, point, recipe, assets, idea);
 }

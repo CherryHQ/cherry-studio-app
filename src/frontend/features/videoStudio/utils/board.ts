@@ -11,6 +11,7 @@ import {
   type VideoBoard,
   type VideoRecipe,
 } from '@/shared/data/types/videoBoard';
+import { reorderLocally } from '@/shared/utils/reorder';
 
 export type Position = { x: number; y: number };
 
@@ -151,6 +152,20 @@ export function recipeRequest(
     shots: recipe.shots.map(({ seconds, prompt }) => ({ seconds, prompt })),
     inputs: inputs.map(({ fileId, role }) => ({ fileId, role })),
   };
+}
+
+export type InputSlot = { role: BoardInput['role']; replaceFileId?: string };
+
+/** Only the image subsequence moves. Audio and any unresolved roles keep their exact positions. */
+export function moveReference(recipe: VideoRecipe, from: number, to: number): VideoRecipe {
+  const images = recipe.inputs.filter((item) => item.role === 'referenceImage');
+  if (from === to || !images[from] || !images[to]) return recipe;
+  const ordered = reorderLocally(images, from, to);
+  let index = 0;
+  const inputs = recipe.inputs.map((item) =>
+    item.role === 'referenceImage' ? ordered[index++] : item,
+  );
+  return { ...recipe, inputs };
 }
 
 export function assignInput(recipe: VideoRecipe, input: BoardInput): VideoRecipe {
