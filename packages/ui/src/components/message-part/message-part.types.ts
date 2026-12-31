@@ -5,7 +5,7 @@ import type { PressableProps, ViewProps } from 'react-native';
 
 import type { BottomSheetSizes } from '../bottom-sheet';
 
-export type MessagePartRootProps = Omit<ViewProps, 'className' | 'style'> & {
+export type MessagePartRootProps = Omit<ViewProps, 'className' | 'hitSlop' | 'style'> & {
   children: ReactNode;
 };
 

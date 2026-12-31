@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import {
   type Expression,
+  type ParamPattern,
   parseSync,
   type Program,
   type Statement,
@@ -25,6 +26,9 @@ import { checkCardAdapter } from './check-card-adapter';
 const repoRoot = path.resolve(import.meta.dirname, '../../../..');
 const appSourceRoot = path.join(repoRoot, 'src');
 const uiSourceRoot = path.join(repoRoot, 'packages/ui/src');
+const uiStoriesRoot = path.join(repoRoot, 'packages/ui/stories');
+const storybookRoot = path.join(repoRoot, '.rnstorybook');
+const appIconsSourceRoot = path.join(repoRoot, 'packages/app-icons/src');
 
 // Add a package here when it becomes a platform UI implementation dependency. Product source must
 // then use a CherryUI wrapper or a narrow, documented semantic-gateway exemption.
@@ -552,87 +556,204 @@ const contractOnlyPublicExports: Record<string, Record<string, string>> = {
 };
 
 /**
- * Shrink-only allowlist of CherryUI modules whose exported `*Props` intentionally accept
- * presentation props (`className`, `style`, `hitSlop`, etc.) for package-internal composition.
- * New CherryUI components must not add entries here; stale entries fail this check.
+ * Shrink-only allowlist of CherryUI modules whose exported `*Props` or inline component parameters
+ * intentionally accept specific presentation props (`className`, `style`, `hitSlop`, etc.) for
+ * package-internal composition. Keyed by `file -> typeOrComponent -> allowedProps` so new
+ * presentation props on any type (even in an allowlisted file) fail, and stale entries fail.
  */
-const internalCompositionPropAllowlist: Record<string, string> = {
-  'packages/ui/src/components/anchored-drawer/index.tsx': 'internal motion primitive',
-  'packages/ui/src/components/avatar/avatar.types.ts': 'internal BrandAvatar composition',
-  'packages/ui/src/components/background-press/background-press.types.ts':
-    'internal selection press wrapper',
-  'packages/ui/src/components/chip/index.tsx': 'internal file-collection chip composition',
-  'packages/ui/src/components/composer/components/morph-menu/morph-menu.types.ts':
-    'internal morph menu styling',
-  'packages/ui/src/components/composer/composer.types.ts':
-    'internal effort-picker/input composition',
-  'packages/ui/src/components/dialog/modal-overlay/index.tsx': 'internal modal overlay container',
-  'packages/ui/src/components/disclosure/disclosure-content/index.tsx':
-    'internal attachment-tray composition',
-  'packages/ui/src/components/input/input.types.ts':
-    'internal form/agent-creation input composition',
-  'packages/ui/src/components/loading/spinner/spinner.types.ts':
-    'internal transcript/search spinner layout',
-  'packages/ui/src/components/menu/menu.types.ts': 'internal context-menu trigger pressable',
-  'packages/ui/src/components/morph-slot/index.tsx': 'internal recording-control slot sizing',
-  'packages/ui/src/components/progressive-blur/progressive-blur.types.ts':
-    'internal dock/drawer blur targets',
-  'packages/ui/src/components/radio-group/radio-group.types.ts':
-    'internal theme-choices grid layout',
-  'packages/ui/src/components/rolling-number/index.tsx': 'Storybook showcase sizing',
-  'packages/ui/src/components/scroll-shadow/index.tsx': 'internal gallery grid wrapper',
-  'packages/ui/src/components/search-field/search-field.types.ts': 'internal search-panel layout',
-  'packages/ui/src/components/section/section.types.ts':
-    'internal long-text/audio-options content layout',
-  'packages/ui/src/components/select-field/index.tsx': 'internal analytics report header layout',
-  'packages/ui/src/components/selection-indicator/index.tsx': 'internal first-use/picker layout',
-  'packages/ui/src/components/shimmer-text/index.tsx': 'internal shimmer text primitive',
-  'packages/ui/src/components/skeleton/index.tsx': 'internal placeholder/indicator sizing',
-  'packages/ui/src/components/sortable/sortable.types.ts': 'internal directory-list chrome layout',
-  'packages/ui/src/components/surface/surface.types.ts':
-    'internal chrome/glass primitive composition',
-  'packages/ui/src/components/tactile-pressable/index.tsx':
-    'internal tactile press primitive composition',
-  'packages/ui/src/components/text-animation/index.tsx': 'internal effort-picker text layout',
-  'packages/ui/src/components/toolbar/toolbar.types.ts': 'internal header action icon sizing',
-  'packages/ui/src/components/typography/glyph/index.tsx':
-    'internal brand-avatar/catalog glyph layout',
-  'packages/ui/src/components/typography/index.tsx': 'internal typography composition',
-  'packages/ui/src/layout/card-container/card-container.types.ts':
-    'internal media-workspace card layout',
-  'packages/ui/src/layout/page-container/page-container.types.ts':
-    'internal page/report/catalog layout',
-  'packages/ui/src/layout/tab-deck/ios-tab-screen/index.tsx':
-    'internal tab-deck screen base styles',
-  'packages/ui/src/materials/blur-backdrop/blur-backdrop.types.ts':
-    'internal blur backdrop primitive',
-  'packages/ui/src/materials/edge-scrim/edge-scrim.types.ts': 'internal edge scrim primitive',
-  'packages/ui/src/motion/presence/presence.types.ts': 'internal presence transition primitive',
+const internalCompositionPropAllowlist: Record<string, Record<string, readonly string[]>> = {
+  'packages/ui/src/components/anchored-drawer/index.tsx': {
+    AnchoredDrawerProps: ['className', 'contentClassName'],
+  },
+  'packages/ui/src/components/avatar/avatar.types.ts': {
+    AvatarBadgeProps: ['className'],
+    AvatarFallbackProps: ['className'],
+    AvatarImageProps: ['style'],
+    AvatarProps: ['className'],
+  },
+  'packages/ui/src/components/background-press/background-press.types.ts': {
+    BackgroundPressAdapterProps: ['extends ViewProps'],
+    BackgroundPressAreaProps: ['extends ViewProps'],
+  },
+  'packages/ui/src/components/background-press/index.tsx': {
+    'BackgroundPressExclusion(inline)': ['extends ViewProps'],
+  },
+  'packages/ui/src/components/background-preview/index.tsx': {
+    'PreviewCanvas(inline)': ['className'],
+  },
+  'packages/ui/src/components/button/button-root/index.tsx': {
+    ButtonProps: ['Omit<PressableProps> missing hitSlop'],
+  },
+  'packages/ui/src/components/chip/index.tsx': {
+    ChipLabelProps: ['className'],
+    ChipSelectableProps: ['className'],
+  },
+  'packages/ui/src/components/composer/components/morph-menu/morph-menu.types.ts': {
+    MorphMenuProps: ['style'],
+  },
+  'packages/ui/src/components/composer/composer.types.ts': {
+    ComposerActionProps: ['className', 'style'],
+    ComposerInputProps: ['style'],
+  },
+  'packages/ui/src/components/dialog/modal-overlay/index.tsx': {
+    ModalOverlayProps: ['contentClassName'],
+  },
+  'packages/ui/src/components/disclosure/disclosure-chevron/index.tsx': {
+    'DisclosureChevron(inline)': ['className'],
+  },
+  'packages/ui/src/components/disclosure/disclosure-content/index.tsx': {
+    DisclosureContentProps: ['contentClassName', 'style'],
+  },
+  'packages/ui/src/components/drawer/branch-viewport/index.tsx': {
+    'DrawerBranchScrollView(inline)': ['contentContainerStyle', 'style'],
+  },
+  'packages/ui/src/components/first-use/controls/index.tsx': {
+    'OnboardingField(inline)': ['Omit<TextInputProps> missing className, style'],
+  },
+  'packages/ui/src/components/input/input.types.ts': {
+    InputPasswordProps: ['style'],
+    InputTextProps: ['style'],
+  },
+  'packages/ui/src/components/loading/spinner/spinner.types.ts': {
+    SpinnerProps: ['Omit<ViewProps> missing className, style, hitSlop', 'className'],
+  },
+  'packages/ui/src/components/locked/locked-mark/index.tsx': {
+    'LockedMark(inline)': ['className'],
+  },
+  'packages/ui/src/components/menu/anchored-trigger/index.tsx': {
+    'AnchoredTrigger(inline)': ['hitSlop'],
+  },
+  'packages/ui/src/components/menu/context-menu/context-menu-exclusion/index.tsx': {
+    'ContextMenuExclusion(inline)': ['extends ViewProps'],
+  },
+  'packages/ui/src/components/menu/menu-panel/index.tsx': {
+    'MenuPanel(inline)': ['contentStyle', 'surfaceClassName'],
+  },
+  'packages/ui/src/components/menu/menu-surface/index.tsx': {
+    'MenuSurface(inline)': ['className', 'contentStyle', 'style', 'tintClassName'],
+  },
+  'packages/ui/src/components/menu/menu.types.ts': {
+    ContextMenuTriggerProps: ['Omit<ViewProps> missing className, hitSlop', 'style'],
+  },
+  'packages/ui/src/components/morph-slot/index.tsx': {
+    MorphSlotProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/progressive-blur/progressive-blur.types.ts': {
+    ProgressiveBlurEdgeContainerProps: ['className', 'style'],
+    ProgressiveBlurProps: ['style'],
+    ProgressiveBlurTargetProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/radio-group/radio-group.types.ts': {
+    RadioGroupItemProps: ['className', 'hitSlop', 'style'],
+    RadioGroupProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/rolling-number/index.tsx': {
+    RollingNumberProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/scroll-shadow/index.tsx': {
+    ScrollShadowProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/search-field/search-field.types.ts': {
+    SearchFieldProps: ['style'],
+  },
+  'packages/ui/src/components/section/section.types.ts': {
+    SectionProps: ['contentClassName'],
+  },
+  'packages/ui/src/components/select-field/index.tsx': {
+    SelectFieldLabelProps: ['className'],
+    SelectFieldProps: ['className'],
+    SelectFieldValueProps: ['className'],
+    SelectFieldValueTextProps: ['className'],
+  },
+  'packages/ui/src/components/selection-indicator/index.tsx': {
+    SelectionIndicatorProps: ['className'],
+  },
+  'packages/ui/src/components/shimmer-text/index.tsx': {
+    ShimmerTextProps: ['Omit<TextProps> missing className, style'],
+  },
+  'packages/ui/src/components/skeleton/index.tsx': {
+    SkeletonProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/sortable/sortable.types.ts': {
+    SortableChromeProps: ['className'],
+  },
+  'packages/ui/src/components/surface/surface.types.ts': {
+    SurfaceGroupProps: ['className', 'style'],
+    SurfaceProps: ['className', 'style'],
+  },
+  'packages/ui/src/components/tactile-pressable/index.tsx': {
+    TactilePressableProps: ['contentClassName', 'contentStyle', 'extends PressableProps'],
+  },
+  'packages/ui/src/components/text-animation/index.tsx': {
+    TextAnimationProps: ['extends ViewProps'],
+    TextAnimationRotatingProps: ['Omit<TextProps> missing style', 'className', 'textClassName'],
+  },
+  'packages/ui/src/components/toolbar/toolbar.types.ts': {
+    HeaderActionIconProps: ['className'],
+  },
+  'packages/ui/src/components/typography/glyph/index.tsx': {
+    GlyphProps: ['className'],
+  },
+  'packages/ui/src/components/typography/index.tsx': {
+    TypographyProps: ['className'],
+  },
+  'packages/ui/src/layout/card-container/card-container.types.ts': {
+    CardContainerProps: ['className', 'style'],
+  },
+  'packages/ui/src/layout/page-container/page-container.types.ts': {
+    PageContainerProps: ['className', 'style'],
+  },
+  'packages/ui/src/layout/tab-deck/ios-tab-screen/index.tsx': {
+    IosTabScreenProps: ['baseScreenStyle', 'scrimBaseStyle'],
+  },
+  'packages/ui/src/materials/blur-backdrop/blur-backdrop.types.ts': {
+    BlurBackdropProps: ['className'],
+  },
+  'packages/ui/src/materials/edge-scrim/edge-scrim.types.ts': {
+    EdgeScrimProps: ['className', 'style'],
+  },
+  'packages/ui/src/motion/presence/presence.types.ts': {
+    PresenceProps: ['className', 'style'],
+  },
 };
 
 const exportedPresentationPropRe =
   /^(?:className|style|[a-zA-Z]+(?:ClassName|Style)|hitSlop|entering|exiting|animatedProps)$/;
 const semanticStylePropAllow = new Set(['effectStyle', 'markdownStyle', 'mosaicStyle']);
-const rnBasePropTypes = new Set([
-  'ViewProps',
-  'TextProps',
-  'PressableProps',
-  'TextInputProps',
-  'ScrollViewProps',
-]);
+function isPresentationPropName(key: string): boolean {
+  return (
+    exportedPresentationPropRe.test(key) &&
+    !/^on[A-Z]/.test(key) &&
+    !semanticStylePropAllow.has(key)
+  );
+}
+const rnBaseRequiredOmits: Record<string, readonly string[]> = {
+  ViewProps: ['className', 'style', 'hitSlop'],
+  PressableProps: ['className', 'style', 'hitSlop'],
+  ScrollViewProps: ['className', 'style', 'hitSlop', 'contentContainerStyle'],
+  TextProps: ['className', 'style'],
+  TextInputProps: ['className', 'style'],
+};
+const wrapperTypeNames = new Set(['PropsWithChildren', 'Readonly', 'Partial', 'Required']);
+const allowedGlobalCssSourceRoots = [uiSourceRoot, appIconsSourceRoot];
 
 async function checkGlobalCssBoundary() {
   const cssRelPath = 'src/frontend/styles/global.css';
   const cssPath = path.join(repoRoot, cssRelPath);
-  const cssSource = await readFile(cssPath, 'utf8');
+  const cssSource = (await readFile(cssPath, 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
   const violations: string[] = [];
 
-  for (const match of cssSource.matchAll(/@source\s+['"]([^'"]+)['"]\s*;/g)) {
-    const rawTarget = match[1];
-    const resolved = path.resolve(path.dirname(cssPath), rawTarget);
-    if (isInside(resolved, appSourceRoot)) {
+  for (const match of cssSource.matchAll(/@source\s+(not\s+)?['"]([^'"]+)['"]\s*;/g)) {
+    if (match[1]) continue;
+    const rawTarget = match[2];
+    const globIndex = rawTarget.search(/[*?[{]/);
+    const staticPrefix = globIndex === -1 ? rawTarget : rawTarget.slice(0, globIndex);
+    const resolved = path.resolve(path.dirname(cssPath), staticPrefix || '.');
+    const insideAllowed = allowedGlobalCssSourceRoots.some((root) => isInside(resolved, root));
+    const touchesApp = isInside(resolved, appSourceRoot) || isInside(appSourceRoot, resolved);
+    if (!insideAllowed || touchesApp) {
       violations.push(
-        `${cssRelPath}: @source "${rawTarget}" scans product source under src/; keep Tailwind class generation scoped to packages/ui and packages/app-icons`,
+        `${cssRelPath}: @source "${rawTarget}" must stay inside packages/ui/src or packages/app-icons/src and never scan src/`,
       );
     }
   }
@@ -674,62 +795,116 @@ async function checkPublicBarrelHygiene() {
   }
 
   // Scan all external consumers (src/, Storybook stories, .rnstorybook/) for @cherrystudio/ui/* imports.
-  const consumerRoots = [
-    appSourceRoot,
-    path.join(repoRoot, 'packages/ui/stories'),
-    path.join(repoRoot, '.rnstorybook'),
-  ];
+  const consumerRoots = [appSourceRoot, uiStoriesRoot, storybookRoot];
   const consumerFiles = (
     await Promise.all(consumerRoots.map((root) => listTypeScriptFiles(root)))
   ).flat();
   const externalImports = new Map<string, Set<string>>();
+  const recordUsage = (mod: string, name: string) => {
+    let used = externalImports.get(mod);
+    if (!used) {
+      used = new Set();
+      externalImports.set(mod, used);
+    }
+    used.add(name);
+  };
 
   for (const file of consumerFiles) {
     const source = await readFile(file, 'utf8');
     if (!source.includes('@cherrystudio/ui')) continue;
+    const relPath = path.relative(repoRoot, file).split(path.sep).join('/');
     const program = parseStrict(file, source);
+    const namespaceLocals = new Map<string, string>();
+
     new Visitor({
       ImportDeclaration(node) {
         const mod = node.source.value;
         if (!mod.startsWith('@cherrystudio/ui')) return;
-        let used = externalImports.get(mod);
-        if (!used) {
-          used = new Set();
-          externalImports.set(mod, used);
-        }
         for (const spec of node.specifiers) {
           if (spec.type === 'ImportSpecifier') {
             const name =
               spec.imported.type === 'Identifier'
                 ? spec.imported.name
                 : String(spec.imported.value);
-            used.add(name);
-          } else {
-            used.add('*');
+            recordUsage(mod, name);
+          } else if (spec.type === 'ImportNamespaceSpecifier') {
+            namespaceLocals.set(spec.local.name, mod);
+          } else if (spec.type === 'ImportDefaultSpecifier') {
+            recordUsage(mod, 'default');
           }
         }
       },
       ExportNamedDeclaration(node) {
         const mod = node.source?.value;
         if (!mod?.startsWith('@cherrystudio/ui')) return;
-        let used = externalImports.get(mod);
-        if (!used) {
-          used = new Set();
-          externalImports.set(mod, used);
-        }
         for (const spec of node.specifiers) {
           const name =
             spec.local.type === 'Identifier' ? spec.local.name : String(spec.local.value);
-          used.add(name);
+          recordUsage(mod, name);
         }
       },
+      ExportAllDeclaration(node) {
+        const mod = node.source.value;
+        if (!mod.startsWith('@cherrystudio/ui')) return;
+        violations.push(
+          `${relPath}: avoid wildcard re-export from ${mod}; use named re-exports so public barrel usage stays verifiable`,
+        );
+      },
     }).visit(program);
+
+    if (namespaceLocals.size > 0) {
+      new Visitor({
+        MemberExpression(node) {
+          if (node.object.type !== 'Identifier') return;
+          const mod = namespaceLocals.get(node.object.name);
+          if (!mod) return;
+          if (!node.computed && node.property.type === 'Identifier') {
+            recordUsage(mod, node.property.name);
+          } else if (
+            node.computed &&
+            node.property.type === 'Literal' &&
+            typeof node.property.value === 'string'
+          ) {
+            recordUsage(mod, node.property.value);
+          } else {
+            violations.push(
+              `${relPath}: avoid dynamic member access on namespace import "${node.object.name}" from ${mod}; use named imports`,
+            );
+          }
+        },
+        JSXMemberExpression(node) {
+          if (node.object.type !== 'JSXIdentifier') return;
+          const mod = namespaceLocals.get(node.object.name);
+          if (!mod) return;
+          recordUsage(mod, node.property.name);
+        },
+        VariableDeclarator(node) {
+          if (node.init?.type !== 'Identifier') return;
+          const mod = namespaceLocals.get(node.init.name);
+          if (!mod) return;
+          if (node.id.type === 'ObjectPattern') {
+            for (const prop of node.id.properties) {
+              if (prop.type === 'Property' && !prop.computed && prop.key.type === 'Identifier') {
+                recordUsage(mod, prop.key.name);
+              } else {
+                violations.push(
+                  `${relPath}: avoid rest/computed destructuring of namespace import "${node.init.name}" from ${mod}; use named imports`,
+                );
+              }
+            }
+          } else {
+            violations.push(
+              `${relPath}: avoid aliasing namespace import "${node.init.name}" from ${mod}; use named imports`,
+            );
+          }
+        },
+      }).visit(program);
+    }
   }
 
   const usedContractExemptions = new Set<string>();
   for (const [specifier, exported] of barrelExports) {
     const used = externalImports.get(specifier);
-    if (used?.has('*')) continue;
     for (const symbol of exported) {
       if (used?.has(symbol)) continue;
       if (contractOnlyPublicExports[specifier]?.[symbol]) {
@@ -757,38 +932,58 @@ async function checkPublicBarrelHygiene() {
   }
 }
 
+function extractLiteralKeys(node: TSType | null | undefined, out = new Set<string>()): Set<string> {
+  if (!node) return out;
+  if (node.type === 'TSLiteralType' && node.literal.type === 'Literal') {
+    if (typeof node.literal.value === 'string') out.add(node.literal.value);
+  } else if (node.type === 'TSUnionType') {
+    for (const part of node.types) extractLiteralKeys(part, out);
+  } else if (node.type === 'TSParenthesizedType') {
+    extractLiteralKeys(node.typeAnnotation, out);
+  }
+  return out;
+}
+
 function checkTypeRefForPresentation(
   nameNode: TSTypeName | Expression | null | undefined,
   typeArgs: TSTypeParameterInstantiation | null | undefined,
-  source: string,
   hits: Set<string>,
+  omitted: ReadonlySet<string>,
 ) {
   const name = nameNode?.type === 'Identifier' ? nameNode.name : '';
-  if (rnBasePropTypes.has(name)) {
-    hits.add(`extends ${name}`);
+  const requiredOmits = rnBaseRequiredOmits[name];
+  if (requiredOmits) {
+    const missing = requiredOmits.filter((key) => !omitted.has(key));
+    if (missing.length > 0) {
+      hits.add(
+        omitted.size === 0 ? `extends ${name}` : `Omit<${name}> missing ${missing.join(', ')}`,
+      );
+    }
     return;
   }
   if (name === 'Omit' && typeArgs && typeArgs.params.length >= 2) {
-    const base = typeArgs.params[0];
-    const baseName =
-      base?.type === 'TSTypeReference' && base.typeName.type === 'Identifier'
-        ? base.typeName.name
-        : '';
-    if (rnBasePropTypes.has(baseName)) {
-      const omittedText = source.slice(typeArgs.params[1].start, typeArgs.params[1].end);
-      const omitsClass = /['"]className['"]/.test(omittedText);
-      const omitsStyle = /['"]style['"]/.test(omittedText);
-      if (!omitsClass || !omitsStyle) {
-        hits.add(`Omit<${baseName}, ...> without omitting className and style`);
+    const nextOmitted = new Set(omitted);
+    extractLiteralKeys(typeArgs.params[1], nextOmitted);
+    inspectTypeExprForPresentation(typeArgs.params[0], hits, nextOmitted);
+    return;
+  }
+  if (name === 'Pick' && typeArgs && typeArgs.params.length >= 2) {
+    for (const key of extractLiteralKeys(typeArgs.params[1])) {
+      if (!omitted.has(key) && isPresentationPropName(key)) {
+        hits.add(key);
       }
     }
+    return;
+  }
+  if (wrapperTypeNames.has(name) && typeArgs && typeArgs.params.length >= 1) {
+    inspectTypeExprForPresentation(typeArgs.params[0], hits, omitted);
   }
 }
 
 function inspectTypeExprForPresentation(
   expr: TSType | null | undefined,
-  source: string,
   hits: Set<string>,
+  omitted: ReadonlySet<string> = new Set(),
 ) {
   if (!expr) return;
   if (expr.type === 'TSTypeLiteral') {
@@ -800,27 +995,27 @@ function inspectTypeExprForPresentation(
           : member.key.type === 'Literal'
             ? String(member.key.value)
             : '';
-      if (exportedPresentationPropRe.test(key) && !semanticStylePropAllow.has(key)) {
+      if (!omitted.has(key) && isPresentationPropName(key)) {
         hits.add(key);
       }
     }
   } else if (expr.type === 'TSIntersectionType' || expr.type === 'TSUnionType') {
-    for (const part of expr.types) inspectTypeExprForPresentation(part, source, hits);
+    for (const part of expr.types) inspectTypeExprForPresentation(part, hits, omitted);
   } else if (expr.type === 'TSParenthesizedType') {
-    inspectTypeExprForPresentation(expr.typeAnnotation, source, hits);
+    inspectTypeExprForPresentation(expr.typeAnnotation, hits, omitted);
   } else if (expr.type === 'TSTypeReference') {
-    checkTypeRefForPresentation(expr.typeName, expr.typeArguments, source, hits);
+    checkTypeRefForPresentation(expr.typeName, expr.typeArguments, hits, omitted);
   }
 }
 
 function inspectExportedPropsNode(
   node: TSInterfaceDeclaration | TSTypeAliasDeclaration,
-  source: string,
   hits: Set<string>,
 ) {
   if (node.type === 'TSInterfaceDeclaration') {
+    const empty = new Set<string>();
     for (const heritage of node.extends ?? []) {
-      checkTypeRefForPresentation(heritage.expression, heritage.typeArguments, source, hits);
+      checkTypeRefForPresentation(heritage.expression, heritage.typeArguments, hits, empty);
     }
     for (const member of node.body.body) {
       if (member.type !== 'TSPropertySignature' || member.computed) continue;
@@ -830,13 +1025,57 @@ function inspectExportedPropsNode(
           : member.key.type === 'Literal'
             ? String(member.key.value)
             : '';
-      if (exportedPresentationPropRe.test(key) && !semanticStylePropAllow.has(key)) {
+      if (isPresentationPropName(key)) {
         hits.add(key);
       }
     }
   } else {
-    inspectTypeExprForPresentation(node.typeAnnotation, source, hits);
+    inspectTypeExprForPresentation(node.typeAnnotation, hits);
   }
+}
+
+function inspectInlineComponentParam(param: ParamPattern | undefined, hits: Set<string>) {
+  if (!param) return;
+  const target = param.type === 'AssignmentPattern' ? param.left : param;
+  const annotation = 'typeAnnotation' in target ? target.typeAnnotation : undefined;
+  const typeAnnotation =
+    annotation?.type === 'TSTypeAnnotation' ? annotation.typeAnnotation : undefined;
+  if (!typeAnnotation) return;
+  inspectTypeExprForPresentation(typeAnnotation, hits);
+}
+
+async function collectPrivateAdapterScope(): Promise<{
+  adapterStems: Set<string>;
+  adapterDirs: Set<string>;
+}> {
+  const allUiFiles = (await listTypeScriptFiles(uiSourceRoot)).filter(
+    (file) => !isTestFile(path.relative(repoRoot, file)),
+  );
+  const adapterStems = new Set<string>();
+  const adapterDirs = new Set<string>();
+  for (const file of allUiFiles) {
+    const match = file.match(/^(.*-(?:control|frame))\.(?:ios|android)\.(?:ts|tsx)$/);
+    if (!match) continue;
+    const familyStem = match[1];
+    adapterStems.add(familyStem);
+    const directory = path.dirname(familyStem);
+    if (path.basename(directory) === path.basename(familyStem)) {
+      adapterDirs.add(directory);
+    }
+  }
+  return { adapterStems, adapterDirs };
+}
+
+function isPrivateAdapterFile(
+  file: string,
+  adapterStems: ReadonlySet<string>,
+  adapterDirs: ReadonlySet<string>,
+): boolean {
+  for (const dir of adapterDirs) {
+    if (isInside(file, dir)) return true;
+  }
+  const normalized = file.replace(/\.(?:ios|android|types)\.tsx?$/, '').replace(/\.tsx?$/, '');
+  return adapterStems.has(normalized);
 }
 
 async function checkPublicPresentationProps(targets?: string[]) {
@@ -846,23 +1085,28 @@ async function checkPublicPresentationProps(targets?: string[]) {
   const files = targets
     ? targets.filter((file) => scopeRoots.some((root) => isInside(file, root)))
     : (await Promise.all(scopeRoots.map((root) => listTypeScriptFiles(root)))).flat();
+  const { adapterStems, adapterDirs } = await collectPrivateAdapterScope();
   const violations: string[] = [];
   const usedAllowlist = new Set<string>();
 
   for (const file of files) {
     const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
     if (isTestFile(relativePath)) continue;
-    // Private platform adapters (*-control / *-frame) are never public product contracts.
-    if (
-      /-(?:control|frame)(?:\.(?:ios|android|types))?\.tsx?$/.test(relativePath) ||
-      /\/[^/]+-(?:control|frame)\//.test(relativePath)
-    ) {
-      continue;
-    }
+    // Skip only verified private platform adapter families (not public *-frame components like generation-frame).
+    if (isPrivateAdapterFile(file, adapterStems, adapterDirs)) continue;
 
     const source = await readFile(file, 'utf8');
     const program = parseStrict(file, source);
-    const hits = new Set<string>();
+    const hitsByTarget = new Map<string, Set<string>>();
+    const recordHits = (targetName: string, hits: Set<string>) => {
+      if (hits.size === 0) return;
+      let existing = hitsByTarget.get(targetName);
+      if (!existing) {
+        existing = new Set();
+        hitsByTarget.set(targetName, existing);
+      }
+      for (const hit of hits) existing.add(hit);
+    };
 
     for (const stmt of program.body) {
       if (stmt.type !== 'ExportNamedDeclaration' || !stmt.declaration) continue;
@@ -871,28 +1115,56 @@ async function checkPublicPresentationProps(targets?: string[]) {
         (decl.type === 'TSInterfaceDeclaration' || decl.type === 'TSTypeAliasDeclaration') &&
         decl.id.name.endsWith('Props')
       ) {
-        inspectExportedPropsNode(decl, source, hits);
+        const hits = new Set<string>();
+        inspectExportedPropsNode(decl, hits);
+        recordHits(decl.id.name, hits);
+      } else if (decl.type === 'FunctionDeclaration' && decl.id && /^[A-Z]/.test(decl.id.name)) {
+        const hits = new Set<string>();
+        inspectInlineComponentParam(decl.params[0], hits);
+        recordHits(`${decl.id.name}(inline)`, hits);
+      } else if (decl.type === 'VariableDeclaration') {
+        for (const declarator of decl.declarations) {
+          if (declarator.id.type !== 'Identifier' || !/^[A-Z]/.test(declarator.id.name)) continue;
+          const init = declarator.init;
+          if (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression') {
+            const hits = new Set<string>();
+            inspectInlineComponentParam(init.params[0], hits);
+            recordHits(`${declarator.id.name}(inline)`, hits);
+          }
+        }
       }
     }
 
-    if (hits.size > 0) {
-      if (relativePath in internalCompositionPropAllowlist) {
-        usedAllowlist.add(relativePath);
-      } else {
+    const fileAllowlist = internalCompositionPropAllowlist[relativePath];
+    for (const [targetName, hits] of hitsByTarget) {
+      const allowedProps = new Set(fileAllowlist?.[targetName] ?? []);
+      const disallowed: string[] = [];
+      for (const hit of [...hits].sort()) {
+        if (allowedProps.has(hit)) {
+          usedAllowlist.add(`${relativePath}::${targetName}::${hit}`);
+        } else {
+          disallowed.push(hit);
+        }
+      }
+      if (disallowed.length > 0) {
         violations.push(
-          `${relativePath} exports *Props with presentation props (${[...hits].sort().join(', ')}); expose semantic props instead of className/style/RN base props`,
+          `${relativePath} -> ${targetName} exposes presentation props (${disallowed.join(', ')}); expose semantic props instead of className/style/RN base props`,
         );
       }
     }
   }
 
-  for (const relativePath of Object.keys(internalCompositionPropAllowlist)) {
+  for (const [relativePath, targetsByFile] of Object.entries(internalCompositionPropAllowlist)) {
     const absPath = path.join(repoRoot, relativePath);
     if (targets && !files.includes(absPath)) continue;
-    if (!usedAllowlist.has(relativePath)) {
-      violations.push(
-        `stale internalCompositionPropAllowlist entry ${relativePath}; remove it now that the file no longer exposes presentation props`,
-      );
+    for (const [targetName, props] of Object.entries(targetsByFile)) {
+      for (const prop of props) {
+        if (!usedAllowlist.has(`${relativePath}::${targetName}::${prop}`)) {
+          violations.push(
+            `stale internalCompositionPropAllowlist entry ${relativePath} -> ${targetName}.${prop}; remove it now that the prop is no longer exposed`,
+          );
+        }
+      }
     }
   }
 
@@ -953,13 +1225,21 @@ async function main() {
   if (targets.length) {
     const app = targets.filter((file) => isInside(file, appSourceRoot));
     const ui = targets.filter((file) => isInside(file, uiSourceRoot));
-    if (app.length + ui.length !== targets.length)
-      throw new Error('Expected source paths in src or packages/ui/src');
+    const stories = targets.filter(
+      (file) => isInside(file, uiStoriesRoot) || isInside(file, storybookRoot),
+    );
+    if (app.length + ui.length + stories.length !== targets.length) {
+      throw new Error(
+        'Expected source paths in src, packages/ui/src, packages/ui/stories, or .rnstorybook',
+      );
+    }
     const appTs = app.filter((file) => /\.tsx?$/.test(file));
+    const storyTs = stories.filter((file) => /\.tsx?$/.test(file));
     if (appTs.length) await checkAppImports(appTs);
     if (app.some((file) => file.endsWith(path.join('src/frontend/styles/global.css')))) {
       await checkGlobalCssBoundary();
     }
+    let barrelChanged = false;
     if (ui.length) {
       await checkPrivateAdapters(ui);
       await checkPublicPresentationProps(ui);
@@ -969,10 +1249,13 @@ async function main() {
           .filter((target): target is string => Boolean(target))
           .map((target) => path.join(repoRoot, 'packages/ui', target)),
       );
-      if (ui.some((file) => barrelPaths.has(file))) {
-        await checkPublicBarrelHygiene();
-        await checkUiCapabilities();
-      }
+      barrelChanged = ui.some((file) => barrelPaths.has(file));
+    }
+    if (barrelChanged || appTs.length > 0 || storyTs.length > 0) {
+      await checkPublicBarrelHygiene();
+    }
+    if (barrelChanged) {
+      await checkUiCapabilities();
     }
   } else {
     await checkAppImports();

@@ -94,6 +94,11 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockSuccessHaptic() } }));
 jest.mock('@cherrystudio/ui/motion', () => ({ fadeFastEnter: {} }));
+jest.mock('@test/cherry-ui/motion-presets', () => ({ fadeFastEnter: {} }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { fast: 150, base: 200 },
+  easing: { settle: 'settle' },
+}));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },

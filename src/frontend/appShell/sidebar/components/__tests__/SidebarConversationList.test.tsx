@@ -266,6 +266,15 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { base: 1, fast: 1 },
   easing: { settle: undefined },
 }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { base: 1, fast: 1 },
+  easing: { settle: undefined },
+}));
+jest.mock('@test/cherry-ui/motion-presets', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
+}));
 jest.mock('@cherrystudio/ui/utils', () => ({
   useLoadingFeedback: jest.requireActual('@cherrystudio/ui/utils').useLoadingFeedback,
   useProductColorScheme: jest.requireActual('@cherrystudio/ui/utils').useProductColorScheme,

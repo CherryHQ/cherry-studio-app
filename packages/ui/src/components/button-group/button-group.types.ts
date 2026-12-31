@@ -14,7 +14,10 @@ export type ButtonGroupProps = {
   testID?: string;
 };
 
-export type ButtonGroupItemProps = Omit<PressableProps, 'children' | 'className' | 'style'> & {
+export type ButtonGroupItemProps = Omit<
+  PressableProps,
+  'children' | 'className' | 'hitSlop' | 'style'
+> & {
   children?: ReactNode;
   destructive?: boolean;
   haptic?: PressHapticIntent | false;

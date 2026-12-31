@@ -696,7 +696,7 @@ describe('planChangedChecks', () => {
     expect(buildExecutionCommands(plan).lint.map((step) => step.args)).toEqual(
       expect.arrayContaining([
         ['i18n:check', app],
-        ['ui:check-boundaries', ui, app],
+        ['ui:check-boundaries', ui, story, test, app],
         ['exec', 'tsx', 'packages/design-tokens/scripts/check-app-theme.ts', ui, story, test, app],
       ]),
     );
@@ -708,6 +708,7 @@ describe('planChangedChecks', () => {
     ['packages/ui/src/components/index.ts', 'ui:check-boundaries'],
     ['packages/ui/src/motion-preferences.ts', 'ui:check-boundaries'],
     ['packages/ui/package.json', 'ui:check-boundaries'],
+    ['src/frontend/styles/global.css', 'ui:check-boundaries'],
     ['src/frontend/styles/global.css', 'packages/design-tokens/scripts/check-app-theme.ts'],
   ])('keeps the full scan for %s even with a changed source', (input, check) => {
     const plan = planChangedChecks(

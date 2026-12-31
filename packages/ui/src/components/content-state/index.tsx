@@ -12,7 +12,7 @@ export type ContentStateAction = Omit<ButtonProps, 'children' | 'shape' | 'size'
 export type ContentStateLayout = 'centered' | 'leading' | 'row' | 'page';
 export type ContentStateProminence = 'default' | 'prominent';
 
-type ContentStateBaseProps = Omit<ViewProps, 'children' | 'className' | 'style'> & {
+type ContentStateBaseProps = Omit<ViewProps, 'children' | 'className' | 'hitSlop' | 'style'> & {
   description?: string;
   icon?: ReactNode;
   layout?: ContentStateLayout;
@@ -25,7 +25,7 @@ type ContentStateBaseProps = Omit<ViewProps, 'children' | 'className' | 'style'>
 export type ContentStateEmptyProps = ContentStateBaseProps;
 export type ContentStateErrorProps = ContentStateBaseProps;
 export type ContentStateLoadingProps = ContentStateBaseProps;
-export type ContentStateIconProps = Omit<ViewProps, 'className' | 'style'>;
+export type ContentStateIconProps = Omit<ViewProps, 'className' | 'hitSlop' | 'style'>;
 
 type ContentStateKind = 'empty' | 'error' | 'loading';
 

@@ -780,23 +780,132 @@ const dimensionProp =
   /^(?:size|iconSize|gap|width|height|padding|margin|radius|borderRadius|borderWidth|fontSize|lineHeight|inset|preferredWidth|(?:padding|margin)(?:Horizontal|Vertical|Top|Bottom|Left|Right|Start|End)|(?:min|max)(?:Height|Width)|[a-zA-Z]+Inset|estimated(?:Item)?Height)$/;
 const rawColorProp = /^(?:color|tintColor|fill|stroke)$/;
 const cssColorLiteral = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/i;
-function staticColorLiteral(sourceCode, node) {
-  const value = localValue(sourceCode, node);
-  if (value?.type === 'Literal' && typeof value.value === 'string') {
-    return cssColorLiteral.test(value.value);
+const cssNamedColors = new Set([
+  'transparent',
+  'black',
+  'white',
+  'red',
+  'green',
+  'blue',
+  'yellow',
+  'orange',
+  'purple',
+  'pink',
+  'brown',
+  'gray',
+  'grey',
+  'cyan',
+  'magenta',
+  'lime',
+  'navy',
+  'teal',
+  'olive',
+  'maroon',
+  'aqua',
+  'fuchsia',
+  'silver',
+  'gold',
+  'indigo',
+  'violet',
+  'coral',
+  'crimson',
+  'salmon',
+  'tomato',
+  'turquoise',
+  'beige',
+  'ivory',
+  'khaki',
+  'lavender',
+  'plum',
+  'orchid',
+  'tan',
+  'wheat',
+  'azure',
+  'chocolate',
+  'firebrick',
+  'forestgreen',
+  'hotpink',
+  'lightblue',
+  'lightgray',
+  'lightgrey',
+  'lightgreen',
+  'darkblue',
+  'darkgray',
+  'darkgrey',
+  'darkgreen',
+  'darkred',
+  'skyblue',
+  'slategray',
+  'slategrey',
+  'steelblue',
+  'whitesmoke',
+  'rebeccapurple',
+]);
+function resolveStaticValues(sourceCode, node, seen = new Set(), out = []) {
+  const current = unwrap(node);
+  if (!current || seen.has(current)) return out;
+  seen.add(current);
+  if (current.type === 'Identifier' || current.type === 'JSXIdentifier') {
+    const resolved = localValue(sourceCode, current);
+    if (resolved && resolved !== current && !seen.has(resolved)) {
+      return resolveStaticValues(sourceCode, resolved, seen, out);
+    }
+    out.push(current);
+    return out;
   }
-  if (value?.type === 'TemplateLiteral' && value.expressions.length === 0) {
-    const cooked = value.quasis[0]?.value.cooked;
-    return typeof cooked === 'string' && cssColorLiteral.test(cooked);
+  if (current.type === 'ConditionalExpression') {
+    resolveStaticValues(sourceCode, current.consequent, seen, out);
+    resolveStaticValues(sourceCode, current.alternate, seen, out);
+    return out;
+  }
+  if (current.type === 'LogicalExpression') {
+    if (current.operator !== '&&') resolveStaticValues(sourceCode, current.left, seen, out);
+    resolveStaticValues(sourceCode, current.right, seen, out);
+    return out;
+  }
+  out.push(current);
+  return out;
+}
+function isRawColorString(text) {
+  if (typeof text !== 'string') return false;
+  return cssColorLiteral.test(text) || cssNamedColors.has(text.trim().toLowerCase());
+}
+function staticColorLiteral(sourceCode, node) {
+  for (const value of resolveStaticValues(sourceCode, node)) {
+    if (value?.type === 'Literal' && isRawColorString(value.value)) {
+      return true;
+    }
+    if (value?.type === 'TemplateLiteral' && value.expressions.length === 0) {
+      if (isRawColorString(value.quasis[0]?.value.cooked)) return true;
+    }
   }
   return false;
+}
+function isNullishNode(node) {
+  return (
+    (node?.type === 'Identifier' && node.name === 'undefined') ||
+    (node?.type === 'Literal' && node.value === null)
+  );
+}
+function staticNumericLiteral(sourceCode, node) {
+  const values = resolveStaticValues(sourceCode, node);
+  if (values.length === 0) return false;
+  if (values.every((value) => numericLiteral(value) !== undefined)) return true;
+  const defined = values.filter((value) => !isNullishNode(value));
+  return (
+    defined.length > 0 &&
+    defined.every((value) => {
+      const num = numericLiteral(value);
+      return num !== undefined && num !== 0;
+    })
+  );
 }
 function noPresentationProps({ sourceCode, report }) {
   function check(node, prop, value) {
     if (!prop) return;
     if (
       presentationProp.test(prop) ||
-      (dimensionProp.test(prop) && numericLiteral(localValue(sourceCode, value)) !== undefined) ||
+      (dimensionProp.test(prop) && staticNumericLiteral(sourceCode, value)) ||
       (rawColorProp.test(prop) && staticColorLiteral(sourceCode, value))
     ) {
       report({ node, messageId: 'presentation', data: { prop } });
@@ -1695,20 +1804,21 @@ const iconPresentationProp = new Set([
   'style',
 ]);
 function isAppIconTag(sourceCode, nameNode) {
-  const target = localValue(sourceCode, nameNode);
-  if (!target) return false;
-  if (target.type === 'JSXIdentifier' || target.type === 'Identifier') {
-    const def = binding(sourceCode, target)?.defs[0]?.node;
-    if (
-      (def?.type === 'ImportDefaultSpecifier' || def?.type === 'ImportSpecifier') &&
-      typeof def.parent?.source?.value === 'string'
-    ) {
-      return def.parent.source.value.startsWith('@cherrystudio/app-icons/icons/');
+  if (!nameNode) return false;
+  return resolveStaticValues(sourceCode, nameNode).some((target) => {
+    if (target.type === 'JSXIdentifier' || target.type === 'Identifier') {
+      const def = binding(sourceCode, target)?.defs[0]?.node;
+      if (
+        (def?.type === 'ImportDefaultSpecifier' || def?.type === 'ImportSpecifier') &&
+        typeof def.parent?.source?.value === 'string'
+      ) {
+        return def.parent.source.value.startsWith('@cherrystudio/app-icons/icons/');
+      }
+      return false;
     }
-    return false;
-  }
-  const imported = importedBinding(sourceCode, target);
-  return Boolean(imported?.source?.startsWith('@cherrystudio/app-icons/icons/'));
+    const imported = importedBinding(sourceCode, target);
+    return Boolean(imported?.source?.startsWith('@cherrystudio/app-icons/icons/'));
+  });
 }
 function noIconPresentationProps({ sourceCode, report }) {
   function check(node, prop) {

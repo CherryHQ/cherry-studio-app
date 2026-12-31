@@ -11,7 +11,10 @@ const DEFAULT_SIZE = 208;
 // 500 complete 2.4-second light cycles.
 const CLOCK_WRAP_SECONDS = 1200;
 
-export type ImageGenerationLoaderProps = Omit<ViewProps, 'children' | 'className' | 'style'> &
+export type ImageGenerationLoaderProps = Omit<
+  ViewProps,
+  'children' | 'className' | 'hitSlop' | 'style'
+> &
   Readonly<{
     /** Runs the loader while true and shows its static state otherwise. */
     active?: boolean;

@@ -175,6 +175,9 @@ const productUiImportRestrictions: RestrictedImportPath[] = [
       'SHEET_SURFACE_STYLE',
       'computeKeyboardLift',
       'KEYBOARD_CLEARANCE_GAP',
+      'useFullScreenLayer',
+      'useIsFullScreenLayerPresented',
+      'MessageListLiveTailProvider',
     ],
     message:
       'Use semantic CherryUI layout containers (ContentStack, Inline, PageContainer, CardContainer) instead of low-level spacing/class maps in product code.',
@@ -249,11 +252,13 @@ const productUiImportRestrictions: RestrictedImportPath[] = [
   },
   {
     name: 'expo-blur',
-    message: "Use BlurBackdrop or ProgressiveBlur from '@cherrystudio/ui/materials'.",
+    message:
+      "Use Surface or ProgressiveBlur from '@cherrystudio/ui/materials', or keep BlurBackdrop inside packages/ui.",
   },
   {
     name: 'expo-linear-gradient',
-    message: "Use EdgeScrim from '@cherrystudio/ui/materials'.",
+    message:
+      "Keep gradients and EdgeScrim inside packages/ui; use Surface, EdgeGuard, or TranscriptEdges from '@cherrystudio/ui/materials'.",
   },
   ...['Switch', 'TextInput', 'FlatList', 'SectionList'].map((name) => ({
     name: 'react-native-gesture-handler',
@@ -281,7 +286,8 @@ const symbolImportRestrictions: SymbolImportRestriction[] = [
     packageName: 'react-native-reanimated',
     importName: 'Easing',
     exemptFiles: ['packages/ui/src/motion/tokens.ts'],
-    message: 'Use easing tokens from @cherrystudio/ui/motion.',
+    message:
+      'Use easing tokens from packages/ui/src/motion/tokens inside packages/ui, or CherryUI motion components in product code.',
   },
   {
     packageName: 'react-native-reanimated',
@@ -301,14 +307,14 @@ const symbolImportRestrictions: SymbolImportRestriction[] = [
     importName: 'isLiquidGlassAvailable',
     exemptFiles: ['packages/ui/src/materials/glass-capability.ts'],
     message:
-      "Use supportsLiquidGlass or useGlassCapabilities from '@cherrystudio/ui/materials' instead of probing expo-glass-effect directly.",
+      "Use supportsLiquidGlass from '@cherrystudio/ui/materials' (or useGlassCapabilities inside packages/ui) instead of probing expo-glass-effect directly.",
   },
   {
     packageName: 'expo-glass-effect',
     importName: 'isGlassEffectAPIAvailable',
     exemptFiles: ['packages/ui/src/materials/glass-capability.ts'],
     message:
-      "Use supportsLiquidGlass or useGlassCapabilities from '@cherrystudio/ui/materials' instead of probing expo-glass-effect directly.",
+      "Use supportsLiquidGlass from '@cherrystudio/ui/materials' (or useGlassCapabilities inside packages/ui) instead of probing expo-glass-effect directly.",
   },
 ];
 
