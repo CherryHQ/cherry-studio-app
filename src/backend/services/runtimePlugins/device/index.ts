@@ -9,6 +9,8 @@ import { sha256HexOfText } from '@/shared/utils/sha256';
 import {
   getWorkspaceRunner,
   type WorkspaceInstallation,
+  type WorkspaceOperation,
+  type NativeWorkspaceRunner,
 } from '../../../../../modules/workspace-runner';
 import {
   RuntimeAssetSchema,
@@ -26,6 +28,11 @@ export type Installation = {
 
 /** The trusted engine owns guest setup and teardown. No guest code gets native file paths. */
 export type RuntimePluginEngine = {
+  execute(
+    installation: Installation,
+    operation: WorkspaceOperation,
+    signal: AbortSignal,
+  ): ReturnType<NativeWorkspaceRunner['execute']>;
   target: RuntimeTarget;
   /** Bound to the OS, app, engine and capability probe revision. */
   fingerprint: string;
@@ -109,6 +116,8 @@ export function getRuntimeDevice() {
   const engine: RuntimePluginEngine = {
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
+    execute: (installation, operation, signal) =>
+      invoke(signal, (id) => native.execute(id, toNative(scope, installation), operation)),
     prepare: (installation, signal) =>
       invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),
     probe: (installation, signal) =>

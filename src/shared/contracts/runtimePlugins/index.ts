@@ -57,6 +57,7 @@ export interface RuntimePluginsModule {
     mode: 'offline' | 'download',
     signal: AbortSignal,
   ): Promise<readonly RuntimeCatalogEntry[]>;
+  selected(signal: AbortSignal): Promise<RuntimeSelection | null>;
   preview(selection: RuntimeSelection, signal: AbortSignal): Promise<RuntimePreview>;
   install(
     selection: RuntimeSelection,
