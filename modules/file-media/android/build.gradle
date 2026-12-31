@@ -13,3 +13,10 @@ android {
     versionName '1.0.0'
   }
 }
+
+dependencies {
+  // Keep the Media3 artifacts aligned with expo-video in the installed SDK.
+  def media3Version = "1.9.1"
+  implementation "androidx.media3:media3-transformer:${media3Version}"
+  implementation "androidx.media3:media3-effect:${media3Version}"
+}
