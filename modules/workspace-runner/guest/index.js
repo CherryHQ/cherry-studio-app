@@ -55,7 +55,7 @@ export async function installTools(vm, packages, signal, extending = false) {
   try {
     const setup = [];
     if (mount) setup.push('apk --no-network add /mnt/packages/*.apk');
-    if (!extending) setup.push('mkdir -p /data/project && chown 1000:1000 /data/project');
+    if (!extending) setup.push('mkdir -p /data/project');
     if (!setup.length) throw new Error('Missing extension packages');
     const result = await vm.exec('sh', ['-ec', setup.join(' && ')], {
       user: 'root',
@@ -101,16 +101,16 @@ async function boot(sdk, options) {
 
 // A command can exit successfully while a detached child still owns its credentials.
 // Alpine also starts a console shell. Compare user processes against that clean boot.
-async function userProcesses(vm, signal) {
+async function guestProcesses(vm, signal) {
   const result = await vm.exec(
     '/bin/busybox',
     [
       'sh',
       '-ec',
-      'test -r /proc/self/status; test -O /proc/$$; for dir in /proc/[0-9]*; do ' +
-        'if [ "$dir" != "/proc/$$" ] && [ -O "$dir" ]; then echo "$dir"; fi; done',
+      'test -r /proc/self/status; test -L /proc/$$/exe; for dir in /proc/[0-9]*; do ' +
+        'if [ "$dir" != "/proc/$$" ] && [ -L "$dir/exe" ]; then echo "$dir"; fi; done',
     ],
-    { user: 'user', signal, maxBuffer: 131072 },
+    { user: 'root', signal, maxBuffer: 131072 },
   );
   return result.exitCode === 0 ? result.stdout : null;
 }
@@ -123,16 +123,16 @@ export async function withWorkspace(sdk, options, task, session) {
   let result;
   try {
     if (session && machine.baseline === undefined)
-      machine.baseline = await userProcesses(vm, options.signal);
+      machine.baseline = await guestProcesses(vm, options.signal);
     result = await task(vm);
     const reusable =
       session &&
       result.exitCode === 0 &&
       machine.baseline !== null &&
-      (await userProcesses(vm, options.signal)) === machine.baseline;
+      (await guestProcesses(vm, options.signal)) === machine.baseline;
     // The SDK can acknowledge a pending block flush before Linux writes the last file pages.
     // Wait for the guest's own barrier before requesting the host disk barrier.
-    const sync = await vm.exec('sync', [], { user: 'user', signal: options.signal });
+    const sync = await vm.exec('sync', [], { user: 'root', signal: options.signal });
     if (sync.exitCode !== 0 || !(await vm.sync({ timeout: 90000 })))
       throw new Error('Workspace sync failed');
     options.signal.throwIfAborted();

@@ -16,7 +16,7 @@ final class WorkspaceSession {
   private var exchange: URL?
   private var currentFile: String?
   private var scratch: URL?
-  private var idle: (host: String, context: JSContext)?
+  private var idle: (host: String, context: JSContext, transport: WorkspaceTransport)?
   // Late callbacks from a discarded realm must never reach the next job's handles.
   private weak var attached: JSContext?
   var canResume: Bool { idle != nil }
@@ -40,7 +40,7 @@ final class WorkspaceSession {
     var info = pins
     info.removeValue(forKey: "hosts")
     info["host"] = "ios-jsc"
-    info["projectMountVersion"] = 1
+    info["environmentVersion"] = 1
     info["privateRoot"] = root.absoluteString
     info["bundledRoot"] = bundledRoot.absoluteString
     let version = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
@@ -199,13 +199,13 @@ final class WorkspaceSession {
     guard try journal.seekToEnd() >= cursor else { throw WorkspaceError.invalid }
     try journal.truncate(atOffset: cursor)
     try journal.seek(toOffset: cursor)
-    let privileged = operation?["root"] as? Bool == true
-    guard !privileged || sources != nil else { throw WorkspaceError.invalid }
-    let reuse = mode == "execute" && !privileged && operation?["kind"] as? String == "run"
-    let startLength = cursor
+    let kind = operation?["kind"] as? String
+    let reuse = mode == "execute" && (kind == "run" || kind == "install")
+    guard !reuse || operation?["environmentVersion"] as? Int == 1 else { throw WorkspaceError.invalid }
     let request: Fields = ["mode": mode, "installation": installation, "operation": operation ?? [:],
                            "systemLength": systemLength, "projectLength": cursor, "reuse": reuse]
-    let transport = WorkspaceTransport()
+    // JavaScriptCore retains the bound callbacks when a warm kernel resumes.
+    let transport = idle?.transport ?? WorkspaceTransport()
     defer { transport.close() }
     let js = try start(request, host: hash, reuse: reuse, transport: transport)
     let result = try waitForResult(js)
@@ -213,16 +213,13 @@ final class WorkspaceSession {
           UInt64(exactly: length) == cursor else { throw WorkspaceError.interrupted }
     let value = result["result"]
     if sources != nil, !((value as? Fields)?["changes"] is [Fields]) { throw WorkspaceError.invalid }
-    if privileged {
-      try journal.truncate(atOffset: startLength)
-      return value
-    }
+    guard !reuse || result["environmentVersion"] as? Int == 1 else { throw WorkspaceError.invalid }
     try journal.synchronize()
     guard !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
     if let marker, let output = value as? Fields, output["exitCode"] as? Int == 0 {
       try Data(String(cursor).utf8).write(to: marker, options: .atomic)
       if reuse && result["reusable"] as? Bool == true {
-        idle = (host: hash, context: js)
+        idle = (host: hash, context: js, transport: transport)
         retainContext = true
       }
     }
@@ -295,10 +292,7 @@ final class WorkspaceSession {
     js.setObject(stage, forKeyedSubscript: "workspaceStage" as NSString)
     js.setObject(read, forKeyedSubscript: "workspaceRead" as NSString)
     js.setObject(write, forKeyedSubscript: "workspaceWrite" as NSString)
-    if request["mode"] as? String == "execute",
-       (request["operation"] as? Fields)?["kind"] as? String == "install" {
-      transport.bind(js)
-    }
+    if reuse { transport.bind(js) }
     js.evaluateScript(source)
     guard js.exception == nil, let start = js.objectForKeyedSubscript("workspaceStart"), !start.isUndefined
     else { throw WorkspaceError.engine }

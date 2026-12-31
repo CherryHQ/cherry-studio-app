@@ -15,7 +15,9 @@ its four-byte little-endian length closes an attempt.
 
 Wrap the operation with `withWorkspace`. Use `installTools` for verified Alpine packages during
 setup, execute the catalog checks on a fresh offline VM during the probe, and use `executeProject`
-for the approved operation. Only a dependency install can receive a network backend.
+for the approved operation. Commands and dependency jobs use guest root and outbound TCP through the phone network.
+Setup, probes and verified tool extensions run offline. Without a writable mount the working
+directory is `/data/project`, so relative downloads survive a change of the mounted folder.
 
 A project mount exports one snapshot of relative paths through the SDK filesystem interface.
 `read("source:<slot>", offset, count)` reads a range from the managed version. A writable mount
@@ -23,15 +25,15 @@ can call `resize(slot, size)` and `stage(slot, offset, buffer)` on private scrat
 them back via `staged:<slot>`. No guest path is used as a phone path. On exit zero, after unmount,
 the host returns only changed paths and scratch slots. New directories and binary files are
 supported. Removing existing paths and creating links are unsupported. Explicit legacy imports
-remain read-only. Guest administrator commands use a fresh offline VM and disposable journal.
+remain read-only. The Linux writable layer commits system changes and downloads together.
 
-The native caller opts in with `reuse`. Only an offline project command can return `reusable`.
+The native caller opts in with `reuse`. Interactive commands and installs can return `reusable`.
 After publishing that checkpoint, keep the realm idle without pumping timers. Reopen and validate
 the handles for every command. For the same trusted host, `workspaceResume` starts a command only
 when the scope, project, installation, system and committed journal length match. A false return
 allows a fresh boot. A thrown error or a failed command must never trigger automatic replay.
 Release the entire realm on cancellation, an unsuccessful commit, memory pressure or disposal.
-Older hosts and clients still use a fresh realm per invocation.
+The app, both native engines and the signed host must agree on the shared environment version.
 
 After success, flush the file and atomically publish the returned length with the project
 identity. Failed or interrupted work leaves the old cursor unchanged. Ignore the uncommitted

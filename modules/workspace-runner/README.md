@@ -23,10 +23,10 @@ images in both apps. Android materializes missing or damaged files from the APK 
 random access. iOS reads the signed bundle directly. The app keeps writable project
 disks, tool installations and selections outside these resources.
 
-## Offline session lifetime
+## Linux session lifetime
 
 iOS (JavaScriptCore) and Android (V8) start their workers on demand. Each can retain one
-successfully committed offline kernel on its owning thread, sleeping between calls. File
+successfully committed Linux kernel on its owning thread, sleeping between calls. File
 handles are reopened and verified for each command. Leaving a chat does not end the session.
 Switching storage generations releases it. After process death the next approved command
 boots from disk.
@@ -37,8 +37,9 @@ memory callbacks. Backgrounding alone does not force a reboot. Neither worker ru
 timer loop between commands.
 
 Use an updated host from the producer below and sign its new digest into the channel to enable
-reuse. Older pinned host scripts still run one command per instance. They cannot opt in through
-a project or an over-the-air change.
+reuse. Native code requires the environment version in both the app request and the signed
+host response for interactive commands. This prevents older offline-only clients from silently
+running an online root command.
 
 ## Runner inputs
 
@@ -127,10 +128,12 @@ For local development, serve the tool packages at
 `http://127.0.0.1:18867/CherryHQ/cherry-studio-app/releases/download/<tag>/<name>` and
 start Metro with `EXPO_PUBLIC_RUNTIME_FIXTURE=1`. Reverse this port for an Android emulator.
 
-The host receives file handles by name. Only package installation uses the socket bridge and
-the selected service in `registries.json`. The guest terminates TLS. A package that needs another
-download host or an incompatible native binary can fail. No project setting can change the
-built-in routing list. Keep the release host's copy aligned with the selecting client.
+Commands and package installs use guest root and the IPv4 TCP bridge. The OS resolves
+hostnames. The trusted host checks each numeric destination, including direct IP connections,
+before native code opens that same address. Loopback stays inside Linux. Internet and LAN downloads
+use the phone’s network permissions. TLS terminates in the guest. Connections close between commands. Setup, probes and
+verified plugin extensions stay offline. The npm and pip shortcuts still choose a registry from
+`registries.json` using the client's network region.
 
 ## Before enabling a channel
 

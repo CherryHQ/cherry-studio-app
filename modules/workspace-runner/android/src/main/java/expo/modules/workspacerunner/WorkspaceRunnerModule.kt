@@ -59,7 +59,7 @@ private class Channel(context: Context) {
     val build = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
     metadata.remove("hosts")
     metadata.put("host", "android-v8")
-    metadata.put("projectMountVersion", 1)
+    metadata.put("environmentVersion", 1)
     metadata.put("privateRoot", Uri.fromFile(root).toString())
     metadata.put("bundledRoot", Uri.fromFile(bundledRoot).toString())
     metadata.put("fingerprint", "$build/${Build.FINGERPRINT}")

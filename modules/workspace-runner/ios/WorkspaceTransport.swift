@@ -1,10 +1,11 @@
+import Darwin
 import Foundation
 import JavaScriptCore
 import Network
 
-// A connection belongs to a single foreground install. The guest supplies TLS.
+// A connection belongs to a single foreground command. The guest supplies TLS.
 // Waits block only the engine thread. Receive at most one chunk ahead of guest consumption.
-private final class PackageSocket {
+private final class WorkspaceSocket {
   private let connection: NWConnection
   private let lock = NSLock()
   private var input: Data?
@@ -12,8 +13,8 @@ private final class PackageSocket {
   private var eof = false
   private var ready = false
 
-  init(_ host: String) {
-    connection = NWConnection(host: NWEndpoint.Host(host), port: .https, using: .tcp)
+  init(_ address: IPv4Address, port: NWEndpoint.Port) {
+    connection = NWConnection(host: .ipv4(address), port: port, using: .tcp)
   }
 
   private func wait(_ semaphore: DispatchSemaphore) -> Bool {
@@ -89,7 +90,7 @@ private final class PackageSocket {
 }
 
 final class WorkspaceTransport {
-  private var sockets: [Int: PackageSocket] = [:]
+  private var sockets: [Int: WorkspaceSocket] = [:]
   private var sequence = 0
 
   func close() {
@@ -98,8 +99,29 @@ final class WorkspaceTransport {
   }
 
   func bind(_ js: JSContext) {
-    let open: @convention(block) (String) -> Int = { [self] host in
-      let socket = PackageSocket(host)
+    let lookup: @convention(block) (String) -> String = { host in
+      guard !Thread.current.isCancelled else { return "" }
+      var hints = addrinfo()
+      hints.ai_family = AF_INET
+      hints.ai_socktype = SOCK_STREAM
+      var result: UnsafeMutablePointer<addrinfo>?
+      guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else { return "" }
+      defer { freeaddrinfo(first) }
+      var addresses: [String] = []
+      var cursor = result
+      while let entry = cursor?.pointee {
+        var text = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        if getnameinfo(entry.ai_addr, entry.ai_addrlen, &text, socklen_t(INET_ADDRSTRLEN), nil, 0, NI_NUMERICHOST) == 0 {
+          addresses.append(String(cString: text))
+        }
+        cursor = entry.ai_next
+      }
+      return addresses.joined(separator: ",")
+    }
+    let open: @convention(block) (String, Int) -> Int = { [self] host, number in
+      guard !Thread.current.isCancelled, let address = IPv4Address(host), number > 0,
+            let raw = UInt16(exactly: number), let port = NWEndpoint.Port(rawValue: raw) else { return 0 }
+      let socket = WorkspaceSocket(address, port: port)
       guard socket.open() else { socket.close(); return 0 }
       sequence += 1
       sockets[sequence] = socket
@@ -123,6 +145,7 @@ final class WorkspaceTransport {
     }
     let end: @convention(block) (Int) -> Void = { [self] id in sockets[id]?.end() }
     let closeSocket: @convention(block) (Int) -> Void = { [self] id in sockets.removeValue(forKey: id)?.close() }
+    js.setObject(lookup, forKeyedSubscript: "workspaceLookup" as NSString)
     js.setObject(open, forKeyedSubscript: "workspaceOpen" as NSString)
     js.setObject(send, forKeyedSubscript: "workspaceSend" as NSString)
     js.setObject(receive, forKeyedSubscript: "workspaceReceive" as NSString)
