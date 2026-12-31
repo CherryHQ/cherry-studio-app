@@ -2,8 +2,9 @@ import type { PropsWithChildren } from 'react';
 import { View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useLandscapeViewport } from '../../../../layout/screen-orientation';
+import { useVerticalBarRegion } from '../../../../layout/system-bar';
 import {
   getComposerKeyboardStickyOffset,
   previewBottomInset,
@@ -33,7 +34,10 @@ export function ComposerClearance({
   const dockLift = composer?.dockLift;
   const liveDockHeight = composer?.compactDockHeight;
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
-  const keyboardOffset = getComposerKeyboardStickyOffset(useSafeAreaInsets().bottom);
+  const { insets, isCompactLandscape } = useLandscapeViewport();
+  const bar = useVerticalBarRegion();
+  const compactGreeting = layout === 'greeting' && isCompactLandscape && Boolean(bar);
+  const keyboardOffset = getComposerKeyboardStickyOffset(insets.bottom);
   const paddingStyle = useAnimatedStyle(() => ({
     paddingBottom: resolvedBottomInset + (composerInset?.get() ?? 0),
   }));
@@ -43,8 +47,10 @@ export function ComposerClearance({
       dockLift?.get() ??
       Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
     const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
-    const translateY = -(lift + heightDelta) / 2;
+    // A short Duo viewport has no room for the greeting between the title and focused field.
+    const translateY = compactGreeting ? 0 : -(lift + heightDelta) / 2;
     return {
+      opacity: compactGreeting ? 1 - keyboardProgress.get() : 1,
       transform: [{ translateY: translateY === 0 ? 0 : translateY }],
     };
   });

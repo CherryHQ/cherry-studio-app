@@ -11,5 +11,5 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.frameworks = 'Foundation', 'SwiftUI', 'UIKit', 'ActivityKit', 'AVFoundation', 'BackgroundTasks', 'GameController'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
-  s.source_files = 'Core/**/*.swift', 'SystemIntegrationModule.swift', 'BackgroundExecution.swift', 'BackgroundAudio.swift', 'ContinuedProcessing.swift'
+  s.source_files = 'Core/**/*.swift', 'SystemIntegrationModule.swift', 'SystemBarLayoutView.swift', 'BackgroundExecution.swift', 'BackgroundAudio.swift', 'ContinuedProcessing.swift'
 end

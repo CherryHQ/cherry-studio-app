@@ -13,7 +13,7 @@ export function resolveDragMetrics(
   source: 'dock' | 'more',
   x: number,
   y: number,
-  orientation: 'horizontal' | 'vertical',
+  orientation: 'horizontal' | 'vertical' | 'vertical-left',
   canUnpin: boolean,
 ): NavDragMetrics {
   'worklet';
@@ -23,12 +23,14 @@ export function resolveDragMetrics(
 
   const maxMiddleSlot = Math.max(0, source === 'more' ? pinnedCount : pinnedCount - 1);
 
-  if (orientation === 'vertical') {
+  if (orientation !== 'horizontal') {
+    const distanceFromRail =
+      orientation === 'vertical-left' ? x - (dockRect.x + dockRect.width) : dockRect.x - x;
     const overDock =
-      x >= dockRect.x - RAIL_HIT_SLOP_X &&
+      distanceFromRail <= RAIL_HIT_SLOP_X &&
       y >= dockRect.y - RAIL_HIT_SLOP_Y &&
       y <= dockRect.y + dockRect.height + RAIL_HIT_SLOP_Y;
-    const draggingOut = source === 'dock' && canUnpin && x < dockRect.x - RAIL_DRAG_OUT_THRESHOLD;
+    const draggingOut = source === 'dock' && canUnpin && distanceFromRail > RAIL_DRAG_OUT_THRESHOLD;
     // Map across the centered middle band [18%..82%] vertically so top/bottom ends stay symmetrical.
     const middleStart = dockRect.height * 0.18;
     const middleHeight = Math.max(1, dockRect.height * 0.64);

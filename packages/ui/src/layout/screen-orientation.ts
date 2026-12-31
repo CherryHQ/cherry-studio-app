@@ -1,6 +1,8 @@
 import { Dimensions, type ModalProps, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useSystemBarSide } from './system-bar';
+
 export type ScreenOrientationPolicy = 'default' | 'allow-landscape';
 export type ScreenOrientationOption = 'portrait_up' | 'default' | undefined;
 export type ModalOrientationMode = 'portrait-only-on-phone' | 'follow-current-on-phone';
@@ -64,9 +66,12 @@ export function resolveScreenOrientation(
 
 export function useScreenOrientation(policy: ScreenOrientationPolicy): ScreenOrientationOption {
   const window = useWindowDimensions();
+  const systemBarSide = useSystemBarSide();
   const isPad = Platform.OS === 'ios' && Platform.isPad;
   const screen = Platform.OS === 'android' ? Dimensions.get('screen') : null;
   const metrics = screen && screen.width > 0 && screen.height > 0 ? screen : window;
+  // The outer display is phone-sized but its vertical bar follows the camera in landscape.
+  if (systemBarSide === 'left' || systemBarSide === 'right') return 'default';
   return resolveScreenOrientation(policy, {
     width: metrics.width,
     height: metrics.height,
@@ -92,9 +97,11 @@ export function useModalSupportedOrientations(
   mode: ModalOrientationMode,
 ): NonNullable<ModalProps['supportedOrientations']> {
   const window = useWindowDimensions();
+  const systemBarSide = useSystemBarSide();
   const isPad = Platform.OS === 'ios' && Platform.isPad;
   const screen = Platform.OS === 'android' ? Dimensions.get('screen') : null;
   const device = screen && screen.width > 0 && screen.height > 0 ? screen : window;
+  if (systemBarSide === 'left' || systemBarSide === 'right') return ALL_MODAL_ORIENTATIONS;
   return resolveModalSupportedOrientations(mode, {
     screenWidth: device.width,
     screenHeight: device.height,
