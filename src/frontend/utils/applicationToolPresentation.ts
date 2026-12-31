@@ -142,10 +142,20 @@ function timeWindow(data: Data, format: LocaleFormat) {
   const day = (raw: unknown) => {
     const date = typeof raw === 'string' && raw.includes('T') ? Date.parse(raw) : NaN;
     if (!Number.isFinite(date)) return;
-    return format.date(date, { year: 'numeric', month: 'short', day: 'numeric' });
+    const options = { year: 'numeric', month: 'short', day: 'numeric' } as const;
+    if (typeof data.time_zone === 'string' && data.time_zone !== 'local') {
+      try {
+        return format.date(date, { ...options, timeZone: data.time_zone });
+      } catch {
+        // A restored device may not recognize the originating time zone.
+        return new Date(date).toISOString();
+      }
+    }
+    return format.date(date, options);
   };
   const from = day(data.from);
   const through = day(data.through);
+  if (data.through_only === true && through) return '≤ ' + through;
   if (from && through) return from === through ? from : [from, through].join(' – ');
 }
 
@@ -239,7 +249,10 @@ export function approvalRows(name: string, data: Data, t: Translate, format: Loc
         data.scope === 'all_visible_chats' ? t('session.list.title') : data.session_id,
       );
       add('navigation.search', data.query);
-      if (typeof data.from === 'string' && Date.parse(data.from) > 0)
+      if (
+        data.through_only === true ||
+        (typeof data.from === 'string' && Date.parse(data.from) > 0)
+      )
         add('aiUsage.timeRange', timeWindow(data, format));
       note = t(
         name === 'history_search'

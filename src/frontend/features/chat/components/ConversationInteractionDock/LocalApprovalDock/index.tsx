@@ -3,6 +3,7 @@ import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 
 import { ApplicationToolDetails } from '@/frontend/components/ApplicationToolDetails';
+import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import {
   approvalRows,
@@ -16,8 +17,14 @@ import {
   type PendingToolApproval,
   type ToolApprovalRespondInput,
 } from '../../ToolApprovalContent';
-import { formatToolApprovalTitle, summarizeToolApproval } from '../dockPresentation';
+import {
+  formatToolApprovalTitle,
+  summarizeToolApproval,
+  workspaceApprovalName,
+} from '../dockPresentation';
 import { DockActionRow, DockHeader, DockPreviewStrip } from '../InteractionDockContent';
+
+type ApprovalChoice = 'once' | 'session' | 'deny';
 
 export type LocalApprovalDockProps = {
   approval?: PendingToolApproval;
@@ -57,10 +64,11 @@ export function LocalApprovalDock({
   subtitle,
 }: LocalApprovalDockProps) {
   const { t, format } = useI18n();
+  const runtime = useBackendModule('runtimePlugins');
   const [lastApproval, setLastApproval] = useState<PendingToolApproval | undefined>(approval);
-  const [response, setResponse] = useState({
+  const [response, setResponse] = useState<{ approvalId?: string; choice: ApprovalChoice | null }>({
     approvalId: approval?.approvalId,
-    isSubmitting: false,
+    choice: null,
   });
   const submitting = useRef(new Set<string>());
 
@@ -70,7 +78,7 @@ export function LocalApprovalDock({
   if (approval && approval.approvalId !== response.approvalId) {
     setResponse({
       approvalId: approval.approvalId,
-      isSubmitting: false,
+      choice: null,
     });
   }
 
@@ -78,12 +86,32 @@ export function LocalApprovalDock({
   if (!isOpen || collapsed || !currentApproval) return null;
 
   const isCurrent = isOpen && approval?.approvalId === currentApproval.approvalId;
-  const canDecide = isCurrent && canRespond && !response.isSubmitting;
+  const canDecide = isCurrent && canRespond && !response.choice;
   const title = formatToolApprovalTitle(currentApproval, t);
 
   const isSkillApproval =
     currentApproval.toolName === 'create_skill' || currentApproval.toolName === 'install_skill';
   const isDesktopDispatch = currentApproval.toolName === 'desktop_dispatch_task';
+  const workspaceInput =
+    currentApproval.toolName === 'run_workspace' ? currentApproval.input : undefined;
+  const operation = workspaceInput && typeof workspaceInput === 'object' ? workspaceInput : null;
+  const availability = operation ? runtime.availability() : undefined;
+  const shared = availability?.status === 'supported' && availability.sharedLinux;
+  const action = operation && 'action' in operation ? operation.action : undefined;
+  const projectName = workspaceApprovalName(currentApproval);
+  const attachments =
+    operation && 'attachments' in operation && Array.isArray(operation.attachments)
+      ? operation.attachments.filter((name) => typeof name === 'string').join(', ')
+      : undefined;
+  const workspaceAction =
+    currentApproval.canRemember && (action === 'run' || action === 'npm' || action === 'pip')
+      ? action
+      : undefined;
+  const writesProject =
+    action === 'run' &&
+    operation &&
+    'projectMounted' in operation &&
+    operation.projectMounted === true;
   const approveLabel =
     currentApproval.toolName === 'create_skill'
       ? t('skills.create.name')
@@ -104,25 +132,42 @@ export function LocalApprovalDock({
   const preview =
     desktopDispatchInvalid || application ? undefined : summarizeToolApproval(currentApproval, t);
 
-  const submit = async (approved: boolean) => {
+  const submit = async (choice: ApprovalChoice) => {
+    const approved = choice !== 'deny';
     const { approvalId } = currentApproval;
     if (!canDecide || (approved && !effectiveCanApprove) || submitting.current.has(approvalId)) {
       return;
     }
     submitting.current.add(approvalId);
-    setResponse((current) => ({ ...current, isSubmitting: true }));
+    setResponse({ approvalId, choice });
     try {
-      await onRespond({ approvalId, approved });
+      await onRespond({
+        approvalId,
+        approved,
+        ...(choice === 'session' ? { rememberForSession: true } : {}),
+      });
     } finally {
       submitting.current.delete(approvalId);
       setResponse((current) =>
-        current.approvalId === approvalId ? { ...current, isSubmitting: false } : current,
+        current.approvalId === approvalId ? { ...current, choice: null } : current,
       );
     }
   };
 
+  let scopeHint = consentText;
+  if (shared) {
+    const hints = [t('chat.tool.approval.linuxHint')];
+    if (action === 'npm' || action === 'pip') hints.push(t('chat.tool.approval.installHint'));
+    else if (writesProject) hints.push(t('chat.tool.approval.writeProjectHint'));
+    scopeHint = hints.join(' ');
+  } else if (workspaceAction) {
+    scopeHint =
+      workspaceAction === 'run'
+        ? t('chat.tool.approval.offlineHint')
+        : t('chat.tool.approval.installHint');
+  }
   const hasBody = Boolean(
-    consentText ||
+    scopeHint ||
     desktopDispatchInvalid ||
     application ||
     preview ||
@@ -134,9 +179,9 @@ export function LocalApprovalDock({
   const approve = (
     <InteractionCard.Action
       disabled={!canDecide || !effectiveCanApprove}
-      label={approveLabel}
-      loading={response.isSubmitting}
-      onPress={() => void submit(true)}
+      label={workspaceAction ? t('chat.tool.approval.once') : approveLabel}
+      loading={response.choice === 'once'}
+      onPress={() => void submit('once')}
       testID="tool-approval-approve"
       tone="primary"
     />
@@ -145,7 +190,8 @@ export function LocalApprovalDock({
     <InteractionCard.Action
       disabled={!canDecide}
       label={denyLabel}
-      onPress={() => void submit(false)}
+      loading={response.choice === 'deny'}
+      onPress={() => void submit('deny')}
       testID="tool-approval-deny"
       tone="secondary"
     />
@@ -159,6 +205,20 @@ export function LocalApprovalDock({
         ) : (
           <ContentStack gap="control">
             {approve}
+            {workspaceAction ? (
+              <InteractionCard.Action
+                disabled={!canDecide || !effectiveCanApprove}
+                label={
+                  workspaceAction === 'run'
+                    ? t('chat.tool.approval.sessionRun')
+                    : t('chat.tool.approval.sessionInstall', { manager: workspaceAction })
+                }
+                loading={response.choice === 'session'}
+                onPress={() => void submit('session')}
+                testID="tool-approval-session"
+                tone="secondary"
+              />
+            ) : null}
             {deny}
           </ContentStack>
         )
@@ -171,7 +231,7 @@ export function LocalApprovalDock({
               : undefined
           }
           onCollapse={onCollapse}
-          subtitle={subtitle}
+          subtitle={[projectName, attachments, subtitle].filter(Boolean).join(' · ') || undefined}
           title={title}
         />
       }
@@ -180,8 +240,8 @@ export function LocalApprovalDock({
     >
       {hasBody ? (
         <InteractionCard.Body layout={application ? 'approval' : 'static'}>
-          {consentText ? (
-            <Typography.Description selectable>{consentText}</Typography.Description>
+          {scopeHint ? (
+            <Typography.Description selectable>{scopeHint}</Typography.Description>
           ) : null}
           {desktopDispatchInvalid ? (
             <Typography.Description>

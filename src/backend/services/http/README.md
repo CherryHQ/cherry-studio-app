@@ -191,6 +191,7 @@ The [Oxlint configuration](../../../../oxlint.config.mts) grants Expo fetch acce
 | [MCP protocol](../../ai/mcp/mcpProtocolClient.ts) and [official plugin client](../builtInMcp/transport/createOfficialMcpClient.ts) | The protocol SDK consumes Streamable HTTP responses |
 | [MCP authorization](../mcp/index.ts) | Inspects challenge headers and cancels the potentially open event stream. OAuth metadata and token calls use the bridge. |
 | [Team Agent](../enterprise/teamAgent/createEnterpriseTeamAdapter.ts) | Reads server-sent events incrementally |
+| [GitHub workspace transport](../builtInMcp/transport/githubGit.ts) | The [native worker](../../../../modules/workspace-runner/README.md) streams Git requests with unknown upload sizes and applies backpressure to downloads. The plugin owns the destination, grant and response checks. |
 | [Document export](../documentExport/resolveDocumentAssets.ts) | Reads remote image chunks under the export byte limit and cancels the reader |
 
 The [SDK provider configuration](../../ai/generation/providerConfig.ts) separately permits

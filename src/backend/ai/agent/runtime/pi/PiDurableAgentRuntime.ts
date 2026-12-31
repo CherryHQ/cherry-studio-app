@@ -103,6 +103,7 @@ import { parseCheckpointPayload } from './piLegacyCheckpoint';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
 import {
+  approvedHistoryRange,
   hasLiveTool,
   PiPendingApprovalsDoc,
   PiPendingQuestionsDoc,
@@ -312,6 +313,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   /** Keyed by {@link laneKey}, the engine's session key. */
   private readonly configurations = new Map<string, PiStoredConfiguration>();
   private readonly connectionRefreshes = new Map<string, Promise<void>>();
+  // Store only delivered opt-ins in memory. Neither a fork nor crash recovery inherits consent.
+  private readonly sessionApprovals = new Map<string, Set<string>>();
   private readonly providerOwners = new Map<string, RuntimeLane>();
   /**
    * Bound slots by Cherry Session. Pi reads every unbound slot from storage, so they are
@@ -550,6 +553,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         this.runtime = undefined;
         this.storageDatabase = undefined;
         this.ports = undefined;
+        this.sessionApprovals.clear();
         this.configurations.clear();
         this.providerOwners.clear();
         this.slots.clear();
@@ -601,6 +605,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       this.runtime = undefined;
       this.storageDatabase = undefined;
       this.ports = undefined;
+      this.sessionApprovals.clear();
       this.configurations.clear();
       this.providerOwners.clear();
       this.slots.clear();
@@ -1094,21 +1099,30 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     };
   }
 
-  async respondApproval(lane: RuntimeLane, approvalId: string, decision: 'approve' | 'deny') {
+  async respondApproval(
+    lane: RuntimeLane,
+    approvalId: string,
+    decision: 'approve' | 'deny',
+    rememberForSession = false,
+  ) {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     if (!(await runtime.conversation(key))) return false;
-    return runtime.commitConversation(key, async (tx, conversationId) => {
+    const delivery = await runtime.commitConversation(key, async (tx, conversationId) => {
       const pending = await tx.doc(PiPendingApprovalsDoc, conversationId);
       const item = Object.hasOwn(pending.items, approvalId) ? pending.items[approvalId] : undefined;
-      if (!item) return false;
+      if (!item || (rememberForSession && (decision !== 'approve' || !item.sessionApprovalKey)))
+        return false;
       const live = await tx.doc(LiveDoc, conversationId);
       if (!hasLiveTool(live, item.toolCallId, item.taskId)) {
         delete pending.items[approvalId];
         return false;
       }
+      const approvedRange =
+        decision === 'approve' && approvedHistoryRange(item.toolRef, item.input);
       const result = await tx.signal(item.taskId as TaskId, ToolApprovalSignal, item.key, {
         decision,
+        ...(approvedRange ? { approvedRange } : {}),
         ...(item.executionSettingsKey !== undefined
           ? { executionSettingsKey: item.executionSettingsKey }
           : {}),
@@ -1116,8 +1130,15 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       // Remove inside the same transaction so a crash after signal persistence never re-prompts
       // or admits an opposite second decision as a duplicate.
       delete pending.items[approvalId];
-      return result === 'delivered';
+      return result === 'delivered' ? { scope: item.sessionApprovalKey } : false;
     });
+    if (!delivery) return false;
+    if (rememberForSession && delivery.scope && this.runtime === runtime) {
+      const grants = this.sessionApprovals.get(key) ?? new Set<string>();
+      grants.add(delivery.scope);
+      this.sessionApprovals.set(key, grants);
+    }
+    return true;
   }
 
   async respondQuestion(
@@ -1195,6 +1216,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
     await this.rebinding(lane, () => runtime.retireSession(key));
     this.taskPayloadLimits.delete(key);
+    this.sessionApprovals.delete(key);
     this.autoCoordinator.deleteLane(key);
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
@@ -1412,6 +1434,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     );
     const models = this.models;
     const extension = createPiDurableToolExtension({
+      hasSessionApproval: (scope) => this.sessionApprovals.get(key)?.has(scope) ?? false,
       name: `cherry.capabilities:${key}`,
       registerCodemodeTasks: false,
       acceptsImages:
@@ -1904,6 +1927,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const fitImages = this.registry.snapshot().extension('fit-images');
     const compaction =
       configuration.kind === 'image' ? { enabled: false } : configuration.compaction;
+    const previousModel = this.configurations.get(key)?.model;
+    if (
+      previousModel?.providerId !== configuration.model.providerId ||
+      previousModel.modelId !== configuration.model.modelId
+    )
+      this.sessionApprovals.delete(key);
     this.configurations.set(key, configuration);
     return {
       model: {

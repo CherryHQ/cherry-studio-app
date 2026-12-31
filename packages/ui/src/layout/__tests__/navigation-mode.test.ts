@@ -7,6 +7,28 @@ import { resolveMasterColumnWidth, resolveNavigationShellMode } from '../navigat
 
 const { DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT } = dockMetrics;
 describe('resolveNavigationShellMode', () => {
+  test.each([
+    ['left', 0, 'vertical-rail'],
+    ['right', 0, 'vertical-rail'],
+    ['none', 86, 'compact-dock'],
+  ] as const)(
+    'uses the reported %s edge even with a stale %i pt inset',
+    (systemBarSide, insetRight, expected) => {
+      expect(
+        resolveNavigationShellMode({
+          fold: null,
+          height: 678,
+          insetLeft: 0,
+          insetRight,
+          insetTop: 0,
+          width: 466,
+          systemBarSide,
+          windowClass: 'compact',
+        }),
+      ).toBe(expected);
+    },
+  );
+
   test('selects compact-dock on standard phones and narrow windows', () => {
     expect(
       resolveNavigationShellMode({

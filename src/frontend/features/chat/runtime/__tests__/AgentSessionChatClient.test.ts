@@ -48,6 +48,44 @@ function snapshot(): AgentSessionSnapshot {
   };
 }
 
+test('sends a scope opt-in only with an explicit local session choice', async () => {
+  const protocol = protocolWithObservation(async () => ({
+    snapshot: {
+      ...snapshot(),
+      pendingApprovals: [
+        {
+          sessionId: 'session-1',
+          id: 'approval',
+          turnId: 'turn',
+          toolCallId: 'call',
+          status: 'pending',
+          toolRef: { source: 'builtin', capabilityId: 'run_workspace' },
+          displayName: 'Run',
+          input: { action: 'npm', args: ['example'] },
+          canRemember: true,
+        },
+      ],
+    },
+    unsubscribe() {},
+  }));
+  const client = new AgentSessionChatClient(protocol);
+  const unsubscribe = client.subscribe('session-1', () => {});
+  try {
+    await client.observe('session-1');
+    await client.respondApproval('session-1', 'approval', 'approve', true);
+    expect(protocol.respondApproval).toHaveBeenCalledWith({
+      sessionId: 'session-1',
+      turnId: 'turn',
+      approvalId: 'approval',
+      decision: 'approve',
+      rememberForSession: true,
+    });
+  } finally {
+    unsubscribe();
+    client.dispose();
+  }
+});
+
 test('restores context usage and applies idle compaction updates without message events', async () => {
   let listener!: (event: AgentEvent) => void;
   const protocol = protocolWithObservation(

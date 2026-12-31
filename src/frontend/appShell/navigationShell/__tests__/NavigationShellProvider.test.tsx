@@ -134,7 +134,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
   isAcross: () => false,
-  useFoldRegionLayout: () => (mockFold ? { fold: mockFold } : null),
+  useWindowFoldRegion: () => mockFold,
   useWindowClass: () => mockWindowClass,
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({

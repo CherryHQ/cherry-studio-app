@@ -112,6 +112,10 @@ function fixture() {
     updateServer,
     importPreset,
     listTools,
+    disableModel() {
+      installed = true;
+      model = { ...selected, isEnabled: false };
+    },
     authorize() {
       authorized = true;
     },
@@ -223,6 +227,87 @@ test.each([
   const f = fixture();
   await expect(f.request({ kind: 'mcp', target })).rejects.toThrow();
   expect(f.probe).not.toHaveBeenCalled();
+});
+
+test('does not collect a key or silently enable an explicitly disabled model', async () => {
+  const f = fixture();
+  f.disableModel();
+  const approval = await f.request(choice);
+  expect(await f.setup.inspect(approval)).toEqual({
+    type: 'model-unavailable',
+    reason: 'disabled',
+  });
+  await expect(f.setup.configureProvider(approval, signal, secret)).rejects.toThrow();
+  expect(f.addKey).not.toHaveBeenCalled();
+  expect(f.enable).not.toHaveBeenCalled();
+  expect(f.pull).not.toHaveBeenCalled();
+  expect(await f.setup.receipt(choice, signal)).toMatchObject({
+    status: 'not_connected',
+    reason: 'model_disabled',
+  });
+});
+
+test('a successful catalog pull without the requested model offers a new selection, never a fallback model', async () => {
+  const f = fixture();
+  const missing = { ...choice, model_id: 'not-in-catalog' };
+  const approval = await f.request(missing);
+  await expect(f.setup.configureProvider(approval, signal, secret)).resolves.toBe(
+    'model-unavailable',
+  );
+  const result = await f.setup.receipt(missing, signal);
+  expect(result).toMatchObject({
+    status: 'not_connected',
+    reason: 'model_unavailable',
+    model_id: missing.model_id,
+  });
+  expect(JSON.stringify(result)).not.toContain(secret);
+  expect(f.reconcile).not.toHaveBeenCalled();
+  expect(f.enable).not.toHaveBeenCalled();
+  expect(f.addKey).toHaveBeenCalledTimes(1);
+  const next = await f.request(choice);
+  await f.setup.configureProvider(next, signal);
+  expect(await f.setup.inspect(next)).toEqual({ type: 'ready' });
+  expect(f.addKey).toHaveBeenCalledTimes(1);
+});
+
+test('uses the model list identifier once and rejects an id from another provider', async () => {
+  const f = fixture();
+  const qualified = { ...choice, model_id: 'deepseek::chosen' };
+  const approval = await f.request(qualified);
+  expect(approval.plan.modelId).toBe('chosen');
+  await f.setup.configureProvider(approval, signal, secret);
+  expect(f.reconcile).toHaveBeenCalledWith('deepseek', { toAdd: [selected] });
+  expect(await f.setup.receipt(qualified, signal)).toMatchObject({
+    status: 'configured',
+    model_id: 'chosen',
+  });
+  await expect(f.request({ ...choice, model_id: 'other::chosen' })).rejects.toThrow();
+});
+
+test('keeps distinct MCP paths on one host separate for both authorization and saving', async () => {
+  const f = fixture();
+  for (const name of ['tools.example', 'tools.example (2)']) {
+    f.servers.push({
+      id: name,
+      name,
+      endpointUrl: endpoint + '/' + encodeURIComponent(name),
+      origin: 'remote',
+    } as McpServer);
+  }
+  const approval = await f.request({ kind: 'mcp', target: endpoint });
+  expect(approval.plan.name).toBe('tools.example (3)');
+  await f.setup.beginMcpLogin(approval, signal);
+  expect(f.beginOAuth).toHaveBeenCalledWith(
+    expect.objectContaining({ name: approval.plan.name, endpointUrl: endpoint }),
+    expect.objectContaining({ check: expect.any(Function) }),
+  );
+  await f.setup.connectMcp(approval, signal);
+  expect(f.createServer).toHaveBeenCalledWith(
+    expect.objectContaining({ name: approval.plan.name, endpointUrl: endpoint }),
+    expect.any(Function),
+  );
+  expect(f.updateServer).not.toHaveBeenCalled();
+  expect((await f.request({ kind: 'mcp', target: endpoint })).plan.name).toBe(approval.plan.name);
 });
 
 test('private MCP input reaches only the verified endpoint, and its response cannot enter a receipt', async () => {

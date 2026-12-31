@@ -427,6 +427,7 @@ export type RuntimeInputParent = {
 export type RuntimeQueueSelection = { from: string; to: string };
 
 export type RuntimePendingApproval = {
+  canRemember?: boolean;
   id: string;
   turnId: string;
   requestId: string;
@@ -622,6 +623,7 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     approvalId: string,
     decision: 'approve' | 'deny',
+    rememberForSession?: boolean,
   ): Promise<boolean>;
   respondQuestion?(
     lane: RuntimeLane,

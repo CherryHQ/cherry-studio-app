@@ -85,6 +85,47 @@ describe('application tools', () => {
     expect(() => timeRange({ through: '2026-12-31', period: 'last_week' }, 'all', now)).toThrow();
   });
 
+  test('history searches and reads stay within the approved day across midnight', async () => {
+    const searchVisible = jest.fn(async () => ({ items: [] }));
+    const listByCursor = jest.fn(async () => ({ items: [] }));
+    const tools = createHistoryTools(
+      context({
+        sessions: { listForTools: async () => ({ items: [{ id: 'here' }] }) },
+        search: { searchVisible },
+        messages: { listByCursor },
+      }),
+    );
+    const input = { session_id: 'current', period: 'yesterday' };
+    const now = new Date(2026, 11, 31, 23, 58);
+    const { range, from, before } = timeRange({ period: 'yesterday' }, 'all', now);
+    jest.useFakeTimers({ now });
+    try {
+      for (const tool of tools) {
+        jest.setSystemTime(now);
+        expect(await tool.prepareApproval!(input)).toMatchObject(range);
+        jest.setSystemTime(new Date(2027, 0, 1, 0, 1));
+        const result = await tool.execute({
+          input,
+          approvedRange: range,
+          signal: new AbortController().signal,
+          toolCallId: 'history',
+          turnId: 'turn',
+        });
+        expect(result.value).toMatchObject({ range });
+      }
+      expect(searchVisible).toHaveBeenCalledWith(
+        expect.objectContaining({ createdAtFrom: range.from, before }),
+        expect.anything(),
+      );
+      expect(listByCursor).toHaveBeenCalledWith('here', expect.anything(), expect.anything(), {
+        from,
+        before,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('previews do not touch chat text, exact reads reject stale anchors and never return private parts', async () => {
     const at = '2026-12-29T00:00:00.000Z';
     const row = {

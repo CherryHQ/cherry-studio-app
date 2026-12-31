@@ -1,5 +1,6 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { ScrollInteractionBoundary, ShortcutGrid } from '@cherrystudio/ui/components';
+import { useVerticalBarRegion } from '@cherrystudio/ui/layout';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
@@ -71,7 +72,9 @@ export function MoreScreen() {
   const modules = useMemo(() => resolveMoreModules(pinnedTabs), [pinnedTabs]);
   const hasVerticalFold = Boolean(fold && !isAcross(fold));
   const isWideUnfolded = windowClass === 'wide' && !hasVerticalFold;
-  const trailingClearance = shellMode === 'vertical-rail' ? VERTICAL_RAIL_WIDTH : 0;
+  const bar = useVerticalBarRegion();
+  const railClearance =
+    shellMode === 'vertical-rail' ? (bar ? bar.width + bar.offset : VERTICAL_RAIL_WIDTH) : 0;
   const isDockFull = pinnedTabs.length >= MAX_MIDDLE_TABS;
   const hint = isDockFull ? t('navigation.moreHintFull') : t('navigation.moreHint');
 
@@ -102,7 +105,8 @@ export function MoreScreen() {
             maxColumns={hasVerticalFold ? 2 : 3}
             scrollEnabled={!dragState && !armedCardId}
             scrollHandlers={scrollHandlers}
-            trailingClearance={trailingClearance}
+            leadingClearance={bar?.side === 'left' ? railClearance : 0}
+            trailingClearance={bar?.side === 'left' ? 0 : railClearance}
             wide={isWideUnfolded}
           >
             {modules.map((id) => (

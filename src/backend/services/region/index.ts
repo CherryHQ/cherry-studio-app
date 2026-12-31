@@ -4,4 +4,8 @@ export {
   ConfigServiceHttpsEndpointSchema,
   type NetworkRegion,
 } from './configServiceResolve';
-export { repositorySourceOrder, type RepositorySource } from './repositorySourceOrder';
+export {
+  regionalOrder,
+  repositorySourceOrder,
+  type RepositorySource,
+} from './repositorySourceOrder';

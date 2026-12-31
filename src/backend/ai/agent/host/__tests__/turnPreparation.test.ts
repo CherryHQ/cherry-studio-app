@@ -1153,13 +1153,26 @@ describe('turn preparation', () => {
       const harness = createHarness();
       if (modelSource !== 'agent')
         harness.getSession.mockResolvedValue({ ...SESSION, model: modelId });
-      await prepareTurn(
+      const plan = await prepareTurn(
         harness.dependencies,
         { ...textInput(), ...(modelSource === 'turn' ? { modelId } : {}) },
         new AbortController().signal,
       );
       expect(harness.getSystemTools).toHaveBeenCalledWith(
         expect.objectContaining({ model: BASE_MODEL, modelSource }),
+      );
+      expect(plan.modelSource).toBe(modelSource);
+      await prepareDurableTurn(
+        harness.dependencies,
+        { ...textInput(), modelId },
+        [],
+        new AbortController().signal,
+        { modelSource: plan.modelSource },
+        null,
+        { recovering: true },
+      );
+      expect(harness.getSystemTools).toHaveBeenLastCalledWith(
+        expect.objectContaining({ modelSource }),
       );
     },
   );
@@ -1185,6 +1198,7 @@ describe('turn preparation', () => {
     const plan = await prepareTurn(harness.dependencies, input, new AbortController().signal);
 
     expect(harness.getSystemTools).toHaveBeenCalledWith({
+      workspaceTargets: new Map(),
       workspaceFolderId: null,
       sessionId: SESSION_ID,
       agentId: AGENT.id,
@@ -1305,6 +1319,20 @@ describe('turn preparation', () => {
 
     // The Agent runs in auto mode, but a consent-bearing ask must survive it.
     expect(plan.tools.map((tool) => tool.approval)).toEqual(['ask', 'deny', 'auto']);
+  });
+
+  test('only hints at selecting a local project on supported, interactive turns without a folder', async () => {
+    const h = createHarness();
+    const supported = jest.fn(() => true);
+    h.dependencies.systemCapabilities.supportsWorkspace = supported;
+    const prepare = (scope = {}) =>
+      prepareTurn(h.dependencies, textInput(), new AbortController().signal, undefined, scope);
+    expect((await prepare()).canSelectWorkspace).toBe(true);
+    expect((await prepare({ workspaceFolderId: 'folder' })).canSelectWorkspace).toBeUndefined();
+    expect((await prepare({ readOnlyTools: true })).canSelectWorkspace).toBeUndefined();
+    expect(supported).toHaveBeenCalledTimes(1);
+    supported.mockReturnValue(false);
+    expect((await prepare()).canSelectWorkspace).toBeUndefined();
   });
 
   test('tool availability is independent of the spelling or language of a request', async () => {

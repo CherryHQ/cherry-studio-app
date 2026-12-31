@@ -40,15 +40,7 @@ export async function requireWorkspaceDestination(
   throw DataApiErrorFactory.conflict("The destination moved outside this turn's workspace.");
 }
 
-export async function availableLibraryName(
-  db: Database,
-  folderId: string | null,
-  requestedName: string,
-  options: { excludeId?: string; suffix?: boolean; allowRootDuplicates?: boolean } = {},
-): Promise<string> {
-  const name = SafeNameSchema.parse(requestedName.normalize('NFC').trim());
-  await requireActiveFolder(db, folderId);
-  if (folderId === null && options.allowRootDuplicates) return name;
+async function siblingNames(db: Database, folderId: string | null, excludeId?: string) {
   const folders = await db
     .select({ id: fileFolderTable.id, name: fileFolderTable.name })
     .from(fileFolderTable)
@@ -71,12 +63,38 @@ export async function availableLibraryName(
         isNull(libraryFileTable.deletedAt),
       ),
     );
-  const names = new Set(
+  return new Set(
     [...folders, ...files]
-      .filter((item) => item.id !== options.excludeId)
+      .filter((item) => item.id !== excludeId)
       .map((item) => fileNameKey(item.name)),
   );
-  if (!names.has(fileNameKey(name))) return name;
+}
+
+export async function availableLibraryName(
+  db: Database,
+  folderId: string | null,
+  requestedName: string,
+  options: {
+    excludeId?: string;
+    suffix?: boolean;
+    allowRootDuplicates?: boolean;
+    reservations?: Map<string, Set<string>>;
+  } = {},
+): Promise<string> {
+  const name = SafeNameSchema.parse(requestedName.normalize('NFC').trim());
+  await requireActiveFolder(db, folderId);
+  if (folderId === null && options.allowRootDuplicates) return name;
+  // The workspace transaction is the only writer. Load siblings once per parent.
+  const reservations =
+    folderId && !options.excludeId && !options.suffix ? options.reservations : undefined;
+  const names =
+    (folderId && reservations?.get(folderId)) ||
+    (await siblingNames(db, folderId, options.excludeId));
+  const key = fileNameKey(name);
+  if (!names.has(key)) {
+    if (folderId && reservations) reservations.set(folderId, names.add(key));
+    return name;
+  }
   if (!options.suffix)
     throw DataApiErrorFactory.conflict('A file or folder already has that name.');
   const extension = filenameExtension(name);
@@ -103,6 +121,7 @@ export async function placeLibraryVersion(
   tx: Database,
   entry: { id: string; filename: string },
   placement: FilePlacement,
+  reservations?: Map<string, Set<string>>,
 ): Promise<{ id: string; name: string }> {
   if (placement.baseFileEntryId) {
     const [source] = await tx
@@ -141,6 +160,7 @@ export async function placeLibraryVersion(
   const name = await availableLibraryName(tx, folderId, entry.filename, {
     suffix: !placement.conflictIfExists,
     allowRootDuplicates: !placement.conflictIfExists,
+    reservations,
   });
   const [file] = await tx
     .insert(libraryFileTable)

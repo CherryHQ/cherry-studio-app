@@ -219,6 +219,41 @@ describe('dockPresentation', () => {
     },
   );
 
+  it('shows the captured project and quotes literal Linux arguments in manual approval', () => {
+    const request = {
+      approvalId: 'run',
+      displayName: 'Linux',
+      toolName: 'run_workspace',
+      input: { projectName: 'Game', action: 'run', args: ['node', 'build game.mjs'] },
+    };
+    expect(
+      summarizeToolApproval(
+        {
+          ...request,
+          input: {
+            ...request.input,
+            destination: 'Search repositories',
+            connection: { name: 'github:search_repositories', input: '{"query":"game"}' },
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      text: 'Search repositories · github:search_repositories · {"query":"game"}\nnode "build game.mjs"',
+    });
+    expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(/^Game · /);
+    expect(summarizeToolApproval(request, identityT)).toMatchObject({
+      kind: 'code',
+      text: 'node "build game.mjs"',
+    });
+    expect(
+      summarizeToolApproval(
+        { ...request, input: { action: 'npm', args: ['is-number@7'] } },
+        identityT,
+      ),
+    ).toMatchObject({ text: 'npm install is-number@7' });
+  });
+
   it('summarizes local and dispatch tool approvals cleanly', () => {
     const commandApproval: PendingToolApproval = {
       approvalId: 'a1',
@@ -439,6 +474,29 @@ describe('application approvals', () => {
     expect(JSON.stringify(p)).not.toContain('secret');
     expect(preview('history_read', data)?.note).toBe('chat.application.shareMessages');
   });
+  test('keeps the displayed day in the approval time zone after restoring the device', () => {
+    const range = { from: '2026-04-04T16:00:00.000Z', through: '2026-04-05T15:59:59.999Z' };
+    const dates = (time_zone: string) =>
+      preview('history_read', { ...range, time_zone })?.rows.find(
+        (row) => row.label === 'aiUsage.timeRange',
+      )?.value;
+    expect(dates('Asia/Shanghai')).toBe('Apr 5, 2026');
+    expect(dates('UTC')).toBe('Apr 4, 2026 – Apr 5, 2026');
+  });
+  test.each(['history_search', 'history_read'])(
+    'shows the inclusive upper date alone for %s without a fabricated start date',
+    (name) => {
+      const data = { from: new Date(0).toISOString(), through: '2026-03-15T12:00:00Z' };
+      const row = preview(name, { ...data, through_only: true })?.rows.find(
+        (row) => row.label === 'aiUsage.timeRange',
+      );
+      expect(row?.value).toContain('2026');
+      expect(row?.value).not.toMatch(/1970|1969/);
+      expect(preview(name, data)?.rows.some((row) => row.label === 'aiUsage.timeRange')).toBe(
+        false,
+      );
+    },
+  );
   test('keeps prompts out of the rows, preserves policy consequences and does not invent old values', () => {
     const p = preview('agent_update', {
       agent_id: 'current',

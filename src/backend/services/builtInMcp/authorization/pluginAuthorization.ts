@@ -30,7 +30,7 @@ export interface PluginAuthorizationStore {
 export interface PluginAuthorizationRuntime {
   readonly attemptSignal: AbortSignal;
   getState(): Promise<PluginAuthorizationState>;
-  begin(): Promise<PluginAuthorizationState>;
+  begin(owner?: AbortSignal): Promise<PluginAuthorizationState>;
   poll?(attemptId: string): Promise<PluginAuthorizationState>;
   receiveCallback?(attemptId: string, url: string): Promise<PluginAuthorizationState>;
   confirm?(attemptId: string): Promise<PluginAuthorizationState>;
@@ -63,6 +63,7 @@ export interface PluginAuthorizationRuntime {
 export function createPluginAuthorizationLifetime() {
   const lifetime = new AbortController();
   let attempt = new AbortController();
+  let releaseOwner: (() => void) | undefined;
   let renewal = new AbortController();
 
   function nextGeneration() {
@@ -79,7 +80,21 @@ export function createPluginAuthorizationLifetime() {
     get renewalSignal() {
       return renewal.signal;
     },
+    // Only a newly started attempt belongs to its caller. Observers may attach and detach freely.
+    bindAttempt(owner: AbortSignal | undefined, cancel: () => Promise<unknown>) {
+      owner?.throwIfAborted();
+      releaseOwner?.();
+      releaseOwner = undefined;
+      if (!owner) return;
+      const abort = () => {
+        void cancel().catch(() => {});
+      };
+      owner.addEventListener('abort', abort, { once: true });
+      releaseOwner = () => owner.removeEventListener('abort', abort);
+    },
     interruptAttempt() {
+      releaseOwner?.();
+      releaseOwner = undefined;
       attempt.abort();
       attempt = nextGeneration();
     },
@@ -88,6 +103,8 @@ export function createPluginAuthorizationLifetime() {
       renewal = nextGeneration();
     },
     stop(order: 'lifetime-first' | 'lifetime-last' = 'lifetime-last') {
+      releaseOwner?.();
+      releaseOwner = undefined;
       if (order === 'lifetime-first') lifetime.abort();
       attempt.abort();
       renewal.abort();

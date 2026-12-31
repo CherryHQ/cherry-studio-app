@@ -551,7 +551,11 @@ export class PiDurableObserver {
         this.runtime.snapshotDocument(PiPendingQuestionsDoc, conversationId),
       ]);
       this.approvals = Object.entries(approvals?.items ?? {})
-        .map(([id, { key: _key, ...item }]) => ({ id, ...item }))
+        .map(([id, { key: _key, sessionApprovalKey, ...item }]) => ({
+          id,
+          ...item,
+          ...(sessionApprovalKey ? { canRemember: true } : {}),
+        }))
         .sort((a, b) => a.requestedAt - b.requestedAt || a.id.localeCompare(b.id));
       this.questions = Object.values(questions?.items ?? {})
         .map(({ key: _key, ...item }) => item)

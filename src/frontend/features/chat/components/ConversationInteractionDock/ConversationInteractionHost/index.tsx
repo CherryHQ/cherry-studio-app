@@ -567,11 +567,17 @@ function ActiveConversationInteractionOverlay({
     approvalInput.isSuccess;
   const canApproveLocal = !healthDataSharing || Boolean(recipient.data);
 
-  const handleLocalApprovalRespond = async ({ approvalId, approved }: ToolApprovalRespondInput) => {
+  const handleLocalApprovalRespond = async ({
+    approvalId,
+    approved,
+    rememberForSession,
+  }: ToolApprovalRespondInput) => {
     if (!canRespondApproval || approvalInteraction?.id !== approvalId) return;
-    const result = await approvalInteraction.respond!.execute({
-      kind: approved ? 'approve' : 'deny',
-    });
+    const result = await approvalInteraction.respond!.execute(
+      approved
+        ? { kind: 'approve', ...(rememberForSession ? { rememberForSession } : {}) }
+        : { kind: 'deny' },
+    );
     if (result.state === 'pending') {
       const key = interactionKeyOf(approvalInteraction) ?? approvalInteraction.id;
       setPendingSubmission({
@@ -651,6 +657,7 @@ function ActiveConversationInteractionOverlay({
           : undefined,
         input: approvalInput.data?.kind === 'json' ? approvalInput.data.value : undefined,
         toolName: approvalInteraction.toolName,
+        canRemember: approvalInteraction.canRemember,
       }
     : undefined;
   const localApprovalTitle = localApproval

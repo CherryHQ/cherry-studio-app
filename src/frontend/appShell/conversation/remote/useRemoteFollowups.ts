@@ -42,14 +42,23 @@ export function useRemoteFollowups(
 
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
   const firstPage = query.data?.pages[0];
+  const isCompleteSnapshot = Boolean(
+    active && !query.isPlaceholderData && !query.isLoading && !query.hasNextPage && firstPage,
+  );
 
   return {
     ...query,
     items,
-    queueRevision: firstPage?.queueRevision ?? revision,
-    paused: firstPage?.paused,
-    canPause: firstPage?.canPause,
     canSteer: firstPage?.canSteer,
+    isCompleteSnapshot,
     isLoading: active && query.isLoading,
+    isLoadMoreError: Boolean(
+      active && query.isFetchNextPageError && query.hasNextPage && items.length > 0,
+    ),
+    isRefreshError: Boolean(
+      active &&
+      items.length > 0 &&
+      (query.isRefetchError || (query.isError && !query.isFetchNextPageError)),
+    ),
   };
 }

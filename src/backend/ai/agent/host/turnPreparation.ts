@@ -87,6 +87,7 @@ import {
   restoreLoadedWorkflows,
   type PluginWorkflow,
 } from '../tools/workflow';
+import { bindWorkspaceTargets } from '../tools/workspace/connections';
 import type { ApprovedOperationRead } from '../tools/workspaceFileAccess';
 import type { AgentDefinition, AgentDefinitionSource } from './agentDefinitions';
 import type { CloudAutoPolicyPort } from './agentHostTypes';
@@ -186,10 +187,12 @@ export type TurnPreparationDependencies = {
 
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
+  modelSource?: 'turn' | 'session' | 'agent';
   agent: AgentDefinition;
   autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
   workspaceFolderId?: string;
+  canSelectWorkspace?: boolean;
   documentParserMode: DocumentParserMode;
   /** False only for a truly empty Session; drives first-message auto-naming. */
   hasMessages: boolean;
@@ -304,6 +307,7 @@ function createTurnUsageAttribution(agent: AgentDefinition): TurnUsageAttributio
  * Session's selected leaf. A multi-model answer limits its tools to reads.
  */
 export type TurnScope = {
+  modelSource?: TurnPlan['modelSource'];
   through?: string | null;
   /** A delegated turn inherits the originating workspace, including an explicit unbound workspace. */
   workspaceFolderId?: string | null;
@@ -798,6 +802,7 @@ export async function prepareQueuedTurn(
   const documentParserMode = dependencies.documentParserMode();
   const basePlan = {
     agent,
+    modelSource: overrides.modelSource,
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: true,
@@ -924,6 +929,7 @@ export async function prepareResolvedTurn(
   contextTokensStale = false,
 ): Promise<TurnPlan> {
   const overrides = resolveTurnOverrides(parsed, session, configuredAgent);
+  const modelSource = scope.recovering ? scope.modelSource : overrides.modelSource;
   const agent = applyTurnOverrides(configuredAgent, overrides);
   if (
     scope.readOnlyTools &&
@@ -1040,6 +1046,7 @@ export async function prepareResolvedTurn(
   // All other changes wait for the next turn. The catalog closes over
   // this turn's resource ledger, never a global file surface. System capability
   // resolution remains optional; configured MCP binding resolution fails closed.
+  const workspaceTargets = new Map<string, RuntimeTool>();
   let systemTools: readonly RuntimeTool[] = [];
   let configuredTools: readonly RuntimeTool[] = [];
   let discoveredNamespaces: readonly RuntimeMcpNamespace[] = [];
@@ -1087,6 +1094,7 @@ export async function prepareResolvedTurn(
             });
         systemTools = await raceAbort(
           dependencies.systemCapabilities.getTools({
+            workspaceTargets,
             sessionId: parsed.sessionId,
             workspaceFolderId: session.workspaceFolderId ?? null,
             agentId: agent.id,
@@ -1096,7 +1104,7 @@ export async function prepareResolvedTurn(
             approvedLibraryReads,
             askUser: dependencies.askUser,
             model: agent.model,
-            modelSource: parsed.modelId ? 'turn' : overrides.modelId ? 'session' : 'agent',
+            modelSource,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
             resources,
             dispatchedDesktopSessions,
@@ -1328,6 +1336,7 @@ export async function prepareResolvedTurn(
       ...new Set([...inheritedLoads, ...inheritedWorkflowIds, ...ownLoads]),
     ]);
   }
+  bindWorkspaceTargets(workspaceTargets, tools, pluginGuides);
   const hasSubagentHistory =
     policy.canUseSubagents && dependencies.store.subagents?.list
       ? (await raceAbort(dependencies.store.subagents.list(parsed.sessionId), signal)).length > 0
@@ -1407,6 +1416,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    modelSource,
     ...(autoRouting ? { autoRouting } : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
@@ -1433,6 +1443,14 @@ export async function prepareResolvedTurn(
     mcpNamespaces,
     webTools,
     toolDiscoveryWarnings,
+    ...(policy.canUseStandardTools &&
+    !scope.delegated &&
+    !scope.readOnlyTools &&
+    !session.workspaceFolderId &&
+    systemTools.length &&
+    dependencies.systemCapabilities?.supportsWorkspace?.()
+      ? { canSelectWorkspace: true }
+      : {}),
     userParts,
     pluginGuides,
     workflowInstructions,
@@ -1462,8 +1480,14 @@ function resolveTurnOverrides(
   if (allowedModelIds && !allowedModelIds.includes(resolvedModelId)) {
     fail('CAPABILITY_UNSUPPORTED', `Model is not in the Agent's allowed pool: ${resolvedModelId}`);
   }
+  const modelSource: TurnPlan['modelSource'] = parsed.modelId
+    ? 'turn'
+    : sessionModel
+      ? 'session'
+      : 'agent';
   return {
     modelId: overrideModelId,
+    modelSource,
     reasoningEffort:
       !parsed.reasoningEffortModelId || parsed.reasoningEffortModelId === resolvedModelId
         ? parsed.reasoningEffort

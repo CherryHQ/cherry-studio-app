@@ -6,9 +6,11 @@ export type PendingToolApproval = {
   displayName: string;
   mcp?: ConversationInteraction['localMcp'] & { serverName: string };
   toolName?: string;
+  canRemember?: boolean;
 };
 
 export type ToolApprovalRespondInput = {
   approvalId: string;
   approved: boolean;
+  rememberForSession?: true;
 };

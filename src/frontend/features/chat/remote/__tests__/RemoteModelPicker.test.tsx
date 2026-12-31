@@ -898,10 +898,8 @@ test('RemoteComposer enqueues follow-ups while running when desktop supports fol
         followupActions={{
           enqueue,
           steer: noopAction,
-          edit: noopAction,
           reorder: noopAction,
           withdraw: noopAction,
-          setPaused: noopAction,
         }}
         followupsSummary={{
           revision: '1',

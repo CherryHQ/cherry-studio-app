@@ -205,7 +205,7 @@ describe('useInteractiveConnect', () => {
   });
 
   it('finishes an embedded connection in its original task without navigating to settings', async () => {
-    task = { check: jest.fn(), connected: jest.fn() };
+    task = { signal: new AbortController().signal, check: jest.fn(), connected: jest.fn() };
     mount();
     await act(async () => {
       emit({
@@ -220,8 +220,27 @@ describe('useInteractiveConnect', () => {
     expect(mockDismissTo).not.toHaveBeenCalled();
   });
 
+  it('binds a new login to the explicit cancellation of its chat decision', async () => {
+    const owner = new AbortController();
+    task = { signal: owner.signal, check: jest.fn(), connected: jest.fn() };
+    mount();
+    await act(async () => {
+      await hook.begin();
+    });
+    expect(mockAuthorization.begin).toHaveBeenCalledWith('dingtalk', 'dingtalk_user', owner.signal);
+    owner.abort();
+    await act(async () => {
+      await hook.begin();
+    });
+    expect(mockAuthorization.begin).toHaveBeenCalledTimes(1);
+  });
+
   it('does not start plugin authorization from an expired decision', async () => {
-    task = { check: jest.fn().mockRejectedValue(new Error('expired')), connected: jest.fn() };
+    task = {
+      signal: new AbortController().signal,
+      check: jest.fn().mockRejectedValue(new Error('expired')),
+      connected: jest.fn(),
+    };
     mount();
     await act(async () => {
       await hook.begin();

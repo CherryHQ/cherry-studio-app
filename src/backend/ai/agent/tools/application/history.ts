@@ -1,5 +1,6 @@
 import * as z from 'zod';
 
+import type { RuntimeToolCall } from '../../runtime';
 import { rangeFields, timeRange } from './timeRange';
 import { type ApplicationContext, appTool, current, identifier, page } from './tool';
 
@@ -42,6 +43,14 @@ const readSchema = z
     'Choose an exact message or a time window, not both.',
   );
 
+function historyRange(
+  input: Parameters<typeof timeRange>[0],
+  range: RuntimeToolCall['approvedRange'],
+) {
+  if (!range) return timeRange(input, 'all');
+  return { from: Date.parse(range.from), before: Date.parse(range.through) + 1, range };
+}
+
 export function createHistoryTools(ctx: ApplicationContext) {
   const { services } = ctx;
   return [
@@ -49,8 +58,8 @@ export function createHistoryTools(ctx: ApplicationContext) {
       'history_search',
       'Search visible Cherry chat messages by keywords or local dates. Use current for the current session/Agent, omit both for all visible sessions. Check next_cursor even for empty pages.',
       searchSchema,
-      async (input, signal) => {
-        const { from, before, range } = timeRange(input, 'all');
+      async (input, signal, approvedRange) => {
+        const { from, before, range } = historyRange(input, approvedRange);
         const result = await services.search.searchVisible(
           {
             q: input.query ?? '',
@@ -83,6 +92,7 @@ export function createHistoryTools(ctx: ApplicationContext) {
         preview: async (input) => ({
           ...input,
           ...timeRange(input, 'all').range,
+          ...(input.through && !input.from ? { through_only: true } : {}),
           scope: input.session_id ?? input.agent_id ?? 'all_visible_chats',
           shared_with_model: 'matching_message_excerpts',
         }),
@@ -92,13 +102,13 @@ export function createHistoryTools(ctx: ApplicationContext) {
       'history_read',
       'Read visible conversation text around one exact message or in a date window. Only read context needed to answer. Use history_search for candidates.',
       readSchema,
-      async (input, signal) => {
+      async (input, signal, approvedRange) => {
         const id = current(input.session_id, ctx.sessionId);
         const session = await services.sessions.listForTools({ id, limit: 1 }, signal);
         if (!session.items.length)
           return { status: 'requires_user_action', reason: 'session_unavailable' };
         const limit = input.offset === undefined ? (input.limit ?? 5) : 1;
-        const { from, before, range } = timeRange(input, 'all');
+        const { from, before, range } = historyRange(input, approvedRange);
         const pageResult = await services.messages.listByCursor(
           id,
           {
@@ -149,6 +159,7 @@ export function createHistoryTools(ctx: ApplicationContext) {
           ...input,
           session_id: current(input.session_id, ctx.sessionId),
           ...(input.message_id ? {} : timeRange(input, 'all').range),
+          ...(input.through && !input.from ? { through_only: true } : {}),
           shared_with_model: 'conversation_text',
         }),
       },

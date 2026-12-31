@@ -4,15 +4,14 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { SidebarColumnProvider, useSidebarColumn } from '../SidebarColumn';
 
 type Route = 'chat' | 'more' | 'secondary';
+const mockCanDock = createContext(false);
 const mockRoute = createContext<Route>('chat');
 const mockSetCollapsed = jest.fn();
 
-const mockUseIsChatFocused = jest.fn(
-  () => jest.requireActual('react').useContext(mockRoute) === 'chat',
-);
+const mockUseIsChatFocused = jest.fn(() => jest.requireActual('react').use(mockRoute) === 'chat');
 
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
-  useIsChatFocused: () => mockUseIsChatFocused(),
+  useIsChatFocused: (enabled = true) => enabled && mockUseIsChatFocused(),
 }));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useOptionalNavigationShellLayout: () => ({ shellMode: 'compact-dock' }),
@@ -22,7 +21,7 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   }),
 }));
 jest.mock('@/frontend/appShell/layout', () => ({
-  useCanDockSidebar: () => false,
+  useCanDockSidebar: () => jest.requireActual('react').useContext(mockCanDock),
   useWindowFoldRegion: () => null,
 }));
 jest.mock('@/frontend/data', () => ({ usePreference: () => [false, mockSetCollapsed] }));
@@ -60,5 +59,30 @@ test('keeps drawer consumers stable across compact root tabs and updates them on
 
   act(() => navigate('secondary'));
   expect(readColumn.mock.calls).toEqual([[{ kind: 'overlay' }], [{ kind: 'inactive' }]]);
+  act(() => renderer.unmount());
+});
+
+test('keeps the same conversation mounted as the sidebar docks and undocks', () => {
+  const mounted = jest.fn(() => '周六');
+  function Draft() {
+    const [text] = useState(mounted);
+    return <>{text}</>;
+  }
+  function Shell({ wide }: { wide: boolean }) {
+    return (
+      <mockCanDock.Provider value={wide}>
+        <SidebarColumnProvider>
+          <Draft />
+        </SidebarColumnProvider>
+      </mockCanDock.Provider>
+    );
+  }
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<Shell wide={false} />);
+  });
+  act(() => renderer.update(<Shell wide />));
+  act(() => renderer.update(<Shell wide={false} />));
+  expect(mounted).toHaveBeenCalledTimes(1);
   act(() => renderer.unmount());
 });

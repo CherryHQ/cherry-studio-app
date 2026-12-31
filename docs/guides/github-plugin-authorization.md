@@ -1,9 +1,35 @@
 # GitHub Plugin Authorization
 
 Cherry uses a publisher-owned **OAuth App** registered on GitHub. The mobile client signs the user
-in, obtains a user access token, and supplies it to GitHub's official hosted MCP service. GitHub
-operations run through MCP. Users do not register an application, install a GitHub App, or select
-an installation's repositories in Cherry.
+in, obtains a user access token, and supplies it to GitHub's official hosted MCP service. The same
+grant can authorize a selected repository in the mobile Linux workspace. Users do not register
+an application, install a GitHub App, or select an installation's repositories in Cherry.
+
+## Git in the Linux workspace
+
+A connected `run_workspace` command reuses the active GitHub grant for one repository.
+The Agent needs the enabled GitHub `get_file_contents` tool for reads and `push_files` for pushes.
+A fetch followed by a push in one command requires both tools on the same account.
+Cherry refreshes a cached GitHub catalog when the app's requested tool list changes. The
+first Git operation using a restored catalog confirms tool availability with the service.
+A requested repository creation goes through the plugin's `create_repository` tool when available.
+Direct Git pushes preserve commit IDs. The temporary Git URL rewrite accepts GitHub HTTPS,
+`git@github.com:` and `ssh://git@github.com/` remotes. Git may print a virtual HTTP URL during
+that command. The saved remote remains unchanged.
+
+The app rebuilds Git smart HTTP requests to `https://github.com`, rechecks the grant and tool,
+and supplies authentication only on that request. The guest cannot select a redirect, forward
+headers, read the access token, or log in arbitrary GitHub CLI programs. Repository access follows
+the current credential. Git streams packs in both directions through Android's OkHttp or
+iOS URLSession. Linux can send a known length or a chunked upload. The app exchanges up to
+64 KiB of binary data per block with the host, with no total pack limit imposed by Cherry.
+The app checks the response status, media type and active grant before releasing the body.
+
+A stalled transfer has an inactivity timeout. A failed stream closes without a successful
+end marker. The command reports an interrupted connection, timeout, rejected grant, upstream
+HTTP status or invalid response type even when Git hides the HTTP error body. Check the remote
+branch before repeating an interrupted push. Git LFS and additional submodule repositories
+require separate handling.
 
 ## Publisher Configuration
 

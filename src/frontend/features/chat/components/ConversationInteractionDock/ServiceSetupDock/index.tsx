@@ -43,7 +43,7 @@ type Props = {
   onRespond(input: ToolApprovalRespondInput): Promise<void>;
 };
 
-type Operation = (signal: AbortSignal) => Promise<void>;
+type Operation = (signal: AbortSignal) => Promise<void | 'model-unavailable'>;
 
 export function ServiceSetupDock({
   approval,
@@ -61,17 +61,20 @@ export function ServiceSetupDock({
   const [step, setStep] = useState<ServiceStep>();
   const [failure, setFailure] = useState<TextKey>();
   const [stopped, setStopped] = useState(false);
+  const [pluginAttempt, setPluginAttempt] = useState(() => new AbortController());
   const { run, abort, isRunning } = useAsyncAction();
   const response = useAsyncAction();
   const respond = (approved: boolean) =>
     response.run(async () => {
       if (!approved) {
+        pluginAttempt.abort();
         abort();
         setStopped(true);
       }
       try {
         await onRespond({ approvalId: approval.approvalId, approved });
       } finally {
+        if (!approved) setPluginAttempt(new AbortController());
         setStopped(false);
       }
     });
@@ -82,9 +85,10 @@ export function ServiceSetupDock({
     void run(async ({ signal, isCurrent }) => {
       setFailure(undefined);
       let error: TextKey | undefined;
+      let missingModel = false;
       if (operation) {
         try {
-          await operation(signal);
+          missingModel = (await operation(signal)) === 'model-unavailable';
         } catch (cause) {
           const reason = cause instanceof ModelPullError ? cause.failure.reasonCode : undefined;
           error =
@@ -97,7 +101,11 @@ export function ServiceSetupDock({
       try {
         const next = await setup.inspect(request);
         if (!isCurrent()) return;
-        setStep(next);
+        setStep(
+          missingModel && next.type === 'provider' && next.authorized
+            ? { type: 'model-unavailable', reason: 'missing' }
+            : next,
+        );
         if (next.type === 'ready') await respond(true);
         else
           setFailure(
@@ -198,6 +206,26 @@ export function ServiceSetupDock({
             onPress={() => advance()}
           />,
         );
+  if (step.type === 'model-unavailable') {
+    return renderCard(
+      <Typography.Description>
+        {t(
+          step.reason === 'disabled'
+            ? 'settings.provider.models.management.disabled'
+            : 'chat.errorPart.reason.modelNotFound',
+        )}{' '}
+        · {request.plan.modelId}
+      </Typography.Description>,
+      <InteractionCard.Action
+        tone="primary"
+        label={t('chat.connection.suggestModels')}
+        onPress={() => void respond(true)}
+        disabled={busy}
+        loading={busy}
+        testID="service-setup-alternatives"
+      />,
+    );
+  }
   if (step.type === 'enable-plugin') {
     return renderCard(
       null,
@@ -215,6 +243,7 @@ export function ServiceSetupDock({
       <PluginConnect
         entry={step.entry}
         task={{
+          signal: pluginAttempt.signal,
           check: async () => {
             const current = await setup.inspect(request);
             if (current.type !== 'plugin') throw new Error('Connection is no longer pending');

@@ -15,6 +15,7 @@ import {
   NavigationShellActionsContext,
 } from '@/frontend/appShell/navigationShell/state';
 import { AssistantMessage, MessageContentProvider } from '@/frontend/components/Message';
+import { PluginConnect } from '@/frontend/components/PluginConnect';
 import type { InteractionForm } from '@/shared/contracts/interaction';
 import { ModelPullError } from '@/shared/contracts/models';
 
@@ -56,6 +57,8 @@ function createComposerExpansionMock() {
 
 let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
+
+const mockRuntimeAvailability = jest.fn(() => ({ status: 'supported', sharedLinux: true }));
 
 const mockChild = {
   id: 'child',
@@ -100,7 +103,8 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
 }));
 jest.mock('@/frontend/data', () => ({
-  useBackendModule: () => mockSetup,
+  useBackendModule: (key: string) =>
+    key === 'runtimePlugins' ? { availability: mockRuntimeAvailability } : mockSetup,
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
@@ -357,7 +361,7 @@ afterEach(async () => {
   queryClient.clear();
 });
 
-function connectionFixture(kind: 'provider' | 'mcp' | 'plugin' = 'provider') {
+function connectionFixture(kind: 'provider' | 'mcp' | 'plugin' = 'provider', modelId?: string) {
   const test = fixture();
   test.update({
     ...test.snapshot,
@@ -376,6 +380,7 @@ function connectionFixture(kind: 'provider' | 'mcp' | 'plugin' = 'provider') {
               sessionId: 'session-1',
               profileId: 'local',
               kind,
+              ...(modelId ? { modelId } : {}),
               ...(kind === 'plugin'
                 ? { name: 'github', target: 'github', destination: 'https://github.com' }
                 : {
@@ -419,6 +424,23 @@ it('submits private input once to the local service and only the decision to the
     JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
   ).not.toContain(value);
 });
+it('preserves a plugin attempt on collapse and aborts it when its chat card is cancelled', async () => {
+  mockSetup.inspect.mockResolvedValue({
+    type: 'plugin',
+    entry: { id: 'github', icon: 'github', authMethods: [] },
+  });
+  const test = connectionFixture('plugin');
+  await renderHost(test);
+  const signal: AbortSignal = renderer.root.findByType(PluginConnect).props.task.signal;
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(signal.aborted).toBe(false);
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(renderer.root.findByType(PluginConnect).props.task.signal).toBe(signal);
+  await act(async () => findPressableByTestID('service-setup-cancel').props.onPress());
+  expect(signal.aborted).toBe(true);
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'deny' }]]);
+});
+
 it('shows the permission summary and lets people read details without resetting private input', async () => {
   mockSetup.inspect.mockResolvedValue({
     type: 'plugin',
@@ -588,6 +610,31 @@ it('keeps a rejected key masked for correction and only approves the successful 
   expect(queryByTestID('service-setup-private')).toHaveLength(0);
 });
 
+it.each(['disabled', 'missing'])(
+  'offers alternatives without another credential or a second write for a %s model',
+  async (reason) => {
+    const test = connectionFixture('provider', 'unavailable-model');
+    if (reason === 'disabled')
+      mockSetup.inspect.mockResolvedValue({ type: 'model-unavailable', reason });
+    else {
+      mockSetup.inspect.mockResolvedValue({ type: 'provider', authorized: true });
+      mockSetup.configureProvider.mockResolvedValueOnce('model-unavailable');
+    }
+    await renderHost(test);
+    if (reason === 'missing')
+      await act(async () => {
+        findPressableByTestID('service-setup-provider').props.onPress();
+        await settle();
+      });
+    expect(queryByTestID('service-setup-private')).toHaveLength(0);
+    expect(queryByTestID('service-setup-provider')).toHaveLength(0);
+    expect(test.respond).not.toHaveBeenCalled();
+    await act(async () => findPressableByTestID('service-setup-alternatives').props.onPress());
+    expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+    expect(mockSetup.configureProvider).toHaveBeenCalledTimes(reason === 'disabled' ? 0 : 1);
+  },
+);
+
 it('recovers a completed connection without asking for another credential or a second approval', async () => {
   mockSetup.inspect.mockResolvedValue({ type: 'ready' });
   const test = connectionFixture();
@@ -613,6 +660,94 @@ it('keeps the task pending after a partial save, and cancellation never submits 
   expect(JSON.stringify(renderer.toJSON())).not.toContain('private-canary');
   await act(async () => findByTestID('service-setup-cancel').props.onPress());
   expect(test.respond.mock.calls).toEqual([[{ kind: 'deny' }]]);
+});
+
+it.each(['run', 'npm', 'pip'])(
+  'offers explicit session approval for a local %s operation',
+  async (action) => {
+    const test = fixture();
+    test.update({
+      ...test.snapshot,
+      interactions: [
+        { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
+      ],
+    });
+    test.read.mockResolvedValue({
+      kind: 'json',
+      complete: true,
+      value: { action, args: ['example'] },
+    });
+    await renderHost(test);
+    expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
+    await act(async () => findByTestID('tool-approval-session').props.onPress());
+    expect(test.respond).toHaveBeenCalledWith({ kind: 'approve', rememberForSession: true });
+  },
+);
+
+it.each([
+  ['run', true, 'writeProjectHint'],
+  ['run', false, null],
+  ['npm', false, 'installHint'],
+  ['pip', false, 'installHint'],
+] as const)(
+  'discloses %s access for the actual mount (%s) with session approval when offered',
+  async (action, mounted, hint) => {
+    const test = fixture();
+    test.update({
+      ...test.snapshot,
+      interactions: [
+        { ...test.snapshot.interactions[0]!, toolName: 'run_workspace', canRemember: true },
+      ],
+    });
+    test.read.mockResolvedValue({
+      kind: 'json',
+      complete: true,
+      value: {
+        action,
+        ...(mounted
+          ? { projectMounted: true, projectName: 'Game Assets', attachments: ['icon.png'] }
+          : {}),
+        args: ['process', 'main file'],
+      },
+    });
+    await renderHost(test);
+    expect(findByTestID('tool-approval-session')).toBeDefined();
+    expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
+    const content = JSON.stringify(renderer.toJSON());
+    if (mounted) {
+      expect(content).toContain('Game Assets');
+      expect(content).toContain('icon.png');
+    }
+    if (hint) expect(content).toContain('chat.tool.approval.' + hint);
+    if (!mounted) expect(content).not.toContain('chat.tool.approval.writeProjectHint');
+    expect(content).toContain('chat.tool.approval.linuxHint');
+  },
+);
+
+it('does not offer session approval without a backend grant scope', async () => {
+  const test = fixture();
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0]!,
+        id: 'write',
+        toolName: 'run_workspace',
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'json',
+            complete: true,
+            value: { action: 'run', args: ['pwd'], projectMounted: true },
+          },
+        },
+      },
+    ],
+  });
+  await renderHost(test);
+  expect(queryByTestID('tool-approval-session')).toHaveLength(0);
 });
 
 it('shows the local tool title and expandable preview above the composer and submits approval', async () => {

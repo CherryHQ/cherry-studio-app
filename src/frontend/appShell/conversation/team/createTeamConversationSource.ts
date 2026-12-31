@@ -8,9 +8,11 @@ import type {
 import type {
   AgentRef,
   Availability,
+  ConversationListStatus,
   ConversationSource,
   ConversationSummary,
   QueryScope,
+  Readable,
 } from '../contracts';
 import {
   createConversationReferences,
@@ -55,6 +57,11 @@ export function createTeamConversationSource(
   const refs = createConversationReferences(scope);
   const ref = { kind: 'team', bindingId } as const;
   const sessions = new Map<string, TeamSession>();
+  const statusReadables = new Map<string, Readable<ConversationListStatus | undefined>>();
+  const sessionActionsRevision = createConversationState(0);
+  const bumpSessionActionsRevision = () => {
+    sessionActionsRevision.set(sessionActionsRevision.getSnapshot() + 1);
+  };
   const agentSessions = new Map<string, readonly TeamSession[]>();
   const agentSessionVersions = new Map<string, number>();
   const activeAgentReadSignals = new Set<AbortSignal>();
@@ -80,21 +87,53 @@ export function createTeamConversationSource(
     agentSessionVersions.set(id, ++nextAgentVersion);
     agentSessions.delete(id);
   };
+  const commitAgentSessions = (
+    id: string,
+    loaded: readonly TeamSession[],
+    startEpoch: number,
+    startVersion: number,
+  ) => {
+    if (
+      state.getSnapshot().availability.state !== 'enabled' ||
+      sessionEpoch !== startEpoch ||
+      (agentSessionVersions.get(id) ?? 0) !== startVersion
+    ) {
+      return;
+    }
+    agentSessions.set(id, loaded);
+    let permissionChanged = false;
+    const freshIds = new Set<string>();
+    for (const session of loaded) {
+      const sessionId = teamSessionId(session);
+      freshIds.add(sessionId);
+      const previous = sessions.get(sessionId);
+      sessions.set(sessionId, session);
+      if (Boolean(previous?.canDelete) !== Boolean(session.canDelete)) {
+        permissionChanged = true;
+      }
+    }
+    for (const [existingId, existingSession] of [...sessions.entries()]) {
+      if (existingSession.agentId === id && !freshIds.has(existingId)) {
+        sessions.delete(existingId);
+        if (existingSession.canDelete) permissionChanged = true;
+      }
+    }
+    if (permissionChanged) bumpSessionActionsRevision();
+  };
   const loadAgentSessions = async (id: string, signal: AbortSignal) => {
     const startEpoch = sessionEpoch;
     const startVersion = agentSessionVersions.get(id) ?? 0;
     const loaded = await module.listSessions(id, signal);
-    if (
-      state.getSnapshot().availability.state === 'enabled' &&
-      sessionEpoch === startEpoch &&
-      (agentSessionVersions.get(id) ?? 0) === startVersion
-    )
-      agentSessions.set(id, loaded);
+    if (!signal.aborted && current()) {
+      commitAgentSessions(id, loaded, startEpoch, startVersion);
+    }
     return loaded;
   };
   const clearCaches = () => {
+    const hadDeletableSession = [...sessions.values()].some((item) => item.canDelete);
     sessions.clear();
     invalidateAllAgentSessions();
+    if (hadDeletableSession) bumpSessionActionsRevision();
   };
   const current = () => !disposed && module.getState().context?.key === context.key;
   const availability = (): Availability => {
@@ -151,7 +190,6 @@ export function createTeamConversationSource(
   };
   const summary = (session: TeamSession): ConversationSummary => {
     const id = teamSessionId(session);
-    if (state.getSnapshot().availability.state === 'enabled') sessions.set(id, session);
     return {
       ref: { source: ref, sessionId: id },
       agentId: session.agentId,
@@ -168,6 +206,7 @@ export function createTeamConversationSource(
     state,
     catalog: {
       cacheScope: scope,
+      sessionActionsRevision,
       subscribe: (listener) => {
         catalogListeners.add(listener);
         return () => {
@@ -233,11 +272,16 @@ export function createTeamConversationSource(
           return {};
         }
         const session = sessions.get(address.sessionId);
-        return {
-          status: {
+        let status = statusReadables.get(address.sessionId);
+        if (!status) {
+          status = {
             getSnapshot: () => (current() ? module.getSessionStatus(target) : undefined),
             subscribe: (listener) => module.subscribeSessionStatus(target, listener),
-          },
+          };
+          statusReadables.set(address.sessionId, status);
+        }
+        return {
+          status,
           ...(session?.canDelete
             ? {
                 remove: {
@@ -267,6 +311,7 @@ export function createTeamConversationSource(
       unsessions();
       activeAgentReadSignals.clear();
       catalogListeners.clear();
+      statusReadables.clear();
       clearCaches();
       state.set({ availability: { state: 'disabled', reason: 'retired' } });
     },

@@ -197,6 +197,11 @@ export function isBuiltInMcpToolAllowed(pluginId: PluginId, name: string): boole
   return getBuiltInMcpToolEffect(pluginId, name) !== undefined;
 }
 
+/** GitHub lists only the tool names requested by the installed app's X-MCP-Tools header. */
+export function getPluginCatalogFilter(pluginId: PluginId): string | undefined {
+  return pluginId === 'github' ? Object.keys(githubPlugin.tools).sort().join(',') : undefined;
+}
+
 export function getBuiltInMcpToolEffect(
   pluginId: PluginId,
   name: string,

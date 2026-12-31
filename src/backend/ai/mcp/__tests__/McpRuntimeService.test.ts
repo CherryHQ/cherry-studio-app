@@ -21,6 +21,15 @@ import { McpRuntimeService } from '../McpRuntimeService';
 import { createMcpConnectionKey } from '../mcpToolCatalogStore';
 
 jest.mock('@/backend/services/builtInMcp', () => ({
+  createGithubGitConnection: (
+    _repo: string,
+    _access: unknown,
+    _auth: unknown,
+    resolve: (tool: string, signal: AbortSignal) => Promise<string>,
+  ) => ({
+    request: (_method: string, _path: string, _body: Uint8Array, signal: AbortSignal) =>
+      resolve('get_file_contents', signal),
+  }),
   PluginAuthorizationManager: jest.requireActual(
     '@/backend/services/builtInMcp/authorization/PluginAuthorizationManager',
   ).PluginAuthorizationManager,
@@ -28,6 +37,8 @@ jest.mock('@/backend/services/builtInMcp', () => ({
     .isBuiltInMcpToolAllowed,
   getBuiltInMcpToolEffect: jest.requireActual('@/backend/services/builtInMcp/registry')
     .getBuiltInMcpToolEffect,
+  getPluginCatalogFilter: jest.requireActual('@/backend/services/builtInMcp/registry')
+    .getPluginCatalogFilter,
   createBuiltInMcpClient: (pluginId: string, authorizationId: string, signal: AbortSignal) =>
     mockSdkInitContract({ pluginId, authorizationId, initializationOptions: { signal } }),
 }));
@@ -1395,6 +1406,91 @@ describe('built-in plugin identities', () => {
       service.invalidateServer(server.id);
     },
   );
+
+  function githubServer() {
+    return {
+      ...makeServer(),
+      origin: 'builtin',
+      endpointUrl: null,
+      headers: undefined,
+      builtinId: 'github',
+      authorizationId: 'grant-1',
+    } satisfies McpServer;
+  }
+
+  async function githubRead(service: McpRuntimeService, server: McpServer) {
+    const [tool] = await service.listExecutableToolDescriptors(server.id);
+    const connection = service.githubConnection(
+      server.id,
+      tool!.executionSettingsKey!,
+      'org/game',
+      { read: true, push: false },
+    );
+    return () =>
+      connection.request(
+        'GET',
+        '/org/game.git/info/refs?service=git-upload-pack',
+        new Uint8Array(),
+        new AbortController().signal,
+      );
+  }
+
+  it('rediscovers the pre-upgrade GitHub catalog once, even if the account still lacks push access', async () => {
+    const server = githubServer();
+    storedFiles.set(
+      catalogPath(server.id),
+      JSON.stringify({
+        version: 2,
+        serverId: server.id,
+        connectionKey: 'builtin:github:grant-1',
+        tools: makeRawTools(['get_me']),
+        discoveredAt: 1,
+        expiresAt: Number.MAX_SAFE_INTEGER,
+      }),
+    );
+    const client = makeClient(makeRawTools(['get_me', 'create_repository']));
+    mockCreateMCPClient.mockResolvedValue(client);
+    for (let start = 0; start < 2; start++) {
+      const { service } = makeService([server]);
+      const tools = await service.listExecutableToolDescriptors(server.id);
+      expect(tools.map((tool) => tool.rawToolName)).toEqual(['get_me', 'create_repository']);
+    }
+    expect(client.listTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('confirms restored Git tools once and stops using a withdrawn tool on a live connection', async () => {
+    const server = githubServer();
+    const client = makeClient(makeRawTools(['get_file_contents']));
+    mockCreateMCPClient.mockResolvedValue(client);
+    await makeService([server]).service.cachePluginToolCatalog(server.id, {
+      tools: makeRawTools(['get_file_contents']),
+      serverInfo: client.serverInfo,
+      discoveryWarnings: [],
+    });
+    const { service } = makeService([server]);
+    const read = await githubRead(service, server);
+    await expect(read()).resolves.toBe('grant-1');
+    await expect(read()).resolves.toBe('grant-1');
+    expect(client.listTools).toHaveBeenCalledTimes(1);
+    client.listTools.mockResolvedValue({ tools: makeRawTools(['get_me']) });
+    await service.listTools(server.id, { force: true });
+    await expect(read()).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
+    service.invalidateServer(server.id);
+  });
+
+  it('rechecks the exact GitHub server, enabled tool and account on every Git request', async () => {
+    mockCreateMCPClient.mockResolvedValue(makeClient(makeRawTools(['get_file_contents'])));
+    const server = githubServer();
+    const { service } = makeService([server]);
+    const request = await githubRead(service, server);
+    await expect(request()).resolves.toBe('grant-1');
+    server.disabledTools = ['get_file_contents'];
+    await expect(request()).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
+    server.disabledTools = [];
+    server.authorizationId = 'grant-2';
+    await expect(request()).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
+    service.invalidateServer(server.id);
+  });
 
   it('uses the grant-bound cloud client and rejects a frozen catalog after grant rotation', async () => {
     const client = makeClient(makeRawTools(['search_repositories']));

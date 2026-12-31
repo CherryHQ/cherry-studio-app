@@ -131,11 +131,11 @@ export function ExternalAgentDirectoryList<T extends { id: string }, TContext = 
           title={errorTitle}
         />
       </StateRegion>
-    ) : isFiltering ? (
+    ) : hideEmpty ? null : isFiltering ? (
       <StateRegion>
         <ContentState.Empty title={t('agent.list.noResults')} />
       </StateRegion>
-    ) : hideEmpty ? null : (
+    ) : (
       <StateRegion>
         <ContentState.Empty title={emptyTitle} />
       </StateRegion>

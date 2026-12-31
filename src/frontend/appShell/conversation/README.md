@@ -98,6 +98,13 @@ resource refs are bound to the source scope; a replacement pairing cannot reuse 
 adapter does not invent missing catalog capabilities, and message actions the protocol lacks are
 simply absent.
 
+Desktop catalogs expose reactive `sessionActionsRevision`, `previewAgent` (aggregating per-session
+attention states via the shared `higherConversationListStatus` priority), and
+`incrementalSyncActive`. `useRemoteCatalogSync` coordinates incremental `syncCatalog` and optional
+`listAttention` polling across visible consumers, pausing the legacy 15-second desktop session
+list `refetchInterval` whenever incremental catalog sync is active while keeping the polling
+fallback for older desktop hosts.
+
 See [Service Dependencies And Ownership](../../../../docs/references/remote-access/service-ownership.md)
 for backend lifetimes and remaining migration work.
 

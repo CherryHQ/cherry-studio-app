@@ -29,6 +29,7 @@ export type ServiceApproval = { approvalId: string; plan: ServicePlan };
 
 export type ServiceStep =
   | { type: 'ready' }
+  | { type: 'model-unavailable'; reason: 'disabled' | 'missing' }
   | {
       type: 'provider';
       signIn: boolean;
@@ -46,7 +47,11 @@ export type ServiceStep =
 export interface ServiceSetupModule {
   inspect(approval: ServiceApproval): Promise<ServiceStep>;
   prepareSignIn(approval: ServiceApproval, signal: AbortSignal): Promise<{ id: string }>;
-  configureProvider(approval: ServiceApproval, signal: AbortSignal, key?: string): Promise<void>;
+  configureProvider(
+    approval: ServiceApproval,
+    signal: AbortSignal,
+    key?: string,
+  ): Promise<void | 'model-unavailable'>;
   connectMcp(
     approval: ServiceApproval,
     signal: AbortSignal,

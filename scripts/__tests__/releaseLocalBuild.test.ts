@@ -44,6 +44,7 @@ import {
   type RunLocalCommand,
   type RunLocalReleaseBuildOptions,
 } from '../releaseLocalBuild';
+import * as workspace from '../verifyRuntimePackage';
 
 const APK_SIGNING_CERTIFICATE_PEM = `-----BEGIN CERTIFICATE-----
 MIIBHjCB0aADAgECAgEBMAUGAytlcDAfMR0wGwYDVQQDDBRDaGVycnlSZWxlYXNl
@@ -270,8 +271,15 @@ describe('runLocalReleaseBuild', () => {
     const root = makeTempDir();
     const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
     const releaseRoot = join(root, 'releases');
-    const baseEnv = makeReleaseEnv({ EAS_LOCAL_BUILD_ARTIFACT_PATH: '/should/be/cleared' });
+    const baseEnv = makeReleaseEnv({
+      EAS_LOCAL_BUILD_ARTIFACT_PATH: '/should/be/cleared',
+      CHERRY_RUNTIME_CHANNEL: 'approved APK channel',
+      CHERRY_RUNTIME_ASSETS: '/workspace-assets',
+    });
 
+    const verifyChannel = jest
+      .spyOn(workspace, 'verifyRuntimePackage')
+      .mockImplementation(() => {});
     let capturedBuildEnv: NodeJS.ProcessEnv | undefined;
     let capturedEasArgs: string[] = [];
     let includeInstallPermission = true;
@@ -347,6 +355,9 @@ describe('runLocalReleaseBuild', () => {
     ]);
     expect(capturedEasArgs).not.toContain('--output');
     expect(capturedBuildEnv?.EAS_LOCAL_BUILD_ARTIFACT_PATH).toBeUndefined();
+    expect(capturedBuildEnv?.CHERRY_RUNTIME_CHANNEL).toBe(baseEnv.CHERRY_RUNTIME_CHANNEL);
+    expect(verifyChannel).toHaveBeenCalledWith(expect.stringMatching(/\.apk$/), capturedBuildEnv);
+    expect(capturedBuildEnv?.CHERRY_RUNTIME_ASSETS).toBe(baseEnv.CHERRY_RUNTIME_ASSETS);
     expect(capturedBuildEnv?.EAS_LOCAL_BUILD_SKIP_CLEANUP).toBe('1');
     expect(capturedBuildEnv?.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP).toBe('1');
     expect(capturedBuildEnv?.EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE).toBe('0');
