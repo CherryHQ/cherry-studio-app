@@ -9,6 +9,7 @@ type NativeObject = {
 export type WorkspaceInstallation = {
   scope: string;
   key: string;
+  systemDigest?: string;
   host: NativeObject;
   kernel: NativeObject;
   rootfs: NativeObject;

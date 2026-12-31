@@ -70,7 +70,7 @@ export async function withWorkspace(sdk, options, task) {
   const module = new WebAssembly.Module(options.kernel());
   const seed = SparseBase.fromKwsparse(decodeKwsparse(options.seed()));
   seed.identity = options.identity;
-  const store = createOverlay(options.system, options.project);
+  const store = createOverlay(options.system, options.project, options.systemDigest);
   const disk = await new CowDisk(seed, { store }).open({ onMismatch: 'refuse' });
   // Flush dirty blocks during large apk transactions to keep the working set bounded.
   const write = disk.write.bind(disk);
@@ -95,7 +95,11 @@ export async function withWorkspace(sdk, options, task) {
   let result;
   try {
     result = await task(vm);
-    if (!(await vm.sync({ timeout: 90000 }))) throw new Error('Workspace sync failed');
+    // The SDK can acknowledge a pending block flush before Linux writes the last file pages.
+    // Wait for the guest's own barrier before requesting the host disk barrier.
+    const sync = await vm.exec('sync', [], { user: 'user', signal: options.signal });
+    if (sync.exitCode !== 0 || !(await vm.sync({ timeout: 90000 })))
+      throw new Error('Workspace sync failed');
   } finally {
     await vm.stop();
     await vm.exited;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { hashLocalFile } from '@/backend/services/file/hash';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
+import { sha256HexOfText } from '@/shared/utils/sha256';
 
 const Receipt = z.strictObject({
   format: z.literal(1),
@@ -31,13 +32,44 @@ export async function readInstallation(directory: string, key: string, signal: A
     (await hashLocalFile(path, signal)) !== parsed.data.sha256
   )
     return { status: 'repair' } as const;
-  return { status: 'ready', path, bytes: image.size } as const;
+  return { status: 'ready', path, bytes: image.size, sha256: parsed.data.sha256 } as const;
+}
+
+function proof(fingerprint: string, digest: string) {
+  return sha256HexOfText(JSON.stringify([fingerprint, digest]));
+}
+
+// This is a replaceable probe result. An interrupted replacement can only force another test.
+// A system upgrade must never re-create an ext4 base under a project's changed blocks.
+export async function ensureProbed(
+  directory: string,
+  digest: string,
+  fingerprint: string,
+  check: () => Promise<void>,
+  signal: AbortSignal,
+) {
+  const path = directory + '/probe.sha256';
+  const expected = proof(fingerprint, digest);
+  const info = await FileSystem.getInfoAsync(path);
+  signal.throwIfAborted();
+  if (
+    info.exists &&
+    !info.isDirectory &&
+    info.size === expected.length &&
+    (await FileSystem.readAsStringAsync(path)) === expected
+  )
+    return;
+  signal.throwIfAborted();
+  await check();
+  signal.throwIfAborted();
+  await FileSystem.writeAsStringAsync(path, expected);
 }
 
 /** A single writer publishes an immutable directory only after a fresh offline boot. */
 export async function publishInstallation(
   directory: string,
   key: string,
+  fingerprint: string,
   prepare: (path: string) => Promise<void>,
   signal: AbortSignal,
 ) {
@@ -53,6 +85,7 @@ export async function publishInstallation(
     if (!image.exists || image.isDirectory || !image.size) throw new Error('Missing runtime image');
     const sha256 = await hashLocalFile(path, signal);
     const receipt = Receipt.parse({ format: 1, key, bytes: image.size, sha256 });
+    await FileSystem.writeAsStringAsync(candidate + '/probe.sha256', proof(fingerprint, sha256));
     await FileSystem.writeAsStringAsync(`${candidate}/receipt.json`, JSON.stringify(receipt));
     signal.throwIfAborted();
     // The caller already excluded a healthy installation. Never replace a different build.
