@@ -15,9 +15,15 @@ its four-byte little-endian length closes an attempt.
 
 Wrap the operation with `withWorkspace`. Use `installTools` for verified Alpine packages during
 setup, execute the catalog checks on a fresh offline VM during the probe, and use `executeProject`
-for the approved operation. Only a dependency install can receive a network backend. Mount
-user-authorized text files read-only for exactly one command. Standard output can become a
-versioned file through Cherry's existing write owner.
+for the approved operation. Only a dependency install can receive a network backend.
+
+A project mount exports one snapshot of relative paths through the SDK filesystem interface.
+`read("source:<slot>", offset, count)` reads a range from the managed version. A writable mount
+can call `resize(slot, size)` and `stage(slot, offset, buffer)` on private scratch files and read
+them back via `staged:<slot>`. No guest path is used as a phone path. On exit zero, after unmount,
+the host returns only changed paths and scratch slots. New directories and binary files are
+supported. Removing existing paths and creating links are unsupported. Explicit legacy imports
+remain read-only. Guest administrator commands use a fresh offline VM and disposable journal.
 
 The native caller opts in with `reuse`. Only an offline project command can return `reusable`.
 After publishing that checkpoint, keep the realm idle without pumping timers. Reopen and validate

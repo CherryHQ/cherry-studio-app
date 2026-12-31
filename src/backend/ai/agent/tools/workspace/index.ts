@@ -43,6 +43,23 @@ const schema = z.strictObject({
     ),
 });
 
+const projectSchema = schema.extend({
+  action: z
+    .enum(['run', 'root', 'npm', 'pip'])
+    .describe(
+      'Use run normally. Only request root for a command that requires administrator privileges inside Linux.',
+    ),
+  workspace: z
+    .enum(['read', 'write', 'private'])
+    .optional()
+    .describe(
+      'run and root default to read at /workspace. Use write to save changed files and new directories on success. For run only, private uses /data/project without Cherry files.',
+    ),
+  inputs: schema.shape.inputs.describe(
+    'Optional individual UTF-8 imports instead of the linked project. Omit for project files. Only for run without workspace.',
+  ),
+});
+
 // Only exact argv probes are recognized. Run the bundled applet directly, never through a shell or PATH.
 function isSystemProbe(input: unknown) {
   if (!canRememberWorkspaceApproval(input) || input.action !== 'run') return false;
@@ -70,30 +87,47 @@ export function createWorkspaceTool(
   writer: Pick<RuntimeTool, 'execute'>,
   agentId?: string,
 ): RuntimeTool {
+  const projectAccess = projects.supportsProjectMount?.() === true;
   return {
     ref: { source: 'builtin', capabilityId: 'run_workspace' },
     providerName: 'run_workspace',
     deferred: true,
-    executionSettingsKey: access.folderId ?? undefined,
+    executionSettingsKey: projectAccess
+      ? JSON.stringify([access.folderId, 'project-mount-v1'])
+      : (access.folderId ?? undefined),
     displayName: 'Run in workspace',
-    description:
-      'Run an offline Linux program as a regular user in /data/project. This private folder and installed packages persist across turns. Only the listed UTF-8 files are visible from Cherry, read-only at /workspace/<name>. Use npm or pip for a separate online package installation that can execute package scripts. Never retry interrupted operations automatically.',
-    inputSchema: toRuntimeInputSchema(schema),
+    description: projectAccess
+      ? 'Run offline in the linked Cherry project at /workspace. Read nested files and binary data directly by path. Use workspace=write to publish changes on exit 0. Existing files cannot be deleted or moved. Guest root requires separate approval and discards private disk changes. npm and pip install online without Cherry files and can run package scripts.'
+      : 'Run an offline Linux program as a regular user in /data/project. This private folder and installed packages persist across turns. Only the listed UTF-8 files are visible from Cherry, read-only at /workspace/<name>. Use npm or pip for a separate online package installation that can execute package scripts. Never retry interrupted operations automatically.',
+    inputSchema: toRuntimeInputSchema(projectAccess ? projectSchema : schema),
     effect: 'write',
     approval: 'ask',
     checkTurnAccess: (input) => (isSystemProbe(input) ? 'granted' : undefined),
     sessionApproval(input) {
       if (!canRememberWorkspaceApproval(input) || !access.folderId) return undefined;
       const { action } = input;
-      return { key: JSON.stringify([agentId, action]), explicit: action !== 'run' };
+      const readsProject = projectAccess && action === 'run' && input.workspace !== 'private';
+      return { key: JSON.stringify([agentId, action, readsProject]), explicit: action !== 'run' };
     },
     requiresApproval: (input) => !canRememberWorkspaceApproval(input),
     async execute(call): Promise<RuntimeToolResult> {
       const { signal } = call;
-      const parsed = schema.safeParse(call.input);
+      const parsed = projectSchema.safeParse(call.input);
       if (!parsed.success || !access.folderId) return error('invalid_input');
-      const { action, args, inputs = [], output } = parsed.data;
-      if (action !== 'run' && (inputs.length || output)) return error('invalid_input');
+      const { action, args, inputs = [], output, workspace } = parsed.data;
+      const command = action === 'run' || action === 'root';
+      if (
+        (!projectAccess && (action === 'root' || workspace)) ||
+        (!command && (workspace || inputs.length || output)) ||
+        (inputs.length && workspace) ||
+        (workspace === 'write' && output) ||
+        (action === 'root' && (inputs.length || output || workspace === 'private'))
+      )
+        return error('invalid_input');
+      const mount =
+        projectAccess && !inputs.length && workspace !== 'private'
+          ? (workspace ?? 'read')
+          : undefined;
       if (
         output &&
         (output.base_revision === undefined) !== (output.base_file_entry_id === undefined)
@@ -121,9 +155,11 @@ export function createWorkspaceTool(
       try {
         result = await projects.execute(
           access.folderId,
-          action === 'run'
+          command
             ? {
                 kind: 'run',
+                ...(mount ? { workspace: mount } : {}),
+                ...(action === 'root' ? { root: true } : {}),
                 argv: isSystemProbe(call.input) ? ['/bin/busybox', ...args] : args,
                 files: mounted,
               }
@@ -132,11 +168,33 @@ export function createWorkspaceTool(
         );
       } catch (cause) {
         signal.throwIfAborted();
-        if (cause instanceof RuntimePluginError) return error(cause.code);
+        if (cause instanceof RuntimePluginError) {
+          if (cause.code === 'conflict' && mount === 'write')
+            return {
+              value: {
+                status: 'error',
+                code: 'conflict',
+                message:
+                  'The project changed. No Cherry files were published. Inspect current files before deciding how to proceed. Do not replay the command automatically.',
+              },
+              artifacts: [],
+            };
+          return error(cause.code);
+        }
         throw cause;
       }
       signal.throwIfAborted();
-      if (!output || result.exitCode !== 0) return { value: { ...result }, artifacts: [] };
+      if (!output || result.exitCode !== 0)
+        return {
+          value: { ...result },
+          artifacts:
+            result.published?.files.map(({ fileEntryId, mediaType, path }) => ({
+              ref: { kind: 'managed-file', fileEntryId },
+              mediaType,
+              name: path.split('/').at(-1)!,
+              kind: 'created',
+            })) ?? [],
+        };
       // Reuse write_file so destination authorization, version conflicts, provenance, draft
       // tracking and artifact receipts are identical to an explicit workspace write.
       const saved = await writer.execute({

@@ -1,7 +1,8 @@
 import { createWorkspaceTool } from '..';
+import type { RuntimeJsonValue } from '../../../runtime';
 
 const id = '02254af9-0c88-4358-a0cb-b1d192c79260';
-function setup() {
+function setup(supportsProjectMount = false) {
   const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'total: 30', stderr: '' }));
   const write = jest.fn(async () => ({ value: { status: 'created' }, artifacts: [] }));
   const access = {
@@ -23,9 +24,14 @@ function setup() {
     resolveAvailable: jest.fn(async () => new Map([[id, file]])),
     readAsBytes: jest.fn(async () => new TextEncoder().encode('10,20')),
   };
-  const tool = createWorkspaceTool({ available: async () => true, execute }, access, files, {
-    execute: write,
-  });
+  const tool = createWorkspaceTool(
+    { available: async () => true, execute, supportsProjectMount: () => supportsProjectMount },
+    access,
+    files,
+    {
+      execute: write,
+    },
+  );
   const controller = new AbortController();
   const call = {
     signal: controller.signal,
@@ -40,6 +46,107 @@ function setup() {
   };
   return { tool, execute, write, access, files, call, controller };
 }
+
+test('uses the linked project directly without copying attachments and keeps private commands distinct', async () => {
+  const { tool, call, execute, files } = setup(true);
+  const input = { action: 'run', args: ['python3', 'src/main.py'] };
+  expect(tool.inputSchema).toMatchObject({
+    properties: { workspace: { enum: ['read', 'write', 'private'] } },
+  });
+  await tool.execute({ ...call, input });
+  expect(execute).toHaveBeenCalledWith(
+    'a',
+    { kind: 'run', argv: input.args, workspace: 'read', files: [] },
+    call.signal,
+  );
+  expect(files.readAsBytes).not.toHaveBeenCalled();
+  const privateInput = { ...input, workspace: 'private' };
+  expect(tool.sessionApproval?.(privateInput)?.key).not.toBe(tool.sessionApproval?.(input)?.key);
+  await tool.execute({ ...call, input: privateInput });
+  expect(execute).toHaveBeenLastCalledWith(
+    'a',
+    { kind: 'run', argv: input.args, files: [] },
+    call.signal,
+  );
+});
+
+test.each([
+  ['run', 'write'],
+  ['root', 'read'],
+  ['root', 'write'],
+])('%s %s requires a fresh decision even for a fixed probe', async (action, workspace) => {
+  const { tool, call, execute } = setup(true);
+  const input = { action, args: ['id'], workspace };
+  expect(tool.requiresApproval?.(input)).toBe(true);
+  expect(tool.sessionApproval?.(input)).toBeUndefined();
+  expect(tool.checkTurnAccess?.(input, 'turn')).toBeUndefined();
+  await tool.execute({ ...call, input });
+  expect(execute).toHaveBeenCalledWith(
+    'a',
+    {
+      kind: 'run',
+      workspace,
+      argv: ['id'],
+      files: [],
+      ...(action === 'root' ? { root: true } : {}),
+    },
+    call.signal,
+  );
+});
+
+test('returns version receipts and file artifacts directly from a successful mounted command', async () => {
+  const { tool, call, execute, write } = setup(true);
+  const published = {
+    directories: ['out'],
+    files: [
+      { path: 'out/Icon.png', size: 1024, fileEntryId: id, revision: 91, mediaType: 'image/png' },
+    ],
+  };
+  const result = { exitCode: 0, stdout: '', stderr: '', published };
+  execute.mockResolvedValueOnce(result);
+  await expect(
+    tool.execute({ ...call, input: { action: 'run', args: ['render'], workspace: 'write' } }),
+  ).resolves.toEqual({
+    value: result,
+    artifacts: [
+      {
+        ref: { kind: 'managed-file', fileEntryId: id },
+        kind: 'created',
+        name: 'Icon.png',
+        mediaType: 'image/png',
+      },
+    ],
+  });
+  expect(write).not.toHaveBeenCalled();
+});
+
+test('rejects contradictory access modes and never silently downgrades on older clients', async () => {
+  const { tool, call, execute } = setup(true);
+  const invalid: Record<string, RuntimeJsonValue>[] = [
+    { action: 'root', workspace: 'private' },
+    { action: 'root', inputs: call.input.inputs },
+    { action: 'npm', workspace: 'write' },
+    { action: 'pip', workspace: 'read' },
+    { action: 'run', workspace: 'write', output: call.input.output },
+    { action: 'run', workspace: 'read', inputs: call.input.inputs },
+  ];
+  for (const input of invalid)
+    await expect(
+      tool.execute({ ...call, input: { args: ['id'], ...input } }),
+    ).resolves.toMatchObject({ value: { code: 'invalid_input' } });
+  expect(execute).not.toHaveBeenCalled();
+  const old = setup();
+  expect(JSON.stringify(old.tool.inputSchema)).not.toContain('"root"');
+  const unsupported: Record<string, RuntimeJsonValue>[] = [
+    { action: 'root' },
+    { action: 'run', workspace: 'write' },
+  ];
+  for (const input of unsupported)
+    await expect(
+      old.tool.execute({ ...call, input: { args: ['id'], ...input } }),
+    ).resolves.toMatchObject({ value: { code: 'invalid_input' } });
+  expect(old.execute).not.toHaveBeenCalled();
+});
 
 test('only fixed local metadata probes bypass a prompt and use the system executable', async () => {
   const { tool, call, execute } = setup();

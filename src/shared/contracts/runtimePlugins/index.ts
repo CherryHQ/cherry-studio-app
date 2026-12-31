@@ -1,7 +1,8 @@
-/** Session consent never covers transfers across the Cherry file boundary. */
+/** Never remember guest administrator, explicit file import, or Cherry publication access. */
 export function canRememberWorkspaceApproval(input: unknown): input is {
   action: 'run' | 'npm' | 'pip';
   args: string[];
+  workspace?: 'read' | 'private';
 } {
   if (
     !input ||
@@ -12,6 +13,8 @@ export function canRememberWorkspaceApproval(input: unknown): input is {
     !input.args.length ||
     !input.args.every((arg) => typeof arg === 'string') ||
     'output' in input ||
+    ('workspace' in input &&
+      (input.action !== 'run' || (input.workspace !== 'read' && input.workspace !== 'private'))) ||
     ('inputs' in input && (!Array.isArray(input.inputs) || input.inputs.length))
   )
     return false;

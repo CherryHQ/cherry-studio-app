@@ -2,7 +2,8 @@ import { File } from 'expo-file-system';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { FileEntryService } from '@/backend/data/services/fileEntry';
-import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { fileLibraryService, FileLibraryService } from '@/backend/data/services/fileLibrary';
+import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 import { type FileEntry, FileEntrySchema } from '@/shared/data/types/file';
 import { readAiContentText } from '@/shared/utils/aiContentText';
 
@@ -242,6 +243,37 @@ describe('fileStorage', () => {
     expect(testState.copies).toHaveLength(1);
     expect(testState.contents.get(testState.copies[0].destination)).toEqual(bytes);
     expect(testState.writes).toHaveLength(0);
+  });
+
+  test('a fresh mount resolves published binary bytes from the library after scratch cleanup', async () => {
+    const db = createServiceTestDatabase();
+    try {
+      const library = new FileLibraryService(db.dbService);
+      const folder = await library.createFolder(null, 'Project');
+      jest
+        .spyOn(fileLibraryService, 'workspaceTree')
+        .mockImplementation((...args) => library.workspaceTree(...args));
+      jest
+        .spyOn(fileLibraryService, 'publishWorkspace')
+        .mockImplementation((...args) => library.publishWorkspace(...args));
+      const signal = new AbortController().signal;
+      const mount = await openWorkspaceFiles(folder.id, signal);
+      const uri = 'file:///scratch/1';
+      const bytes = Uint8Array.of(0, 255, 128, 0, 1);
+      testState.files.set(uri, bytes.length);
+      testState.contents.set(uri, bytes);
+      const [published] = await mount.publish([], [{ path: 'data.bin', uri, size: bytes.length }]);
+      new File(uri).delete();
+      const reopened = await openWorkspaceFiles(folder.id, signal);
+      expect(reopened.entries).toEqual([
+        { path: 'data.bin', size: bytes.length, revision: published.updatedAt },
+      ]);
+      expect(reopened.sources[0]).toContain('/Data/Files/' + published.id + '.bin');
+      expect(testState.contents.get(reopened.sources[0])).toEqual(bytes);
+      expect((await library.list({ folderId: folder.id })).items[0].entry.id).toBe(published.id);
+    } finally {
+      db.sqlite.close();
+    }
   });
 
   test.each(['short', 'conflict'])(

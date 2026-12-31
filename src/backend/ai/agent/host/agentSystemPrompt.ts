@@ -261,13 +261,23 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       tool.ref.capabilityId === 'run_workspace' &&
       tool.approval !== 'deny',
   );
-  if (workspace)
+  if (workspace) {
+    const schema = workspace.inputSchema;
+    const fields =
+      schema && typeof schema === 'object' && 'properties' in schema
+        ? schema.properties
+        : undefined;
+    const access =
+      fields && typeof fields === 'object' && 'workspace' in fields
+        ? 'Work directly in /workspace, the current Cherry folder. Inspect relative paths there instead of exporting files or listing IDs. Nested folders and binary reads work by default. Set workspace=write for creations or edits. Only exit 0 publishes changes, as one version-checked batch. Use published.files[].fileEntryId for subsequent file tools or mini_app_pack. Keep dependencies and temporary work in /data/project. Use guest root only when needed. Its private disk changes are discarded.'
+        : 'Cherry files are separate. Use file tools for ordinary reads, pass exact revisions as inputs under /workspace, and use output for a requested saved file.';
     guide(
       'workspace:guidance',
       [workspace],
-      'Use run_workspace for local Linux. /data/project persists per folder. Cherry files are separate. Use file tools for ordinary reads, pass exact revisions as inputs under /workspace, and use output for a requested saved file. Run programs offline. Only npm and pip actions install packages online. Node.js/npm and Python/pip are optional under Plugins. On missing tools, ask the user to install them there, then continue in this folder. Never replay an interrupted command automatically.',
+      `Use run_workspace for local Linux. /data/project persists per folder. ${access} Run programs offline. Only npm and pip actions install packages online. Node.js/npm and Python/pip are optional under Plugins. On missing tools, ask the user to install them there, then continue in this folder. Never replay an interrupted command automatically.`,
       'For local Linux, Node.js/npm or Python/pip in this folder, load `run_workspace` via `tool_search` if needed.',
     );
+  }
   if (fileTools.length)
     guide(
       'file:guidance',

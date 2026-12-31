@@ -454,6 +454,18 @@ describe('buildAgentSystemPrompt', () => {
       }),
     );
     expect(buildAgentSystemPrompt({ ...chat, tools: [linux] })).toContain('/data/project');
+    const mounted = prepareAgentPrompt({
+      ...chat,
+      tools: [{ ...linux, deferred: true, inputSchema: { properties: { workspace: {} } } }],
+    });
+    expect(mounted.instructions).not.toContain('workspace=write');
+    const guidance = mounted.initialInstructions.find(
+      (item) => item.key === 'workspace:guidance',
+    )?.text;
+    expect(guidance).toContain('Work directly in /workspace');
+    expect(guidance).toContain('workspace=write');
+    expect(guidance).toContain('published.files');
+    expect(guidance).not.toContain('pass exact revisions');
     expect(
       buildAgentSystemPrompt({ ...chat, tools: [{ ...linux, approval: 'deny' }] }),
     ).not.toContain('local Linux');
