@@ -34,6 +34,7 @@ import type { VideoBoardsModule } from './videoBoards';
 import type { VideoEditingModule } from './videoEditing';
 import type { VideoPlanningModule } from './videoPlanning';
 import type { VideosModule } from './videos';
+import type { VideoTransferModule } from './videoTransfer';
 import type { VoiceModule } from './voice';
 import type { WebSearchModule } from './webSearch';
 
@@ -66,6 +67,7 @@ export interface Backend {
   readonly videoBoards: VideoBoardsModule;
   readonly videoEditing: VideoEditingModule;
   readonly videos: VideosModule;
+  readonly videoTransfer: VideoTransferModule;
   readonly videoPlanning: VideoPlanningModule;
   readonly permissions: PermissionsModule;
   readonly plugins: PluginsModule;

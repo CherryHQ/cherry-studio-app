@@ -285,6 +285,15 @@ export function createBackend(
       trackStorageWrite(creationStorageWrites, write),
     );
   });
+  const getVideoTransfer = deferModule(() => {
+    const {
+      createVideoTransferModule,
+    }: typeof import('@/backend/services/videoTransfer') = require('@/backend/services/videoTransfer');
+    const {
+      creationService,
+    }: typeof import('@/backend/data/services/creation') = require('@/backend/data/services/creation');
+    return createVideoTransferModule(services.fileContent, creationService);
+  });
   const getVideoEditing = deferModule(() => {
     const {
       createVideoEditingModule,
@@ -931,6 +940,7 @@ export function createBackend(
       models: createLazyServicePort<Backend['models']>(getModels),
       modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
       videoBoards: createLazyServicePort<Backend['videoBoards']>(getVideoBoards),
+      videoTransfer: createLazyServicePort<Backend['videoTransfer']>(getVideoTransfer),
       videoEditing: createLazyServicePort<Backend['videoEditing']>(getVideoEditing),
       videoPlanning: createLazyServicePort<Backend['videoPlanning']>(getVideoPlanning),
       videos: createLazyServicePort<Backend['videos']>(getVideos),
