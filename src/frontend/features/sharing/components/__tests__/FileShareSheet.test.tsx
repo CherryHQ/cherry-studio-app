@@ -1,4 +1,3 @@
-import type { CardStackProps } from '@cherrystudio/ui/components';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -28,7 +27,22 @@ jest.mock('@cherrystudio/ui/components', () => ({
     },
   },
   // CardStack retains its foreground slot when the index changes.
-  CardStack: ({ index, renderItem, items, onIndexChange, surface }: CardStackProps<unknown>) => {
+  CardStack: ({
+    index,
+    renderItem,
+    items,
+    onIndexChange,
+    surface,
+  }: {
+    index: number;
+    items: readonly unknown[];
+    onIndexChange: (nextIndex: number) => void;
+    renderItem: (
+      item: unknown,
+      slot: { width: number; height: number; isFront: boolean },
+    ) => unknown;
+    surface?: string;
+  }) => {
     const { createElement } = jest.requireActual('react');
     return createElement(
       'CardSlot',

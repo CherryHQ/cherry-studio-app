@@ -50,8 +50,8 @@ import {
   GlassLens,
   useGlassLensSnapshot,
 } from '../../../materials/glass-lens';
-import { duration, easing, glassMotion, pressMotion, spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
+import { duration, easing, glassMotion, pressMotion, spring } from '../../../motion/tokens';
 import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import {
   createTabBarNavigationCoordinator,
@@ -365,7 +365,6 @@ export function BottomTabBarLoupe<TValue extends string>({
   onLayout,
   onValueChange,
   renderItemWrapper,
-  style,
   suppressIndicator = false,
   testID,
   value,
@@ -1169,7 +1168,6 @@ export function BottomTabBarLoupe<TValue extends string>({
       className="h-12 w-full flex-row items-center px-6"
       onLayout={onLayout}
       pointerEvents={interactive ? (reading ? 'box-none' : 'auto') : 'none'}
-      style={style}
       testID={testID ? `${testID}-row` : undefined}
     >
       <GestureDetector gesture={scrubGesture}>

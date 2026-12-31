@@ -1,4 +1,4 @@
-import { Platform, useWindowDimensions } from 'react-native';
+import { Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { supportsLiquidGlass } from '../materials/glass-capability';
@@ -53,24 +53,4 @@ export function useHeaderInset(
 /** Selection and browse mode reserve the same space to keep the list stationary. */
 export function useSelectionListInset(dockClearance: number) {
   return getSelectionListInset(useSafeAreaInsets().bottom, dockClearance);
-}
-
-const MAX_IDENTITY_WIDTH = 176;
-// UIKit adds margins and gaps around the items before deciding whether they fit.
-const NATIVE_HEADER_SPACING_BUDGET = 104;
-
-export function useToolbarIdentityWidth({
-  actionCount,
-  hasAccessory,
-}: {
-  actionCount: number;
-  hasAccessory: boolean;
-}) {
-  const { width } = useWindowDimensions();
-  const { left, right } = useSafeAreaInsets();
-  const actionWidth = actionCount * 44 + (hasAccessory ? 48 : 0);
-  return Math.min(
-    MAX_IDENTITY_WIDTH,
-    Math.max(40, width - left - right - actionWidth - NATIVE_HEADER_SPACING_BUDGET),
-  );
 }

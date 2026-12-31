@@ -1,7 +1,7 @@
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { pressMotion } from '../../../../motion';
+import { pressMotion } from '../../../../motion/tokens';
 import { useTactilePress } from '../../../button/use-tactile-press';
 import type { ComposerActionProps } from '../../composer.types';
 import { actionHitSlop, actionStyle } from '../../utils/composer-layout';

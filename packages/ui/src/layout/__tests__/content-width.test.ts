@@ -1,4 +1,5 @@
-import { CONTENT_WIDTH_CLASSES, layoutWidths, SHEET_GEOMETRY } from '@cherrystudio/ui/layout';
+import { CONTENT_WIDTH_CLASSES, layoutWidths } from '../content-width';
+import { SHEET_GEOMETRY } from '../sheet-geometry';
 
 it.each([
   ['compact', 460],

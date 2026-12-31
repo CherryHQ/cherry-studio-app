@@ -5,7 +5,7 @@ import { useResolveClassNames } from 'uniwind';
 
 import { drawerMetrics } from '../../../layout/drawer-metrics';
 import { layoutSpacing } from '../../../layout/spacing';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 
 const { dockHeight, headerRowHeight } = drawerMetrics;

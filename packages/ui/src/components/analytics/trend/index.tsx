@@ -3,7 +3,8 @@ import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { BarChart, barColors, type BarChartProps, type ChartSeries } from '../../../charts';
+import { BarChart, type BarChartProps } from '../../../charts/bar-chart';
+import { barColors, type ChartSeries } from '../../../charts/shared/palette';
 import { Inline } from '../../../layout/content-stack';
 import { InfoPopover } from '../../info-popover';
 import { Typography } from '../../typography';

@@ -3,7 +3,7 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import type { ComponentType, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { useThemeColor } from '../../../utils/use-theme-color';
 import { Spinner } from '../../loading/spinner';
 import { ActionMenu, type MenuItem } from '../../menu';

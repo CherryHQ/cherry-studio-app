@@ -1,7 +1,9 @@
-import { duration, easing, useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { AccessibilityInfo, AppState, type AppStateStatus } from 'react-native';
 import { cancelAnimation, ReduceMotion, withRepeat, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { duration, easing } from '../tokens';
+import { useBreathingOpacity } from '../use-breathing-opacity';
 
 const mockOpacity = { set: jest.fn() };
 

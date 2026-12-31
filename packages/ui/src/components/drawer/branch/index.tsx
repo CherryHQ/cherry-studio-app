@@ -7,7 +7,7 @@ import { useUniwind } from 'uniwind';
 import { ContentStack } from '../../../layout/content-stack';
 import { getSidebarSurface } from '../../../materials/sidebar-surface';
 import { fadeExit, fadeFastEnter, rowLayoutTransition } from '../../../motion/presets';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import { useThemeColor } from '../../../utils/use-theme-color';
 import { DisclosureChevron } from '../../disclosure';

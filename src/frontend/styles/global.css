@@ -5,7 +5,6 @@
 
 @import '@cherrystudio/design-tokens/native.css';
 
-@source "..";
 @source "../../../packages/app-icons/src";
 @source "../../../packages/ui/src";
 

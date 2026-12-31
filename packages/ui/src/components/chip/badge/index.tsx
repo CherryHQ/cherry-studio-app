@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { Typography } from '../../typography';
 
 type BadgeIcon = ComponentType<{ className?: string }>;

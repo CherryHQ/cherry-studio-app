@@ -4,7 +4,7 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SlideToConfirm } from '..';
-import { spring } from '../../../motion';
+import { spring } from '../../../motion/tokens';
 
 type Pan = {
   enabled: boolean;

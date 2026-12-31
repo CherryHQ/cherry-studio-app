@@ -1,10 +1,6 @@
-import {
-  Transcript,
-  useComposerExpansion,
-  useProgressiveBlurRescan,
-} from '@cherrystudio/ui/components';
+import { Transcript, useComposerExpansion } from '@cherrystudio/ui/components';
 import { useTranscriptInsets, useHeaderInset } from '@cherrystudio/ui/layout';
-import { TranscriptEdges } from '@cherrystudio/ui/materials';
+import { TranscriptEdges, useProgressiveBlurRescan } from '@cherrystudio/ui/materials';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { type ComponentProps, useCallback, useRef } from 'react';
 

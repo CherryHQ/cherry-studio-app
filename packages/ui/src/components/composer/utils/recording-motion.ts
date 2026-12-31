@@ -5,7 +5,7 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { duration, easing, spring } from '../../../motion';
+import { duration, easing, spring } from '../../../motion/tokens';
 
 const swapTiming = {
   duration: duration.fast,

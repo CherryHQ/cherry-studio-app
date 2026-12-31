@@ -1,7 +1,8 @@
-import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { LinearGradient } from 'expo-linear-gradient';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { EdgeScrim } from '..';
 
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
 jest.mock('uniwind', () => ({

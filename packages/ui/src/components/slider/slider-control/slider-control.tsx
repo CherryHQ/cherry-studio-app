@@ -26,9 +26,10 @@ import {
   useGlassLensPhase,
   useGlassLensSnapshot,
 } from '../../../materials/glass-lens';
-import { glassMotion } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn, useCommittedCallback } from '../../../utils';
+import { glassMotion } from '../../../motion/tokens';
+import { cn } from '../../../utils/cn';
+import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import type { SliderControlProps } from './slider-control.types';
 
 const ACCESSIBILITY_ACTIONS = [{ name: 'decrement' }, { name: 'increment' }] as const;

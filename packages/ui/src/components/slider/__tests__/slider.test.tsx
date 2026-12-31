@@ -366,8 +366,6 @@ describe('Slider', () => {
   });
 
   test('renders endpoint labels around a flexible slider', () => {
-    const style = { marginTop: 8 };
-
     act(() => {
       renderer = create(
         <Slider
@@ -375,7 +373,6 @@ describe('Slider', () => {
           maximumValueLabel="Extra large"
           minimumValueLabel="Standard"
           onValueChange={jest.fn()}
-          style={style}
           value={1}
         />,
       );

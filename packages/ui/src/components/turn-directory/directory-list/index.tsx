@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import { Button } from '../../button';
 import { Spinner } from '../../loading/spinner';

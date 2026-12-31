@@ -8,9 +8,9 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
-import { spring } from '../../../../motion';
 import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { cn } from '../../../../utils';
+import { spring } from '../../../../motion/tokens';
+import { cn } from '../../../../utils/cn';
 import type { ComposerSendProps } from '../../composer.types';
 import {
   ComposerActionsContext,

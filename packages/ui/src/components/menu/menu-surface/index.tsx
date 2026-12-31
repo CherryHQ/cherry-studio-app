@@ -2,7 +2,7 @@ import { type ComponentProps, useMemo } from 'react';
 import { View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
 import { SurfaceFrame } from '../../surface/surface-frame';

@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { useIsInLockedGroup } from '../../locked/locked-context';
 import { LockedMark } from '../../locked/locked-mark';
 

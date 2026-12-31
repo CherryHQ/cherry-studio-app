@@ -1,7 +1,8 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
-import { AvatarTrigger, Drawer, Spinner, Surface } from '@cherrystudio/ui/components';
+import { AvatarTrigger, Drawer, Spinner } from '@cherrystudio/ui/components';
+import { Surface } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { memo, useCallback, useState } from 'react';
 

@@ -66,12 +66,10 @@ export function VoiceVisualizerRoot({
 }
 
 function VoiceVisualizerSlot({
-  className,
   height,
   placement,
   testID,
 }: {
-  className?: string;
   height: number;
   placement: 'stage' | 'backdrop';
   testID?: string;
@@ -90,13 +88,7 @@ function VoiceVisualizerSlot({
   const slotStyle = placement === 'backdrop' ? { height, width: '100%' as const } : undefined;
 
   return (
-    <View
-      className={className}
-      onLayout={handleLayout}
-      pointerEvents="none"
-      style={slotStyle}
-      testID={testID}
-    >
+    <View onLayout={handleLayout} pointerEvents="none" style={slotStyle} testID={testID}>
       {CustomRenderer ? (
         <CustomRenderer
           {...baseRendererProps}
@@ -117,31 +109,17 @@ function VoiceVisualizerSlot({
   );
 }
 
-export function VoiceVisualizerStage({
-  className,
-  height = 52,
-  testID,
-}: VoiceVisualizerStageProps) {
-  return (
-    <VoiceVisualizerSlot className={className} height={height} placement="stage" testID={testID} />
-  );
+export function VoiceVisualizerStage({ height = 52, testID }: VoiceVisualizerStageProps) {
+  return <VoiceVisualizerSlot height={height} placement="stage" testID={testID} />;
 }
 
 export function VoiceVisualizerBackdrop({
-  className,
   height = 132,
   host: Host,
   testID,
 }: VoiceVisualizerBackdropProps) {
   const context = use(VoiceVisualizerContext);
-  const slot = (
-    <VoiceVisualizerSlot
-      className={className}
-      height={height}
-      placement="backdrop"
-      testID={testID}
-    />
-  );
+  const slot = <VoiceVisualizerSlot height={height} placement="backdrop" testID={testID} />;
 
   if (Host && context) {
     return (

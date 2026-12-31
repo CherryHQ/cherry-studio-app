@@ -9,7 +9,7 @@ import { PageContainer } from '../../../layout/page-container';
 import { useReadingWidthConstrained } from '../../../layout/reading-frame';
 import { layoutSpacing } from '../../../layout/spacing';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import {
   ScrollInteractionBoundary,

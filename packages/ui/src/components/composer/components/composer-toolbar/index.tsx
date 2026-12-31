@@ -8,9 +8,9 @@ import { toolbarStyle } from '../../utils/composer-layout';
  * where they are written, and `Composer.Send` pins itself right on its own, so
  * callers never have to wrap their tools in grouping views.
  */
-export function ComposerToolbar({ children, style, testID }: ComposerToolbarProps) {
+export function ComposerToolbar({ children, testID }: ComposerToolbarProps) {
   return (
-    <View className="flex-row items-center" style={[toolbarStyle, style]} testID={testID}>
+    <View className="flex-row items-center" style={toolbarStyle} testID={testID}>
       {children}
     </View>
   );

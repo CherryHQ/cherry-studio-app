@@ -19,7 +19,7 @@ import { haptics } from '../../haptics';
 import { edgePanelInsets } from '../../layout/edge-panel';
 import { spring } from '../../motion/tokens';
 import { useBreathingOpacity } from '../../motion/use-breathing-opacity';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { pressSurface } from '../../utils/press-surface';
 import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { BackgroundPressExclusion } from '../background-press';

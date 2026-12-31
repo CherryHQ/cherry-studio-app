@@ -68,8 +68,17 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   fadeFastEnter: {},
   fadeExit: {},
   rowLayoutTransition: {},
-  duration: { fast: 200 },
+  duration: { fast: 200, washIn: 200, washOut: 200 },
   easing: { settle: 'settle' },
+}));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { fast: 200, washIn: 200, washOut: 200 },
+  easing: { settle: 'settle' },
+}));
+jest.mock('@test/cherry-ui/motion-presets', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
 }));
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 

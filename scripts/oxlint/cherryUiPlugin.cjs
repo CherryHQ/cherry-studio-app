@@ -775,15 +775,218 @@ function noStaticInlineStyle({ sourceCode, report }) {
 
 // Check what reaches the JSX surface, not objects named "style" used by formatters or APIs.
 const presentationProp =
-  /^(?:[a-zA-Z]+(?:Style|ClassName)|style|className|hitSlop|textZoom|entering|exiting|animatedProps)$/;
+  /^(?:[a-zA-Z]+(?:Style|ClassName)|style|className|hitSlop|textZoom|entering|exiting|animatedProps|backgroundColor|borderColor|textColor|iconColor|fillColor|strokeColor)$/;
 const dimensionProp =
-  /^(?:size|iconSize|gap|width|height|inset|preferredWidth|(?:min|max)(?:Height|Width)|[a-zA-Z]+Inset|estimated(?:Item)?Height)$/;
+  /^(?:size|iconSize|gap|width|height|padding|margin|radius|borderRadius|borderWidth|fontSize|lineHeight|inset|preferredWidth|(?:padding|margin)(?:Horizontal|Vertical|Top|Bottom|Left|Right|Start|End)|(?:min|max)(?:Height|Width)|[a-zA-Z]+Inset|estimated(?:Item)?Height)$/;
+const rawColorProp = /^(?:color|tintColor|fill|stroke)$/;
+const cssColorLiteral = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/i;
+const cssNamedColors = new Set([
+  'aliceblue',
+  'antiquewhite',
+  'aqua',
+  'aquamarine',
+  'azure',
+  'beige',
+  'bisque',
+  'black',
+  'blanchedalmond',
+  'blue',
+  'blueviolet',
+  'brown',
+  'burlywood',
+  'cadetblue',
+  'chartreuse',
+  'chocolate',
+  'coral',
+  'cornflowerblue',
+  'cornsilk',
+  'crimson',
+  'cyan',
+  'darkblue',
+  'darkcyan',
+  'darkgoldenrod',
+  'darkgray',
+  'darkgreen',
+  'darkgrey',
+  'darkkhaki',
+  'darkmagenta',
+  'darkolivegreen',
+  'darkorange',
+  'darkorchid',
+  'darkred',
+  'darksalmon',
+  'darkseagreen',
+  'darkslateblue',
+  'darkslategray',
+  'darkslategrey',
+  'darkturquoise',
+  'darkviolet',
+  'deeppink',
+  'deepskyblue',
+  'dimgray',
+  'dimgrey',
+  'dodgerblue',
+  'firebrick',
+  'floralwhite',
+  'forestgreen',
+  'fuchsia',
+  'gainsboro',
+  'ghostwhite',
+  'gold',
+  'goldenrod',
+  'gray',
+  'green',
+  'greenyellow',
+  'grey',
+  'honeydew',
+  'hotpink',
+  'indianred',
+  'indigo',
+  'ivory',
+  'khaki',
+  'lavender',
+  'lavenderblush',
+  'lawngreen',
+  'lemonchiffon',
+  'lightblue',
+  'lightcoral',
+  'lightcyan',
+  'lightgoldenrodyellow',
+  'lightgray',
+  'lightgreen',
+  'lightgrey',
+  'lightpink',
+  'lightsalmon',
+  'lightseagreen',
+  'lightskyblue',
+  'lightslategray',
+  'lightslategrey',
+  'lightsteelblue',
+  'lightyellow',
+  'lime',
+  'limegreen',
+  'linen',
+  'magenta',
+  'maroon',
+  'mediumaquamarine',
+  'mediumblue',
+  'mediumorchid',
+  'mediumpurple',
+  'mediumseagreen',
+  'mediumslateblue',
+  'mediumspringgreen',
+  'mediumturquoise',
+  'mediumvioletred',
+  'midnightblue',
+  'mintcream',
+  'mistyrose',
+  'moccasin',
+  'navajowhite',
+  'navy',
+  'oldlace',
+  'olive',
+  'olivedrab',
+  'orange',
+  'orangered',
+  'orchid',
+  'palegoldenrod',
+  'palegreen',
+  'paleturquoise',
+  'palevioletred',
+  'papayawhip',
+  'peachpuff',
+  'peru',
+  'pink',
+  'plum',
+  'powderblue',
+  'purple',
+  'rebeccapurple',
+  'red',
+  'rosybrown',
+  'royalblue',
+  'saddlebrown',
+  'salmon',
+  'sandybrown',
+  'seagreen',
+  'seashell',
+  'sienna',
+  'silver',
+  'skyblue',
+  'slateblue',
+  'slategray',
+  'slategrey',
+  'snow',
+  'springgreen',
+  'steelblue',
+  'tan',
+  'teal',
+  'thistle',
+  'tomato',
+  'transparent',
+  'turquoise',
+  'violet',
+  'wheat',
+  'white',
+  'whitesmoke',
+  'yellow',
+  'yellowgreen',
+]);
+function resolveStaticValues(sourceCode, node, seen = new Set(), out = []) {
+  const current = unwrap(node);
+  if (!current || seen.has(current)) return out;
+  seen.add(current);
+  if (current.type === 'Identifier' || current.type === 'JSXIdentifier') {
+    const resolved = localValue(sourceCode, current);
+    if (resolved && resolved !== current && !seen.has(resolved)) {
+      return resolveStaticValues(sourceCode, resolved, seen, out);
+    }
+    out.push(current);
+    return out;
+  }
+  if (current.type === 'ConditionalExpression') {
+    resolveStaticValues(sourceCode, current.consequent, seen, out);
+    resolveStaticValues(sourceCode, current.alternate, seen, out);
+    return out;
+  }
+  if (current.type === 'LogicalExpression') {
+    if (current.operator !== '&&') resolveStaticValues(sourceCode, current.left, seen, out);
+    resolveStaticValues(sourceCode, current.right, seen, out);
+    return out;
+  }
+  out.push(current);
+  return out;
+}
+function isRawColorString(text) {
+  if (typeof text !== 'string') return false;
+  return cssColorLiteral.test(text) || cssNamedColors.has(text.trim().toLowerCase());
+}
+function staticColorLiteral(sourceCode, node) {
+  for (const value of resolveStaticValues(sourceCode, node)) {
+    if (value?.type === 'Literal' && isRawColorString(value.value)) {
+      return true;
+    }
+    if (value?.type === 'TemplateLiteral' && value.expressions.length === 0) {
+      if (isRawColorString(value.quasis[0]?.value.cooked)) return true;
+    }
+  }
+  return false;
+}
+function staticNumericLiteral(sourceCode, node) {
+  const values = resolveStaticValues(sourceCode, node);
+  if (values.length === 0) return false;
+  if (values.every((value) => numericLiteral(value) !== undefined)) return true;
+  return values.some((value) => {
+    const num = numericLiteral(value);
+    return num !== undefined && num !== 0;
+  });
+}
 function noPresentationProps({ sourceCode, report }) {
   function check(node, prop, value) {
     if (!prop) return;
     if (
       presentationProp.test(prop) ||
-      (dimensionProp.test(prop) && numericLiteral(localValue(sourceCode, value)) !== undefined)
+      (dimensionProp.test(prop) && staticNumericLiteral(sourceCode, value)) ||
+      (rawColorProp.test(prop) && staticColorLiteral(sourceCode, value))
     ) {
       report({ node, messageId: 'presentation', data: { prop } });
     }
@@ -1669,6 +1872,69 @@ function noFlattenableRoundedView({ sourceCode, report }) {
   };
 }
 
+const iconPresentationProp = new Set([
+  'size',
+  'width',
+  'height',
+  'color',
+  'fill',
+  'stroke',
+  'strokeWidth',
+  'className',
+  'style',
+]);
+function isAppIconTag(sourceCode, nameNode) {
+  if (!nameNode) return false;
+  return resolveStaticValues(sourceCode, nameNode).some((target) => {
+    if (target.type === 'JSXIdentifier' || target.type === 'Identifier') {
+      const def = binding(sourceCode, target)?.defs[0]?.node;
+      if (
+        (def?.type === 'ImportDefaultSpecifier' || def?.type === 'ImportSpecifier') &&
+        typeof def.parent?.source?.value === 'string'
+      ) {
+        return def.parent.source.value.startsWith('@cherrystudio/app-icons/icons/');
+      }
+      return false;
+    }
+    const imported = importedBinding(sourceCode, target);
+    return Boolean(imported?.source?.startsWith('@cherrystudio/app-icons/icons/'));
+  });
+}
+function noIconPresentationProps({ sourceCode, report }) {
+  function check(node, prop) {
+    if (prop && iconPresentationProp.has(prop)) {
+      report({ node, messageId: 'iconPresentation', data: { prop } });
+    }
+  }
+  const seen = new Set();
+  function spread(node) {
+    const value = localValue(sourceCode, node);
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    if (value.type === 'ObjectExpression') {
+      for (const entry of value.properties) {
+        if (entry.type === 'SpreadElement') spread(entry.argument);
+        else check(entry, propertyName(entry));
+      }
+    } else if (value.type === 'ConditionalExpression') {
+      spread(value.consequent);
+      spread(value.alternate);
+    } else if (value.type === 'LogicalExpression') {
+      if (value.operator !== '&&') spread(value.left);
+      spread(value.right);
+    }
+  }
+  return {
+    JSXOpeningElement({ name, attributes }) {
+      if (!isAppIconTag(sourceCode, name)) return;
+      for (const attr of attributes) {
+        if (attr.type === 'JSXAttribute') check(attr, attr.name.name);
+        else if (attr.type === 'JSXSpreadAttribute') spread(attr.argument);
+      }
+    },
+  };
+}
+
 module.exports = {
   rules: {
     'no-presentation-props': {
@@ -1680,6 +1946,16 @@ module.exports = {
         },
       },
       create: noPresentationProps,
+    },
+    'no-icon-presentation-props': {
+      meta: {
+        schema: [],
+        messages: {
+          iconPresentation:
+            '[cherry-ui] Do not pass "{{prop}}" to @cherrystudio/app-icons in product code. Pass the icon bare into the owning CherryUI slot so CherryUI controls its size and color.',
+        },
+      },
+      create: noIconPresentationProps,
     },
     'no-static-inline-style': {
       meta: {
@@ -1719,7 +1995,7 @@ module.exports = {
         schema: [],
         messages: {
           manualPressScale:
-            "[cherry-motion] Avoid hand-wiring Pressable press-scale animations -> Use TactilePressable or useTactilePress from '@cherrystudio/ui/components' so press physics and hit-target stability stay consistent -> See DESIGN.md#motion.",
+            "[cherry-motion] Avoid hand-wiring Pressable press-scale animations -> Use TactilePressable from '@cherrystudio/ui/components' so press physics and hit-target stability stay consistent -> See DESIGN.md#motion.",
         },
       },
       create: noManualPressScale,
@@ -1729,7 +2005,7 @@ module.exports = {
         schema: [],
         messages: {
           hardcoded:
-            "[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from '@cherrystudio/ui/motion' -> See DESIGN.md#motion.",
+            '[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from packages/ui/src/motion/tokens inside packages/ui, or CherryUI motion components in product code -> See DESIGN.md#motion.',
         },
       },
       create(context) {
@@ -2063,7 +2339,7 @@ module.exports = {
         schema: [],
         messages: {
           arbitrarySize:
-            '[cherry-ui] Arbitrary size "{{className}}" -> Use the Tailwind spacing scale or CONTENT_WIDTH_CLASSES from @cherrystudio/ui/layout.',
+            '[cherry-ui] Arbitrary size "{{className}}" -> Use the Tailwind spacing scale or a semantic layout container (PageContainer / ReadingFrame) from @cherrystudio/ui/layout.',
         },
       },
       create({ sourceCode, report }) {

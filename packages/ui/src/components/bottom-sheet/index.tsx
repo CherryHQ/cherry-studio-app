@@ -49,7 +49,7 @@ import { useResolveClassNames } from 'uniwind';
 import { haptics } from '../../haptics';
 import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
 import { KeyboardSheetLayout, KeyboardSheetSpacer } from './keyboard-sheet-layout';

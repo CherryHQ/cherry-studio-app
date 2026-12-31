@@ -1,4 +1,11 @@
-import { ambientMotion, duration, easing, pressMotion, shimmerTextMotion, spring } from '../motion';
+import {
+  ambientMotion,
+  duration,
+  easing,
+  pressMotion,
+  shimmerTextMotion,
+  spring,
+} from '../motion/tokens';
 
 jest.mock('react-native-reanimated', () => ({
   Easing: {

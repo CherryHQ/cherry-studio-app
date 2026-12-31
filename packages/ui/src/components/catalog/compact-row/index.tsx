@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Pressable, Text, View, type ViewProps } from 'react-native';
 
 import { ContentStack, Inline } from '../../../layout/content-stack';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import { SelectionIndicator } from '../../selection-indicator';
 import { Typography } from '../../typography';

@@ -14,7 +14,7 @@ import {
 import { Pressable, Text, View } from 'react-native';
 
 import { haptics } from '../../haptics';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
@@ -408,7 +408,6 @@ function hasLeadingContent(node: ReactNode): boolean {
 
 function SectionRoot({
   children,
-  className,
   contentClassName,
   padded,
   separators = true,
@@ -432,7 +431,7 @@ function SectionRoot({
   const showSeparators = variant === 'grouped' && separators && !padded;
 
   return (
-    <View className={cn(nested ? 'pt-1' : 'gap-1', className)} {...viewProps}>
+    <View className={nested ? 'pt-1' : 'gap-1'} {...viewProps}>
       {title !== undefined || headers.length > 0 ? (
         <View className={nested ? 'px-4' : 'px-3'}>
           {title !== undefined ? <SectionHeader title={title} /> : headers}
@@ -493,9 +492,11 @@ SectionSwitchItem.displayName = 'Section.SwitchItem';
 
 function Facts({ children, grouped }: { children: ReactNode; grouped?: boolean }) {
   return grouped ? (
-    <SectionRoot variant="plain" className="pb-3" contentClassName="gap-2">
-      {children}
-    </SectionRoot>
+    <View className="pb-3">
+      <SectionRoot variant="plain" contentClassName="gap-2">
+        {children}
+      </SectionRoot>
+    </View>
   ) : (
     <View className="gap-2 pb-3">{children}</View>
   );

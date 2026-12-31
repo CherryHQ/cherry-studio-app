@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import type { CardContainerProps, CardPadding } from './card-container.types';
 
 export const CARD_PADDING_CLASSES = {

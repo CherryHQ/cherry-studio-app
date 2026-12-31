@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { Inline } from '../../../layout/content-stack';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import { BackgroundPressExclusion } from '../../background-press';
 import { Button } from '../../button';

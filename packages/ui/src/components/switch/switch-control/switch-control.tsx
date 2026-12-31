@@ -20,9 +20,9 @@ import {
   useGlassLensPhase,
   useGlassLensSnapshot,
 } from '../../../materials/glass-lens';
-import { spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils';
+import { spring } from '../../../motion/tokens';
+import { cn } from '../../../utils/cn';
 import type { SwitchSize } from '../switch.types';
 import type { SwitchControlProps } from './switch-control.types';
 

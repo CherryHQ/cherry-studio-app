@@ -5,7 +5,7 @@ import type { PressableProps, ViewProps } from 'react-native';
 
 import type { BottomSheetSizes } from '../bottom-sheet';
 
-export type MessagePartRootProps = ViewProps & {
+export type MessagePartRootProps = Omit<ViewProps, 'className' | 'hitSlop' | 'style'> & {
   children: ReactNode;
 };
 
@@ -116,7 +116,10 @@ export type MessagePartPlaceholderProps = {
   onPress?: () => void;
 };
 
-export type MessagePartSourceProps = Omit<PressableProps, 'children' | 'onPress'> & {
+export type MessagePartSourceProps = Omit<
+  PressableProps,
+  'children' | 'className' | 'hitSlop' | 'onPress' | 'style'
+> & {
   label: string;
   onPress: (url: string) => void;
   url: string;

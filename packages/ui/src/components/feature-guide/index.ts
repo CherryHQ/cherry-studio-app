@@ -6,6 +6,7 @@ export type {
   GuideOverlayMode,
   GuidePopoverLabels,
   GuidePopoverPlacement,
+  GuideSpotlightPadding,
   GuideSpotlightShape,
   GuideTargetMeasure,
   GuideTargetProps,

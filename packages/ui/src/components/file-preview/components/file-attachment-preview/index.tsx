@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 
-import { cn } from '../../../../utils';
+import { cn } from '../../../../utils/cn';
 import type { FileAttachmentPreviewProps } from '../../file-preview.types';
 import { fileDisplayStem, fileVisualPreset } from '../../utils/file-presentation';
 

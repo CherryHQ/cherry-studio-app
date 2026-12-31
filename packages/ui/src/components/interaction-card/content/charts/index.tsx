@@ -4,12 +4,12 @@ import {
   AreaChart,
   BarChart,
   DonutChart,
+  type DonutChartProps,
   LineChart,
   RankingBarChart,
   SparklineChart,
-  type ChartSample,
-  type DonutChartProps,
 } from '../../../../charts';
+import type { ChartSample } from '../../../../charts/shared/scale';
 import { ContentStack } from '../../../../layout/content-stack';
 import { ValueRow } from '../../../section/value-row';
 import { Typography } from '../../../typography';

@@ -12,9 +12,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { haptics } from '../../../haptics';
-import { duration, easing, spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils';
+import { duration, easing, spring } from '../../../motion/tokens';
+import { cn } from '../../../utils/cn';
 import { MorphSlot } from '../../morph-slot';
 import {
   ButtonLabel,

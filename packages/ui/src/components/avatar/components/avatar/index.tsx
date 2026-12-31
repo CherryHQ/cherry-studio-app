@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ReactNode, useMemo } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../../utils';
+import { cn } from '../../../../utils/cn';
 import { Image } from '../../../image';
 import type {
   AvatarBadgePlacement,

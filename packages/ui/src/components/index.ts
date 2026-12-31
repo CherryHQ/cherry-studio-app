@@ -20,8 +20,6 @@ export type {
   DialogAction,
   DialogActionRole,
 } from './alert';
-export { AnchoredDrawer } from './anchored-drawer';
-export type { AnchoredDrawerProps } from './anchored-drawer';
 export { Avatar } from './avatar';
 export {
   AvatarMirror,
@@ -41,41 +39,15 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
-export {
-  AreaChart,
-  BarChart,
-  ChartFrame,
-  DonutChart,
-  LineChart,
-  RankingBarChart,
-  SparklineChart,
-  type AreaChartPoint,
-  type AreaChartProps,
-  type BarChartPoint,
-  type BarChartProps,
-  type ChartFrameProps,
-  type DonutChartItem,
-  type DonutChartProps,
-  type LineChartProps,
-  type LineSample,
-  type RankingBarChartItem,
-  type RankingBarChartProps,
-  type SparklineChartProps,
-} from '../charts';
 export { Drawing, type DrawingProps } from './drawing';
-export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
+export { BottomSheet, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
   BottomSheetProps,
   BottomSheetSize,
   BottomSheetSizes,
 } from './bottom-sheet';
-export {
-  BOTTOM_TAB_BAR_PILL_HEIGHT,
-  BOTTOM_TAB_BAR_PILL_WIDTH,
-  BOTTOM_TAB_BAR_ROW_HEIGHT,
-  BottomTabBar,
-} from './bottom-tab-bar';
+export { BottomTabBar } from './bottom-tab-bar';
 export type { BottomTabBarItem, BottomTabBarProps } from './bottom-tab-bar';
 export { Breadcrumbs } from './breadcrumbs';
 export type { BreadcrumbItem, BreadcrumbsProps } from './breadcrumbs';
@@ -100,8 +72,6 @@ export type {
 } from './button-group';
 export { PageAction } from './button/page-action';
 export type { PageActionProps } from './button/page-action';
-export { CardStack } from './card-stack';
-export type { CardStackProps } from './card-stack';
 export { Badge } from './chip/badge';
 export type { BadgeProps, BadgeIconProps, BadgeStatusProps } from './chip/badge';
 export { Catalog } from './catalog';
@@ -118,20 +88,7 @@ export type {
 } from './catalog';
 export { Chip } from './chip';
 export type { ChipLabelProps, ChipSelectableProps } from './chip';
-export {
-  COMPOSER_MAX_TEXT_HEIGHT,
-  Composer,
-  useComposerDockLayout,
-  useComposerExpansion,
-  useComposerMenu,
-} from './composer';
-export {
-  composerContentGap,
-  getComposerActionCenterOffset,
-  getComposerBottomPadding,
-  getComposerExtraBottomOffset,
-  getComposerKeyboardStickyOffset,
-} from './composer/utils/composer-dock-layout';
+export { Composer, useComposerExpansion } from './composer';
 export type {
   ComposerActionProps,
   ComposerCollapsibleProps,
@@ -168,6 +125,7 @@ export type {
   GuideOverlayMode,
   GuidePopoverLabels,
   GuidePopoverPlacement,
+  GuideSpotlightPadding,
   GuideSpotlightShape,
   GuideTargetMeasure,
   GuideTargetProps,
@@ -183,12 +141,7 @@ export type {
 } from './file-browser';
 export { DisclosureChevron, DisclosureContent } from './disclosure';
 export type { DisclosureContentProps } from './disclosure';
-export {
-  FileAttachmentPreview,
-  FilePreview,
-  FilePreviewPluginProvider,
-  openFilePreview,
-} from './file-preview';
+export { FileAttachmentPreview, FilePreview, openFilePreview } from './file-preview';
 export type {
   BuiltInFilePreviewKind,
   FileAttachmentPreviewProps,
@@ -233,12 +186,11 @@ export type {
   MosaicShape,
   MosaicStyle,
 } from './image-editor';
-export { ImagePreviewToolbar } from './image-preview-toolbar';
-export { AnchoredInfoPopover, InfoPopover } from './info-popover';
+export { AnchoredInfoPopover } from './info-popover';
 export type { InfoPopoverAnchor, InfoPopoverProps } from './info-popover';
 export { NumericInput } from './input/numeric-input';
 export type { NumericInputProps } from './input/numeric-input';
-export { Input, useFieldText } from './input';
+export { Input } from './input';
 export type {
   InputAutoCapitalize,
   InputKeyboardType,
@@ -253,14 +205,7 @@ export type {
   SpinnerProps,
   SpinnerSize,
 } from './loading';
-export {
-  LockedAppearanceProvider,
-  LockedGroup,
-  LockedGroupSlice,
-  LockedMark,
-  LockedTrigger,
-  useIsInLockedGroup,
-} from './locked';
+export { LockedGroup, LockedMark, LockedTrigger } from './locked';
 export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
 export type {
@@ -270,7 +215,7 @@ export type {
   MarkdownSelectionAction,
   MarkdownTextProps,
 } from './markdown-text';
-export { ActionMenu, ContextMenu, ContextMenuExclusion, PopoverMenu } from './menu';
+export { ActionMenu, ContextMenu, PopoverMenu } from './menu';
 export type {
   ActionMenuProps,
   ContextMenuProps,
@@ -301,8 +246,6 @@ export type {
   MessagePartUnknownProps,
   MessagePartValueSectionProps,
 } from './message-part';
-export { MorphSlot } from './morph-slot';
-export type { MorphSlotProps } from './morph-slot';
 export { Picker } from './picker';
 export type {
   PickerChoiceProps,
@@ -323,30 +266,10 @@ export type {
 } from './option-picker-bottom-sheet';
 export { OverlayNavigationProvider, Portal, useOverlayNavigation } from './portal';
 export type { PortalProps } from './portal';
-export { ProgressiveBlur, useProgressiveBlurRescan } from './progressive-blur';
-export type {
-  ProgressiveBlurEdge,
-  ProgressiveBlurEdgeContainerProps,
-  ProgressiveBlurEffectStyle,
-  ProgressiveBlurProps,
-  ProgressiveBlurScopeProps,
-  ProgressiveBlurSurface,
-  ProgressiveBlurTargetProps,
-  ProgressiveBlurTintStrength,
-} from './progressive-blur';
 export { RadioGroup } from './radio-group';
 export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';
 export { RollingNumber } from './rolling-number';
 export type { RollingNumberProps } from './rolling-number';
-export { Surface } from './surface';
-export type {
-  SurfaceBackdropSampling,
-  SurfaceGroupProps,
-  SurfaceMaterial,
-  SurfaceProps,
-  SurfaceShape,
-  SurfaceTone,
-} from './surface';
 export { SearchField } from './search-field';
 export type { SearchFieldProps, SearchFieldVariant } from './search-field';
 export { ScrollInteractionBoundary } from './scroll-interaction';
@@ -354,10 +277,6 @@ export type {
   ScrollInteractionBoundaryProps,
   ScrollInteractionHandlers,
 } from './scroll-interaction';
-export { ScrollShadow } from './scroll-shadow';
-export type { ScrollShadowProps } from './scroll-shadow';
-export { ScrollToBottomButton, scrollToBottomButtonSize } from './scroll-to-bottom-button';
-export type { ScrollToBottomButtonProps } from './scroll-to-bottom-button';
 export { SelectField } from './select-field';
 export type {
   SelectFieldLabelProps,
@@ -384,8 +303,6 @@ export type {
   SectionSwitchItemProps,
   SectionVariant,
 } from './section';
-export { ShimmerText } from './shimmer-text';
-export type { ShimmerTextProps } from './shimmer-text';
 export { ShortcutGrid } from './shortcut-grid';
 export type { ShortcutGridProps, ShortcutTileProps } from './shortcut-grid';
 export { Skeleton } from './skeleton';
@@ -396,25 +313,7 @@ export { Stepper } from './slider/stepper';
 export type { StepperProps } from './slider/stepper';
 export { Slider } from './slider';
 export type { SliderProps } from './slider';
-export {
-  SORTABLE_AUTO_SCROLL_EDGE,
-  SORTABLE_AUTO_SCROLL_MAX_SPEED,
-  SORTABLE_CHROME_DIM_OPACITY,
-  SORTABLE_DRAG_SLOP,
-  SORTABLE_LIFT_SCALE,
-  SORTABLE_LONG_PRESS_MS,
-  SORTABLE_RUBBER_BAND_OVERSHOOT,
-  SORTABLE_SIBLING_DIM_OPACITY,
-  Sortable,
-  computeAutoScrollDelta,
-  computeDropSlotDelta,
-  computeRubberBandOffset,
-  computeSiblingShift,
-  computeSlotMetrics,
-  computeTargetIndex,
-  exceedsDragSlop,
-  useSortableScrollController,
-} from './sortable';
+export { Sortable } from './sortable';
 export type {
   SortableAccessibilityLabels,
   SortableChromeProps,
@@ -430,7 +329,7 @@ export { Switch } from './switch';
 export type { SwitchProps, SwitchSize } from './switch';
 export { Tabs } from './tabs';
 export type { TabsItem, TabsItemState, TabsLayout, TabsProps, TabsVariant } from './tabs';
-export { TactilePressable, useTactilePress, useTactilePressScale } from './tactile-pressable';
+export { TactilePressable } from './tactile-pressable';
 export type { TactilePressableProps } from './tactile-pressable';
 export { TextAnimation } from './text-animation';
 export type {
@@ -590,8 +489,6 @@ export type { PageControlsProps } from './page-controls';
 export { TranscriptSelection } from './transcript-list/selection';
 export type { TranscriptSelectionControls } from './transcript-list/drag-selection';
 export { ExportPreview } from './export-preview';
-export { SelectionActions } from './selection-actions';
-export type { SelectionActionsProps } from './selection-actions';
 export { ImageSelectionGrid } from './image-selection-grid';
 export { Gallery } from './gallery';
 export type {
@@ -671,7 +568,6 @@ export type {
   AgentCreationHeroProps,
   AgentCreationHeroVariant,
 } from './agent-creation';
-export { NavigationFrame } from './navigation-dock/frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {
   VoiceVisualColorScheme,
@@ -684,11 +580,7 @@ export type {
   VoiceVisualRendererProps,
   VoiceVisualTokens,
 } from './voice-visualizer';
-export {
-  computeSegmentShares,
-  STORAGE_BREAKDOWN_TONES,
-  StorageBreakdownBar,
-} from './storage-breakdown-bar';
+export { StorageBreakdownBar } from './storage-breakdown-bar';
 export type {
   StorageBreakdownBarProps,
   StorageBreakdownSegment,

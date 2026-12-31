@@ -11,7 +11,7 @@ import Animated, {
 
 import { ambientMotion, easing } from '../../motion';
 import { useAmbientMotion } from '../../motion-preferences';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 
 export type SkeletonAnimation = 'pulse' | 'none' | false;
 

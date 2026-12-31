@@ -46,7 +46,6 @@ export type ComposerProps = {
   stopPlacement?: 'primary' | 'beside-send';
   /** Shows Stop when the caller supplies a stop handler. */
   streaming?: boolean;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
   value: string;
 };
@@ -74,13 +73,10 @@ export type ComposerPillProps = {
    * width before the toolbar does, but only the caller can say how its text ends.
    */
   children: ReactNode;
-  /** Overrides the adaptive fill and its glass tint. Same rule as `Composer.Action`. */
-  className?: string;
   disabled?: boolean;
   /** Held at its natural size, so a long label squeezes the text and not the icon. */
   icon?: ReactNode;
   onPress?: () => void;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
@@ -149,6 +145,5 @@ export type ComposerSendProps = {
 export type ComposerToolbarProps = {
   /** Tools, in paint order. `Composer.Send` pins itself right, so tools written before it pack left. */
   children: ReactNode;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
 };

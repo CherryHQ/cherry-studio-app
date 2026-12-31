@@ -1402,11 +1402,20 @@ const i18nScope: SourceRule = (file) => {
 };
 
 const uiScope: SourceRule = (file) => {
-  if (file === 'docs/references/ui-capabilities.md' || file === 'packages/ui/package.json')
+  if (
+    file === 'docs/references/ui-capabilities.md' ||
+    file === 'packages/ui/package.json' ||
+    file === 'src/frontend/styles/global.css'
+  )
     return 'full';
-  if (!TSX_OR_TS_RE.test(file) || isTestPath(file)) return;
-  if (file.startsWith('src/')) return 'file';
-  if (!file.startsWith('packages/ui/src/')) return;
+  if (!TSX_OR_TS_RE.test(file)) return;
+  if (
+    file.startsWith('src/') ||
+    file.startsWith('packages/ui/stories/') ||
+    (file.startsWith('.rnstorybook/') && file !== '.rnstorybook/storybook.requires.ts')
+  )
+    return 'file';
+  if (!file.startsWith('packages/ui/src/') || isTestPath(file)) return;
   // Public exports also affect app imports and the capabilities reference.
   if (
     file.startsWith('packages/ui/src/scripts/') ||

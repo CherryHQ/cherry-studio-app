@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../../utils';
+import { cn } from '../../../../utils/cn';
 import type { FilePreviewFile, FilePreviewVariant } from '../../file-preview.types';
 import { fileDisplayStem, fileVisualPreset } from '../../utils/file-presentation';
 

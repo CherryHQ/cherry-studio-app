@@ -3,8 +3,8 @@ import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, type TextInputInstance, View } from 'react-native';
 
-import { Presence } from '../../motion';
-import { cn } from '../../utils';
+import { Presence } from '../../motion/presence';
+import { cn } from '../../utils/cn';
 import { useInputSelectionColors } from '../../utils/text-selection';
 import { useAutoFocus } from '../input/use-auto-focus';
 import { useFieldText } from '../input/use-field-text';

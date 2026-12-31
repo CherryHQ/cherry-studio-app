@@ -15,32 +15,37 @@ the exported controls and layouts. See [UI Development](../../docs/guides/ui-dev
 | --- | --- | --- |
 | `components/` | `@cherrystudio/ui/components` | Controls, product primitives, and media including `Image`, `ImageProps`, and `ImageSource` |
 | `materials/` | `@cherrystudio/ui/materials` | Glass capability, surfaces, blur, and edge fades |
-| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
-| `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
+| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, layout containers, and shell metrics |
+| `motion/` | `@cherrystudio/ui/motion` | Public motion components and hooks (`MorphSlot`, `useSelectionProgress`, `useThemeTransition`); raw tokens/presets are package-internal |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
-| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue`, `feedbackDuration`, `useLoadingFeedback`, text and scale helpers |
+| `utils/` | `@cherrystudio/ui/utils` | `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue`, `feedbackDuration`, `useLoadingFeedback`, and text/theme helpers (`useThemeColor` and `cn` stay package-internal) |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
-Existing material and motion components remain available through `@cherrystudio/ui/components`.
-The app shell retains its dedicated `@cherrystudio/ui/shell` entry point.
+Import materials (`Surface`, `ProgressiveBlur`, `EdgeGuard`, `TranscriptEdges`) from
+`@cherrystudio/ui/materials`, charts from `@cherrystudio/ui/charts`, and app-shell chrome from
+`@cherrystudio/ui/shell`.
 
 ## Materials
 
 Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
-edge-anchored blur. `Surface` keeps native clipping and fallback radii aligned across `rounded`
-(`rounded-2xl`), `card` (`rounded-3xl`), and `pill` or `circle` (`rounded-full`).
-`supportsLiquidGlass()` checks both system and effect API availability. `useGlassCapabilities()`
-combines those hardware/OS checks with `useLiveReducedTransparency()` (the live iOS Reduce
-Transparency preference; `false` on platforms without that OS API) and exposes
-`canUseGlassMaterial`. Android GPU support also qualifies for that flag. Only native iOS glass needs
-an opaque ancestor on mount.
+edge-anchored blur from `@cherrystudio/ui/materials`. Lower-level `BlurBackdrop`, `BlurTargetView`,
+and `EdgeScrim` remain package-internal primitives inside `packages/ui/src/materials/`. `Surface` keeps
+native clipping and fallback radii aligned across `rounded` (`rounded-2xl`), `card` (`rounded-3xl`),
+and `pill` or `circle` (`rounded-full`). `supportsLiquidGlass()` checks both system and effect API
+availability. Package-internal `useGlassCapabilities()` combines those hardware/OS checks with
+`useLiveReducedTransparency()` (the live iOS Reduce Transparency preference; `false` on platforms
+without that OS API) and exposes `canUseGlassMaterial`. Android GPU support also qualifies for that
+flag. Only native iOS glass needs an opaque ancestor on mount.
 
-`EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
-a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
-Explicit `start` and `end` coordinates override the corresponding direction endpoints.
+Package-internal `EdgeScrim` fades from `color` toward `transparentColor` in the specified
+direction. It defaults to a top-to-bottom background fade. Pass `colors` for explicit stops, with
+optional `locations`. Explicit `start` and `end` coordinates override the corresponding direction
+endpoints.
 
 ```tsx
-import { BlurBackdrop, BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materials';
+// Package-internal material composition inside packages/ui/src/
+import { BlurBackdrop, BlurTargetView } from '../../materials/blur-backdrop';
+import { EdgeScrim } from '../../materials/edge-scrim';
 
 <View>
   <BlurTargetView ref={target}>{content}</BlurTargetView>
@@ -163,8 +168,8 @@ The caller uses the measured height to reserve space in the underlying list.
 
 Use `drawerMetrics` for a drawer’s initial dock height, aligned leading icon size and swipe threshold. The app owns the number of recent items.
 
-Use `toolbarMetrics` for native rows and spacers. `useToolbarIdentityWidth` budgets for adjacent
-actions. Keep list padding stable during selection with `getSelectionListInset` and the host dock clearance.
+Use `toolbarMetrics` for native rows and spacers, and `useHeaderInset` / `useSelectionListInset`
+with the host dock clearance to keep list padding stable during selection.
 
 `dockMetrics` shares initial bar heights and rail widths. Use `resolveFloatingDockBottomPadding`
 when placing the bar. `resolveFloatingDockClearance` returns additional space above the existing
@@ -270,16 +275,14 @@ Screen readers activate the button directly and Reduce Motion users can tap it.
 strings keep their supplied formatting and update immediately.
 
 ```tsx
-import { AnchoredDrawer, RollingNumber, SlideToConfirm } from '@cherrystudio/ui/components';
+import { RollingNumber, SlideToConfirm } from '@cherrystudio/ui/components';
 
-<AnchoredDrawer bounceKey={attempt} open={showSummary}>
-  <RollingNumber value={itemCount} />
-  <SlideToConfirm
-    confirmAccessibilityLabel={confirmLabel}
-    label={slideLabel}
-    onConfirm={confirm}
-  />
-</AnchoredDrawer>;
+<RollingNumber value={itemCount} />;
+<SlideToConfirm
+  confirmAccessibilityLabel={confirmLabel}
+  label={slideLabel}
+  onConfirm={confirm}
+/>;
 ```
 
 `FileBrowserRow` shares the library's file/folder presentation: a 40-point preview, single-line
@@ -352,11 +355,6 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. Oxlint guards direct display
 imports from React Native and Expo. The preview decoder and canvas loaders have
 [narrow exceptions](../../docs/references/ui-capabilities.md#enforcement).
-
-`ImagePreviewToolbar` lays out optional `.Action` children on a continuous footer surface. Actions
-take caller-owned labels, icons and callbacks, with optional primary emphasis; icons and wrapping
-labels sit side by side in accessible press targets. The screen owns placement, safe-area insets and
-which actions are available.
 
 `ImageEditor` keeps crop, aspect presets, straightening, horizontal/vertical perspective,
 mirroring, quarter turns and bounded undo/redo history local until Done; passing `mode="crop"` shows
@@ -1131,8 +1129,8 @@ continues to target the native field.
 Use `variant="bare"` when the caller owns the field’s border, spacing, and typography.
 Multiline fields default to a fixed four-line viewport. Use `multilineMode="autoGrow"` for content height or `multilineMode="fill"` with a caller-sized layout for a scrolling editor.
 
-`useFieldText(value, onChangeText)` is exported from `@cherrystudio/ui/components` for
-feature-specific native text editors that need their own presentation. Pass its returned
+Package-internal `useFieldText(value, onChangeText)` (`packages/ui/src/components/input/use-field-text.ts`)
+supports CherryUI native text editors that need local edit buffering. Pass its returned
 `[text, changeText]` to the native input's `value` and `onChangeText`. Call the hook inside the
 component rendered within a sheet's portal, rather than in the component supplying the sheet's
 children. It keeps native edits local while the caller's value echoes through the portal, avoiding
@@ -1470,7 +1468,7 @@ bounded scrolling, panel material, motion lifecycle, dismissal, and action dispa
 Android action/context menus. Labels wrap and grow with text size. Toggle rows own one accessible
 switch action and render a private decorative indicator. `width` is a floor bounded by the viewport.
 Panel radius comes from `rounded-4xl`; padding and row gaps belong to the panel, including when its
-content scrolls. `useComposerMenu().close(afterClose)` can defer a composed action until dismissal.
+content scrolls.
 
 Use `ProgressBar` with a percent or `null` while the total is unknown. A panel has room for a
 moving pill and a preparation label. Inline progress preserves the action row below it.
@@ -1782,7 +1780,7 @@ comparison next to its text equivalent. `Section separators={false}` groups rows
 need no hairline dividers.
 
 All data-visualization charts live under `packages/ui/src/charts/` and export from
-`@cherrystudio/ui/charts` (also re-exported from `@cherrystudio/ui/components`). Every chart in this
+`@cherrystudio/ui/charts`. Every chart in this
 module is **strictly pure display** — zero gestures, zero animations, direct key-point value labels,
 consistent left Y-axis when shown, and clean empty/edge states.
 
@@ -2044,11 +2042,14 @@ setting is pending or Reduce Motion is on. For keyed replacements in a stable sl
 shared opacity value. It pulses only during active foreground work with motion enabled. Defaults
 are 0.28 to 0.65 over 1300ms per direction and 0.28 at rest.
 
-This entry point also exports `AnchoredDrawer`, `RollingNumber`, `SlideToConfirm`,
-`TactilePressable`, and `useTactilePress` with their public types.
+`MorphSlot`, `useSelectionProgress`, and `useThemeTransition` are the public exports of
+`@cherrystudio/ui/motion`. `RollingNumber`, `SlideToConfirm`, and `TactilePressable` export from
+`@cherrystudio/ui/components`, while raw motion tokens (`duration`, `easing`, `pressMotion`,
+`spring`) and `AnchoredDrawer` stay package-internal inside `packages/ui/src/`.
 
 ```tsx
-import { duration, easing, pressMotion, spring } from '@cherrystudio/ui/motion';
+// Package-internal motion tokens inside packages/ui/src/
+import { duration, easing, pressMotion, spring } from '../../motion/tokens';
 
 translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle }));
 ```
@@ -2189,9 +2190,9 @@ theme foreground WebP pairs.
 Icons use static source pairs:
 
 ```ts
-import { resolveIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
+import { resolveModelIcon, resolveProviderIcon } from '@cherrystudio/ui/icons';
 
-const icon = resolveIcon(modelId, providerId) ?? resolveProviderIcon(providerId);
+const icon = resolveModelIcon(modelId) ?? resolveProviderIcon(providerId);
 const source = icon?.[theme];
 ```
 

@@ -25,7 +25,7 @@ import { CONTENT_WIDTH_CLASSES } from '../../layout/content-width';
 import { PageContainer } from '../../layout/page-container';
 import { useReadingWidthConstrained } from '../../layout/reading-frame';
 import { layoutSpacing } from '../../layout/spacing';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { Button } from '../button';
 import { Chip } from '../chip';
 import { Image } from '../image';

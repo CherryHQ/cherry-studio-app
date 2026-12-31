@@ -7,12 +7,12 @@ import {
   IndexRail,
   IndexedPicker,
   Picker,
-  ProgressiveBlur,
   SearchField,
   useOverlayPickerSheet,
   useSearchablePickerSheet,
 } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
+import { ProgressiveBlur } from '@cherrystudio/ui/materials';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 import { Text } from 'react-native';

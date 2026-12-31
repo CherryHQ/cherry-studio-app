@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Switch } from '..';
 import { haptics } from '../../../haptics';
-import { spring } from '../../../motion';
+import { spring } from '../../../motion/tokens';
 
 jest.mock('../../../haptics', () => ({
   haptics: { selection: jest.fn() },

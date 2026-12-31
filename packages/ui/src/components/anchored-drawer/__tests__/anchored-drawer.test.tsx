@@ -2,7 +2,7 @@ import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AnchoredDrawer, type AnchoredDrawerProps } from '..';
-import { spring } from '../../../motion';
+import { spring } from '../../../motion/tokens';
 
 let mockReducedMotion = false;
 const mockSharedRead = jest.fn();

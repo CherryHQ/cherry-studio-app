@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { EdgeScrim } from '../../../materials';
+import { EdgeScrim } from '../../../materials/edge-scrim';
 import { useThemeColor } from '../../../utils/use-theme-color';
 import type { EffortBackdropProps } from '../effort-backdrop/effort-backdrop.types';
 

@@ -9,9 +9,9 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { duration, easing, glassMotion } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils';
+import { duration, easing, glassMotion } from '../../../motion/tokens';
+import { cn } from '../../../utils/cn';
 import { Portal } from '../../portal';
 import { usePortalBackgroundIsolation } from '../../portal/portal-accessibility';
 import { Surface } from '../../surface';

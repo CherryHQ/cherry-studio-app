@@ -4,9 +4,10 @@ import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CONTENT_WIDTH_CLASSES, layoutSpacing } from '../../../layout';
-import { fadeEnter } from '../../../motion';
+import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
+import { layoutSpacing } from '../../../layout/spacing';
 import { useLiveReducedMotion } from '../../../motion-preferences';
+import { fadeEnter } from '../../../motion/presets';
 import { Button } from '../../button';
 import { Typography } from '../../typography';
 import { AgentCreationHero } from '../agent-creation-hero';

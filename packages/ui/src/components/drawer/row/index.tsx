@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { Inline } from '../../../layout/content-stack';
 import { drawerMetrics } from '../../../layout/drawer-metrics';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 export const SIDEBAR_LEADING_SIZE = drawerMetrics.leadingSize;
 /** Shared row geometry used by the branch rail as well as ordinary row content. */

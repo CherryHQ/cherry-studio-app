@@ -15,7 +15,7 @@ import { haptics } from '../../../../haptics';
 import { dockMetrics } from '../../../../layout/dock-metrics';
 import { useLiveReducedMotion } from '../../../../motion-preferences';
 import { duration, easing, pressMotion, spring } from '../../../../motion/tokens';
-import { cn } from '../../../../utils';
+import { cn } from '../../../../utils/cn';
 import { BackgroundPressExclusion } from '../../../background-press';
 import { ActivityDot } from '../../../progress/activity-dot';
 import { scrollToBottomButtonSize } from '../../../scroll-to-bottom-button';

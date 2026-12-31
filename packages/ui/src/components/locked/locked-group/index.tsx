@@ -1,18 +1,18 @@
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { LockedGroupNesting, LockedScope, useLockedAppearance } from '../locked-context';
 import { LockedMark } from '../locked-mark';
 
 /** The group's header: the owner's mark and why nothing inside changes. */
-export function LockedGroupHeader({ className }: { className?: string }) {
+export function LockedGroupHeader() {
   const { reason } = useLockedAppearance();
   return (
     <View
       accessibilityRole="header"
       // Part of the card itself: a separate fill matched the page background in light mode.
-      className={cn('flex-row items-center gap-2 border-border border-b px-4 py-3', className)}
+      className="flex-row items-center gap-2 border-border border-b px-4 py-3"
     >
       <LockedMark />
       {reason ? (
@@ -28,21 +28,16 @@ export function LockedGroupHeader({ className }: { className?: string }) {
  */
 export function LockedGroup({
   children,
-  className,
-  contentClassName,
   layout,
   testID,
 }: {
   children: ReactNode;
-  className?: string;
-  /** Spacing for free-form content; sections inside bring their own. */
-  contentClassName?: string;
   layout?: 'sections' | 'document';
   testID?: string;
 }) {
   return (
     <View
-      className={cn('overflow-hidden rounded-2xl border border-border bg-card', className)}
+      className="overflow-hidden rounded-2xl border border-border bg-card"
       style={{ borderCurve: 'continuous' }}
       testID={testID}
     >
@@ -54,7 +49,6 @@ export function LockedGroup({
               'pb-1',
               layout === 'sections' && 'gap-6',
               layout === 'document' && 'gap-4 px-4 pt-3 pb-3',
-              contentClassName,
             )}
           >
             {children}

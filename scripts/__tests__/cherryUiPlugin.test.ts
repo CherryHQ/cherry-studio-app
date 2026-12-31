@@ -29,7 +29,7 @@ const uiTester = createOxlintRuleTester('cherry-ui', path.join(pluginDir, 'cherr
 
 const animations = "import { withTiming, withSpring } from 'react-native-reanimated'; ";
 const hardcodedMotion =
-  "[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from '@cherrystudio/ui/motion' -> See DESIGN.md#motion.";
+  '[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from packages/ui/src/motion/tokens inside packages/ui, or CherryUI motion components in product code -> See DESIGN.md#motion.';
 motionTester.run('no-inline-motion-config', rules['no-inline-motion-config'], {
   valid: [
     animations + 'withSpring(target, spring.tactile);',
@@ -412,6 +412,14 @@ uiTester.run('no-presentation-props', rules['no-presentation-props'], {
     '<Typography.Caption numberOfLines={2} />;',
     '<ModelAvatar size={avatarMetrics.record} />;',
     '<Stepper min={1} max={9} step={2} />;',
+    '<FeatureGuideOverlay padding="wide" />;',
+    '<Spinner color="foreground" size="sm" />;',
+    '<Spinner color={busy ? "foreground" : "default"} size="sm" />;',
+    '<Analytics.Plot color={flag ? Analytics.series.comparison : Analytics.series.primary} />;',
+    '<Stack.Toolbar.Button tintColor={Color.ios.systemRed} />;',
+    '<Transcript bottomInset={isSelecting ? selectionFooterHeight : 0} />;',
+    '<Sheet contentTopInset={inline ? 0 : undefined} />;',
+    '<GuideTarget fill />;',
   ],
   invalid: [
     '<Root style={sharedStyle} />;',
@@ -420,12 +428,46 @@ uiTester.run('no-presentation-props', rules['no-presentation-props'], {
     '<Row trailingClassName={tone} />;',
     '<Button hitSlop={inset} />;',
     '<Row entering={preset} />;',
+    '<Card padding={8} />;',
+    '<Card padding={compact ? 8 : 16} />;',
+    '<Card padding={compact ? 8 : undefined} />;',
+    '<StateRegion bottomInset={measuredInset ?? 16} />;',
+    '<VoiceVisualizer.Stage height={compact ? 48 : measuredHeight} />;',
+    '<Card margin={12} />;',
+    '<Card borderRadius={16} />;',
+    '<Card backgroundColor={bg} />;',
+    '<Card borderColor={border} />;',
+    '<Spinner color="#ff0000" />;',
+    '<Spinner color="red" />;',
+    '<Spinner color="dodgerblue" />;',
+    '<Spinner color={busy ? "#f00" : "#0f0"} />;',
+    'const hex = "RGBA(0, 0, 0, 0.5)"; <Overlay tintColor={hex} />;',
     'const props={ size:24 }; <Avatar {...props} />;',
     'const height=50; <Group estimatedItemHeight={height} />;',
     'const base={style:props.style}; const attrs={...base}; <Root {...attrs} />;',
     'const value={textZoom:100}; <WebSurface {...(ready?value:{})} />;',
     'const opts={gap:8}; <Inline {...(show&&opts)} />;',
   ].map((code) => ({ code, errors: [{ messageId: 'presentation' }] })),
+});
+
+uiTester.run('no-icon-presentation-props', rules['no-icon-presentation-props'], {
+  valid: [
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <Button icon={<CheckIcon />} />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <CheckIcon accessibilityLabel='Done' />;",
+    "import BoxIcon from '@cherrystudio/app-icons/icons/box'; import BoxesIcon from '@cherrystudio/app-icons/icons/boxes'; function Nav({ filled, ...props }) { const FallbackIcon = filled ? BoxesIcon : BoxIcon; return <FallbackIcon {...props} />; }",
+    "import { Button } from '@cherrystudio/ui/components'; <Button size='sm' />;",
+    "import { Spinner } from '@cherrystudio/ui/components'; <Spinner color='foreground' size='sm' />;",
+  ],
+  invalid: [
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <CheckIcon size={16} />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <CheckIcon color='red' />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <CheckIcon className='size-4 text-primary' />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <CheckIcon style={iconStyle} />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; <CheckIcon strokeWidth={2} />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; const iconProps = { width: 20 }; <CheckIcon {...iconProps} />;",
+    "import CheckIcon from '@cherrystudio/app-icons/icons/check'; const Icon = CheckIcon; <Icon size={16} />;",
+    "import BoxIcon from '@cherrystudio/app-icons/icons/box'; import BoxesIcon from '@cherrystudio/app-icons/icons/boxes'; const FallbackIcon = filled ? BoxesIcon : BoxIcon; <FallbackIcon strokeWidth={3} />;",
+  ].map((code) => ({ code, errors: [{ messageId: 'iconPresentation' }] })),
 });
 
 const staticStyle = { messageId: 'staticStyle' };
@@ -828,6 +870,14 @@ const cherryUiOwnedValues = [
   ['@shopify/flash-list', 'FlashList'],
   ['uniwind', 'useResolveClassNames'],
   ['@cherrystudio/ui/utils', 'cn'],
+  ['@cherrystudio/ui/utils', 'useThemeColor'],
+  ['@cherrystudio/ui/layout', 'layoutSpacing'],
+  ['@cherrystudio/ui/layout', 'CONTENT_WIDTH_CLASSES'],
+  ['@cherrystudio/ui/layout', 'useFullScreenLayer'],
+  ['@cherrystudio/ui/layout', 'useIsFullScreenLayerPresented'],
+  ['@cherrystudio/ui/layout', 'MessageListLiveTailProvider'],
+  ['@cherrystudio/ui/motion', 'duration'],
+  ['@cherrystudio/ui/materials', 'EdgeScrim'],
   [gestureHandler, 'Gesture'],
   [gestureHandler, 'GestureDetector'],
   [gestureHandler, 'Swipeable'],

@@ -16,8 +16,8 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 
-import { duration, easing, spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
+import { duration, easing, spring } from '../../../motion/tokens';
 import {
   ContextMenuExclusionContext,
   useContextMenuTouch,

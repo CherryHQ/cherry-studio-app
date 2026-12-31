@@ -1,7 +1,7 @@
 import { ReduceMotion, type SharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration, easing, pressMotion } from '../../../motion';
+import { duration, easing, pressMotion } from '../../../motion/tokens';
 import { ScrollToBottomButton } from '../components/scroll-to-bottom-button';
 
 let mockReducedMotion = false;

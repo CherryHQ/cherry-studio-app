@@ -1,6 +1,7 @@
-import { KeyboardSpacer } from '@cherrystudio/ui/layout';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { KeyboardSpacer } from '../keyboard-spacer';
 
 let mockHeight = 0;
 let mockProgress = 0;

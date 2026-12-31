@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { View } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 
 export const layoutGaps = {
   detail: 'gap-0.5',
@@ -50,7 +50,10 @@ const sizes = {
 
 export type LayoutGap = keyof typeof layoutGaps;
 
-export type ContentStackProps = Omit<ComponentPropsWithRef<typeof View>, 'style' | 'className'> & {
+export type ContentStackProps = Omit<
+  ComponentPropsWithRef<typeof View>,
+  'className' | 'hitSlop' | 'style'
+> & {
   align?: keyof typeof alignments;
   gap?: LayoutGap;
   justify?: keyof typeof distributions;

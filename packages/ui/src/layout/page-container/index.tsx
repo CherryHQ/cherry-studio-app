@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { CONTENT_WIDTH_CLASSES } from '../content-width';
 import type { PageContainerProps, PageGutter } from './page-container.types';
 

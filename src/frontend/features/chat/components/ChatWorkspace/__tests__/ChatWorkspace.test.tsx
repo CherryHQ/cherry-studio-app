@@ -34,7 +34,9 @@ jest.mock('../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: () => null,
 }));
 jest.mock('@cherrystudio/ui/materials', () => ({
+  ...jest.requireActual('@cherrystudio/ui/materials'),
   TranscriptEdges: () => null,
+  useProgressiveBlurRescan: () => jest.fn(),
 }));
 
 jest.mock('../../../hooks/useMessageCitationSources', () => ({
@@ -43,6 +45,10 @@ jest.mock('../../../hooks/useMessageCitationSources', () => ({
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('@cherrystudio/ui/motion', () => ({ duration: { base: 250, slow: 350 }, easing: {} }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({
+  duration: { base: 250, slow: 350 },
+  easing: {},
+}));
 jest.mock('react-native-reanimated', () => {
   const { Text, View } = jest.requireActual<typeof import('react-native')>('react-native');
   const entrance = {
@@ -220,8 +226,6 @@ jest.mock('@cherrystudio/ui/components', () => {
 
     Glyph: jest.requireActual('@cherrystudio/ui/components').Glyph,
 
-    getComposerExtraBottomOffset: jest.requireActual('@cherrystudio/ui/components')
-      .getComposerExtraBottomOffset,
     Composer: { Clearance: ({ children }: { children: ReactNode }) => children },
     FilePlaceholder: Object.assign(() => null, { Attachment: () => null, List: () => null }),
     AttachmentImage: () => null,
@@ -239,7 +243,6 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
-    useProgressiveBlurRescan: () => jest.fn(),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };

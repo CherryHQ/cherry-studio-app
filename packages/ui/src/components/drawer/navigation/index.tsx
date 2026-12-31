@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import { DrawerPressable } from '../pressable';
 

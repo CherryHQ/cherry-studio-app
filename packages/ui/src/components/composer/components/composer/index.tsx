@@ -184,7 +184,6 @@ function ComposerRoot({
   placeholder,
   stopPlacement = 'primary',
   streaming = false,
-  style,
   testID,
   value,
 }: ComposerProps) {
@@ -300,7 +299,6 @@ function ComposerRoot({
     <View
       onLayout={readingProgress ? measureSurface : undefined}
       pointerEvents="box-none"
-      style={style}
       testID={testID}
     >
       {isAndroid ? (

@@ -10,7 +10,7 @@ export type {
   DialogAction,
   DialogActionRole,
 } from './components/alert';
-export { BottomSheetBoundsProvider, BottomSheetProvider } from './components/bottom-sheet';
+export { BottomSheetProvider } from './components/bottom-sheet';
 export { Button } from './components/button';
 export type {
   ButtonLabelProps,
@@ -31,7 +31,7 @@ export type {
 } from './components/content-state';
 export { Dialog } from './components/dialog';
 export type { DialogProps } from './components/dialog';
-export { Input, useFieldText } from './components/input';
+export { Input } from './components/input';
 export type {
   InputAutoCapitalize,
   InputKeyboardType,

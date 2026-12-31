@@ -1,6 +1,7 @@
-import { type GlassCapabilities, useGlassCapabilities } from '@cherrystudio/ui/materials';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { type GlassCapabilities, useGlassCapabilities } from '../use-glass-capabilities';
 
 let mockSupportsAndroidGpuMaterial = false;
 let mockLiquidGlass = false;

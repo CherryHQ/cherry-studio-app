@@ -2,7 +2,7 @@ import { type ReactNode, useMemo } from 'react';
 import { Platform, ScrollView, type ScrollViewProps, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { layoutGaps, type LayoutGap } from '../content-stack';
 
 export type ScrollPageProps = Pick<

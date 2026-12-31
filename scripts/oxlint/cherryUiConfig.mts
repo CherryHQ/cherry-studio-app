@@ -13,6 +13,7 @@ const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories
 
 const productOnlyRules = new Set([
   'no-presentation-props',
+  'no-icon-presentation-props',
   'no-manual-press-scale',
   'no-arbitrary-spacing-radius',
   'no-static-inline-style',
@@ -31,6 +32,7 @@ const namespaces: Record<string, readonly string[]> = {
   'cherry-haptics': ['no-press-in-trigger'],
   'cherry-ui': [
     'no-presentation-props',
+    'no-icon-presentation-props',
     'no-input-color-overrides',
     'no-arbitrary-spacing-radius',
     'no-arbitrary-pixel-size',
@@ -145,9 +147,74 @@ const productUiImportRestrictions: RestrictedImportPath[] = [
       'Use the corresponding CherryUI component. Native renderers and visual effects belong in packages/ui.',
   })),
   {
+    name: '@cherrystudio/ui',
+    message:
+      'The CherryUI root entry is retired. Import from an explicit subpath such as @cherrystudio/ui/components, /layout, /materials, or /shell.',
+  },
+  {
     name: '@cherrystudio/ui/utils',
-    importNames: ['cn'],
-    message: 'Keep class composition in packages/ui. Pass a semantic option or a slot.',
+    importNames: [
+      'cn',
+      'useThemeColor',
+      'createTypographyCSSVariables',
+      'resolveTypographyScale',
+      'splitTextBlocks',
+    ],
+    message:
+      'Keep class composition, theme colors, and typography scales in packages/ui. Pass a semantic option or slot.',
+  },
+  {
+    name: '@cherrystudio/ui/layout',
+    importNames: [
+      'layoutSpacing',
+      'layoutWidths',
+      'PAGE_GUTTER_CLASSES',
+      'CARD_PADDING_CLASSES',
+      'CONTENT_WIDTH_CLASSES',
+      'SHEET_GEOMETRY',
+      'SHEET_SURFACE_STYLE',
+      'computeKeyboardLift',
+      'KEYBOARD_CLEARANCE_GAP',
+      'useFullScreenLayer',
+      'useIsFullScreenLayerPresented',
+      'MessageListLiveTailProvider',
+    ],
+    message:
+      'Use semantic CherryUI layout containers (ContentStack, Inline, PageContainer, CardContainer) instead of low-level spacing/class maps in product code.',
+  },
+  {
+    name: '@cherrystudio/ui/motion',
+    importNames: [
+      'duration',
+      'easing',
+      'spring',
+      'ambientMotion',
+      'gestureMotion',
+      'glassMotion',
+      'pressMotion',
+      'shimmerTextMotion',
+      'fadeEnter',
+      'fadeFastEnter',
+      'fadeExit',
+      'rowLayoutTransition',
+      'Presence',
+      'useBreathingOpacity',
+    ],
+    message:
+      'Low-level Reanimated motion tokens and presets belong in packages/ui. Use semantic CherryUI motion components (MorphSlot) or hooks.',
+  },
+  {
+    name: '@cherrystudio/ui/materials',
+    importNames: [
+      'BlurBackdrop',
+      'BlurTargetView',
+      'EdgeScrim',
+      'getSidebarSurface',
+      'useGlassCapabilities',
+      'useLiveReducedTransparency',
+    ],
+    message:
+      'Low-level material primitives belong in packages/ui. Use Surface, ProgressiveBlur, EdgeGuard, or TranscriptEdges from @cherrystudio/ui/materials.',
   },
   {
     name: 'react-native-reanimated',
@@ -185,11 +252,13 @@ const productUiImportRestrictions: RestrictedImportPath[] = [
   },
   {
     name: 'expo-blur',
-    message: "Use BlurBackdrop or ProgressiveBlur from '@cherrystudio/ui/materials'.",
+    message:
+      "Use Surface or ProgressiveBlur from '@cherrystudio/ui/materials', or keep BlurBackdrop inside packages/ui.",
   },
   {
     name: 'expo-linear-gradient',
-    message: "Use EdgeScrim from '@cherrystudio/ui/materials'.",
+    message:
+      "Keep gradients and EdgeScrim inside packages/ui; use Surface, EdgeGuard, or TranscriptEdges from '@cherrystudio/ui/materials'.",
   },
   ...['Switch', 'TextInput', 'FlatList', 'SectionList'].map((name) => ({
     name: 'react-native-gesture-handler',
@@ -217,7 +286,8 @@ const symbolImportRestrictions: SymbolImportRestriction[] = [
     packageName: 'react-native-reanimated',
     importName: 'Easing',
     exemptFiles: ['packages/ui/src/motion/tokens.ts'],
-    message: 'Use easing tokens from @cherrystudio/ui/motion.',
+    message:
+      'Use easing tokens from packages/ui/src/motion/tokens inside packages/ui, or CherryUI motion components in product code.',
   },
   {
     packageName: 'react-native-reanimated',
@@ -237,14 +307,14 @@ const symbolImportRestrictions: SymbolImportRestriction[] = [
     importName: 'isLiquidGlassAvailable',
     exemptFiles: ['packages/ui/src/materials/glass-capability.ts'],
     message:
-      "Use supportsLiquidGlass or useGlassCapabilities from '@cherrystudio/ui/materials' instead of probing expo-glass-effect directly.",
+      "Use supportsLiquidGlass from '@cherrystudio/ui/materials' (or useGlassCapabilities inside packages/ui) instead of probing expo-glass-effect directly.",
   },
   {
     packageName: 'expo-glass-effect',
     importName: 'isGlassEffectAPIAvailable',
     exemptFiles: ['packages/ui/src/materials/glass-capability.ts'],
     message:
-      "Use supportsLiquidGlass or useGlassCapabilities from '@cherrystudio/ui/materials' instead of probing expo-glass-effect directly.",
+      "Use supportsLiquidGlass from '@cherrystudio/ui/materials' (or useGlassCapabilities inside packages/ui) instead of probing expo-glass-effect directly.",
   },
 ];
 

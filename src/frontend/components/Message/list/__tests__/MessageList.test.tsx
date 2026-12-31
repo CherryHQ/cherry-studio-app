@@ -243,6 +243,7 @@ jest.mock('react-native-worklets', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
+jest.mock('@test/cherry-ui/motion-tokens', () => ({ spring: { settle: {} } }));
 jest.mock('@cherrystudio/ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));

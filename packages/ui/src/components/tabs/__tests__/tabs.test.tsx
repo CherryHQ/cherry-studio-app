@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Tabs } from '..';
 import { haptics } from '../../../haptics';
-import { spring } from '../../../motion';
+import { spring } from '../../../motion/tokens';
 import { LockedAppearanceProvider } from '../../locked';
 
 let mockReducedMotion = false;
