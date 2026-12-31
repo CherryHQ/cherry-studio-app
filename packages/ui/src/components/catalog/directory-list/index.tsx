@@ -1,13 +1,13 @@
 import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated';
 import { SectionList, type SectionListProps } from '@legendapp/list/section-list';
+import { LockedGroupSlice } from '@ui/components/locked/locked-group';
+import { SectionListHeader, SectionSlice } from '@ui/components/section/section-list';
+import { Sortable, type SortableItemProps } from '@ui/components/sortable';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { rowLayoutTransition } from '@ui/motion/presets';
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type SectionBase } from 'react-native';
 
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { rowLayoutTransition } from '../../../motion/presets';
-import { LockedGroupSlice } from '../../locked/locked-group';
-import { SectionListHeader, SectionSlice } from '../../section/section-list';
-import { Sortable, type SortableItemProps } from '../../sortable';
 import { OrderedRows, type Ordering } from '../ordered-rows';
 
 const estimatedHeight = 56;

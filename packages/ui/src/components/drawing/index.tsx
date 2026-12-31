@@ -1,7 +1,6 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from 'react-native-svg';
-
-import { useThemeColor } from '../../utils/use-theme-color';
 
 type Ink = 'primary' | 'secondary' | 'accent';
 type DrawingShape =

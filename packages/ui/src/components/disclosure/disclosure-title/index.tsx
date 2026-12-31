@@ -1,3 +1,9 @@
+import { Spinner } from '@ui/components/loading/spinner';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { haptics } from '@ui/haptics';
+import { Inline, ContentStack } from '@ui/layout/content-stack';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing } from '@ui/motion/tokens';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
@@ -7,12 +13,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { haptics } from '../../../haptics';
-import { Inline, ContentStack } from '../../../layout/content-stack';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing } from '../../../motion/tokens';
-import { Spinner } from '../../loading/spinner';
-import { TactilePressable } from '../../tactile-pressable';
 import { PanelChevron } from '../disclosure-chevron';
 
 export type DisclosureTitleProps = {

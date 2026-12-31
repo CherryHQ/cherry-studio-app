@@ -1,9 +1,12 @@
+import {
+  OverlayNavigationProvider,
+  useOverlayNavigation,
+} from '@ui/components/portal/overlay-navigation';
 import { type ReactNode, useLayoutEffect } from 'react';
 import { BackHandler, Keyboard, Modal, Platform, View } from 'react-native';
 import { KeyboardController, OverKeyboardView } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
 import { focusMenuTarget } from '../menu-focus';
 import { useMenuInteraction } from '../menu-interaction';
 import { KeyboardMenuOverlay, MenuOverlay } from '../menu-overlay';

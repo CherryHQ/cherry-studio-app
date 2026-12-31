@@ -1,3 +1,8 @@
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { haptics } from '@ui/haptics';
+import { fadeFastEnter, fadeExit, rowLayoutTransition } from '@ui/motion/presets';
+import { duration, easing } from '@ui/motion/tokens';
 import { memo, useCallback } from 'react';
 import { Platform, Pressable, type StyleProp, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
@@ -8,11 +13,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { haptics } from '../../../haptics';
-import { fadeFastEnter, fadeExit, rowLayoutTransition } from '../../../motion/presets';
-import { duration, easing } from '../../../motion/tokens';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
 import type { DockFeedback, DockIcon, DockTabs } from '../types';
 import { withDockTiming } from '../use-dock-visibility';
 

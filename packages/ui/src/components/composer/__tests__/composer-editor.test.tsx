@@ -1,9 +1,9 @@
+import { duration, easing } from '@ui/motion';
 import { Platform, TextInput, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration, easing } from '../../../motion';
 import {
   ComposerEditor,
   ComposerEditorAccessories,

@@ -1,3 +1,4 @@
+import { useScrollInteraction } from '@ui/components/scroll-interaction/scroll-interaction-context';
 import { cloneElement, type ReactElement, useCallback, useMemo, useRef, useState } from 'react';
 import {
   type AccessibilityActionEvent,
@@ -13,7 +14,6 @@ import {
 } from 'react-native-gesture-handler';
 import { callback } from 'react-native-nitro-modules';
 
-import { useScrollInteraction } from '../../scroll-interaction/scroll-interaction-context';
 import { MenuContent } from '../menu-content';
 import type { ContextMenuProps, MenuItem } from '../menu.types';
 import { useMenuState } from '../use-menu-state';

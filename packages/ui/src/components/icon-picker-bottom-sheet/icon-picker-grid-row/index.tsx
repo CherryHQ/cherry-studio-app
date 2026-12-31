@@ -1,10 +1,10 @@
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import { haptics } from '@ui/haptics';
+import { cn } from '@ui/utils/cn';
 import { memo, useLayoutEffect, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { haptics } from '../../../haptics';
-import { cn } from '../../../utils/cn';
-import { useTactilePress } from '../../button/use-tactile-press';
 import type { IconPickerItem } from '../icon-picker-bottom-sheet.types';
 
 const FRAME_PADDING = 8;

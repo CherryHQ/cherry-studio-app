@@ -5,7 +5,7 @@ import { Avatar } from '../components/avatar';
 
 const mockImage = jest.fn((_props: unknown) => null);
 
-jest.mock('../../image', () => ({
+jest.mock('@ui/components/image', () => ({
   Image: (props: unknown) => mockImage(props),
 }));
 

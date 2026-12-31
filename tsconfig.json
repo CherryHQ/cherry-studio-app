@@ -12,6 +12,7 @@
       ],
       "@cherrystudio/universal/*": ["./packages/universal/src/*"],
       "@shared/*": ["./packages/universal/src/*"],
+      "@ui/*": ["./packages/ui/src/*"],
       "@cherrystudio/ai-runtime/image": ["./packages/ai-runtime/src/image/index.ts"],
       "@cherrystudio/ai-runtime/provider": ["./packages/ai-runtime/src/provider/index.ts"],
       "@cherrystudio/ai-runtime/runtime": ["./packages/ai-runtime/src/runtime/index.ts"],

@@ -14,10 +14,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
 jest.mock('react-native-gesture-handler', () => ({ GestureDetector: 'GestureDetector' }));
-jest.mock('../../navigation-dock/drag-handle', () => ({
+jest.mock('@ui/components/navigation-dock/drag-handle', () => ({
   DockDragHandle: ({ children }: { children?: ReactNode }) => children,
 }));
-jest.mock('../../typography', () => ({
+jest.mock('@ui/components/typography', () => ({
   Typography: { Body: 'TypographyBody' },
 }));
 

@@ -1,19 +1,19 @@
+import { Spinner } from '@ui/components/loading/spinner';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { Spinner } from '../../loading/spinner';
 import { ProgressBar } from '../progress-bar';
 import { ProgressTrack } from '../progress-track';
 
 jest.mock('react-native-reanimated', () => jest.requireActual('react-native-reanimated/mock'));
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useAmbientMotion: () => false,
   useLiveReducedMotion: () => true,
 }));
-jest.mock('../../loading/spinner/spinner-control', () => ({
+jest.mock('@ui/components/loading/spinner/spinner-control', () => ({
   SpinnerControl: (props: object) => jest.requireActual('react').createElement('Activity', props),
 }));
 const mockReadColor = jest.fn((token: string) => `${token}-test`);
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: (token: string) => mockReadColor(token),
 }));
 

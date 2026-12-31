@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { computeSegmentShares, StorageBreakdownBar, type StorageBreakdownSegment } from '..';
 
-jest.mock('../../loading/spinner/spinner-control', () => ({
+jest.mock('@ui/components/loading/spinner/spinner-control', () => ({
   SpinnerControl: (props: object) => jest.requireActual('react').createElement('Activity', props),
 }));
 

@@ -1,7 +1,7 @@
+import { EdgeScrim } from '@ui/materials/edge-scrim';
 import { View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
-import { EdgeScrim } from '../../../materials/edge-scrim';
 import { computeMonochromeBarScale } from '../voice-audio-envelope';
 import type { VoiceVisualRendererProps } from '../voice-visualizer.types';
 

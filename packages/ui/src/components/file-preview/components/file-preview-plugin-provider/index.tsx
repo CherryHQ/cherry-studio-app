@@ -1,11 +1,10 @@
-import { type ReactNode, useMemo } from 'react';
-
-import type { FilePreviewPlugin } from '../../file-preview.types';
+import type { FilePreviewPlugin } from '@ui/components/file-preview/file-preview.types';
 import {
   FilePreviewPluginsContext,
   useFilePreviewPlugins,
-} from '../../hooks/use-file-preview-plugins';
-import { extendFilePreviewRegistry } from '../../utils/file-preview-registry';
+} from '@ui/components/file-preview/hooks/use-file-preview-plugins';
+import { extendFilePreviewRegistry } from '@ui/components/file-preview/utils/file-preview-registry';
+import { type ReactNode, useMemo } from 'react';
 
 /**
  * Registers renderers for the previews inside it. Nesting layers: an inner

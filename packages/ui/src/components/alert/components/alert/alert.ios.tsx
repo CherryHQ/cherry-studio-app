@@ -8,11 +8,10 @@ import {
   useNativeState,
 } from '@expo/ui/swift-ui';
 import { accessibilityLabel as accessibilityLabelModifier } from '@expo/ui/swift-ui/modifiers';
+import type { AlertProps } from '@ui/components/alert/alert.types';
+import { useNavigationOverlay } from '@ui/components/portal/overlay-navigation';
 import { useEffect } from 'react';
 import { useUniwind } from 'uniwind';
-
-import { useNavigationOverlay } from '../../../portal/overlay-navigation';
-import type { AlertProps } from '../../alert.types';
 
 export function Alert({
   actions,

@@ -1,7 +1,6 @@
+import { Button } from '@ui/components/button';
 import type { PropsWithChildren } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-
-import { Button } from '../../button';
 
 type ActionProps = {
   accessibilityHint?: string;

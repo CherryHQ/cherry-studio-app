@@ -39,11 +39,11 @@ jest.mock('@cherrystudio/app-icons/icons/triangle-alert', () => {
   };
 });
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: (props: object) =>
     jest.requireActual('react').createElement(jest.requireActual('react-native').View, props),
 }));
-jest.mock('../../bottom-sheet', () => {
+jest.mock('@ui/components/bottom-sheet', () => {
   const { View } = jest.requireActual('react-native');
 
   return {
@@ -54,13 +54,13 @@ jest.mock('../../bottom-sheet', () => {
   };
 });
 
-jest.mock('../../image', () => {
+jest.mock('@ui/components/image', () => {
   const { View } = jest.requireActual('react-native');
 
   return { Image: View };
 });
 
-jest.mock('../../shimmer-text', () => {
+jest.mock('@ui/components/shimmer-text', () => {
   const { Text: MockText } = jest.requireActual('react-native');
 
   return {

@@ -1,11 +1,10 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
+import { PageContainer } from '@ui/layout/page-container';
 import type { ReactElement, ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
-import { PageContainer } from '../../../layout/page-container';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 export type CatalogLibraryProps = {
   items: readonly ReactElement[];

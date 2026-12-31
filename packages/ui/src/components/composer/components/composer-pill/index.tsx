@@ -1,10 +1,9 @@
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import type { ComposerPillProps } from '@ui/components/composer/composer.types';
+import { actionHitSlop, pillStyle } from '@ui/components/composer/utils/composer-layout';
+import { pressMotion } from '@ui/motion/tokens';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-
-import { pressMotion } from '../../../../motion/tokens';
-import { useTactilePress } from '../../../button/use-tactile-press';
-import type { ComposerPillProps } from '../../composer.types';
-import { actionHitSlop, pillStyle } from '../../utils/composer-layout';
 
 /**
  * `Composer.Action`'s wide sibling: the same height and material, but sized to a

@@ -1,12 +1,12 @@
+import { MenuOverlay } from '@ui/components/menu/menu-overlay';
+import {
+  LiquidBackdropScope,
+  LiquidBackdropTargetBoundary,
+} from '@ui/utils/liquid-backdrop-context';
 import { Platform, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import {
-  LiquidBackdropScope,
-  LiquidBackdropTargetBoundary,
-} from '../../../../utils/liquid-backdrop-context';
-import { MenuOverlay } from '../../../menu/menu-overlay';
 import { SurfaceFrame } from '../surface-frame.android';
 
 let mockSupportsAndroidGpuMaterial = true;

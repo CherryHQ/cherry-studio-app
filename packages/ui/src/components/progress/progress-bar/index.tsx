@@ -1,3 +1,7 @@
+import { Spinner } from '@ui/components/loading/spinner';
+import { Typography } from '@ui/components/typography';
+import { useAmbientMotion, useLiveReducedMotion } from '@ui/motion-preferences';
+import { ambientMotion, duration, easing } from '@ui/motion/tokens';
 import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
@@ -8,11 +12,6 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-
-import { useAmbientMotion, useLiveReducedMotion } from '../../../motion-preferences';
-import { ambientMotion, duration, easing } from '../../../motion/tokens';
-import { Spinner } from '../../loading/spinner';
-import { Typography } from '../../typography';
 
 const PROGRESS_TRACK_WIDTH = 248;
 const INDETERMINATE_PILL_WIDTH = 94;

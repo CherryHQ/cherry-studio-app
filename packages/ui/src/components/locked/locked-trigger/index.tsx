@@ -1,7 +1,7 @@
+import { InfoPopover } from '@ui/components/info-popover';
 import type { ReactNode } from 'react';
 import { type AccessibilityValue, View } from 'react-native';
 
-import { InfoPopover } from '../../info-popover';
 import { useLockedAppearance } from '../locked-context';
 
 /**

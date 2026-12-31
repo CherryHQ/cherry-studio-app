@@ -1,12 +1,12 @@
+import { findPressTarget } from '@ui/components/__tests__/_press-target';
+import { haptics } from '@ui/haptics';
+import { duration, easing } from '@ui/motion';
 import { Profiler, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { EffortPicker } from '..';
-import { haptics } from '../../../haptics';
-import { duration, easing } from '../../../motion';
-import { findPressTarget } from '../../__tests__/_press-target';
 import { EffortBackdrop } from '../effort-backdrop';
 import { EffortSliderTrack } from '../effort-slider-track';
 
@@ -32,7 +32,7 @@ let mockBackHandler: { enabled: boolean; onBack: () => void } | null = null;
 const mockAnimatedStyles = new WeakMap<object, () => ViewStyle>();
 const mockKeyboardListeners = new Set<() => void>();
 
-jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
+jest.mock('@ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 
 jest.mock('react-native', () => {
   const { createElement, forwardRef } = jest.requireActual<typeof import('react')>('react');
@@ -48,7 +48,7 @@ jest.mock('react-native', () => {
   });
 });
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-reanimated', () => {
@@ -140,13 +140,15 @@ const options = [
   { value: 'low', label: 'Low' },
   { value: 'high', label: 'High' },
 ] as const;
-jest.mock('../../composer', () => ({
+jest.mock('@ui/components/composer', () => ({
   Composer: { Action: jest.requireActual('react-native').Pressable },
 }));
-jest.mock('../../portal', () => ({ Portal: ({ children }: { children: ReactNode }) => children }));
-jest.mock('../../surface', () => ({ Surface: jest.requireActual('react-native').View }));
-jest.mock('../../text-animation', () => ({ TextAnimation: { Rotating: () => null } }));
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/components/portal', () => ({
+  Portal: ({ children }: { children: ReactNode }) => children,
+}));
+jest.mock('@ui/components/surface', () => ({ Surface: jest.requireActual('react-native').View }));
+jest.mock('@ui/components/text-animation', () => ({ TextAnimation: { Rotating: () => null } }));
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: (tokens: string | string[]) =>
     Array.isArray(tokens) ? ['#00aa00', '#ffffff', '#111111', '#eeeeee', '#000000'] : '#000000',
 }));

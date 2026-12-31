@@ -5,16 +5,16 @@ import CircleSlashIcon from '@cherrystudio/app-icons/icons/circle-slash';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
 import UploadIcon from '@cherrystudio/app-icons/icons/upload';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack } from '@ui/layout/content-stack';
+import { fileBrowserMetrics } from '@ui/layout/file-browser-metrics';
+import { layoutSpacing } from '@ui/layout/spacing';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { fileBrowserMetrics } from '../../../layout/file-browser-metrics';
-import { layoutSpacing } from '../../../layout/spacing';
-import { SelectionIndicator } from '../../selection-indicator';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 import { TreeList } from '../file-lists';
 
 type Action = { label: string; onPress: () => void; testID?: string };

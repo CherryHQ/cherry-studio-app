@@ -1,15 +1,15 @@
+import { createCodeBlockMarkdown } from '@ui/markdown';
 import { Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { createCodeBlockMarkdown } from '../../../markdown';
 import { CodeBlock } from '../components/code-block';
 
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
-jest.mock('../../button', () => {
+jest.mock('@ui/components/button', () => {
   const { createElement } = jest.requireActual('react');
   return { Button: (props: object) => createElement('Button', props) };
 });
-jest.mock('../../message-part/components/message-part-sections', () => {
+jest.mock('@ui/components/message-part/components/message-part-sections', () => {
   const { createElement } = jest.requireActual('react');
   return {
     MessagePartSection: ({ action, children }: { action: unknown; children: unknown }) =>

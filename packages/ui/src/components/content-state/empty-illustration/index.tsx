@@ -1,7 +1,6 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
-
-import { useThemeColor } from '../../../utils/use-theme-color';
 
 const ILLUSTRATION_WIDTHS = { page: 224, section: 176, panel: 120 };
 

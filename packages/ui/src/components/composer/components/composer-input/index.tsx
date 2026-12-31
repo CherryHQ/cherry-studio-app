@@ -1,24 +1,27 @@
+import type {
+  ComposerInputHandle,
+  ComposerInputProps,
+} from '@ui/components/composer/composer.types';
+import {
+  type ComposerFieldFocusRect,
+  ComposerFocusContext,
+  ComposerInputContext,
+} from '@ui/components/composer/hooks/use-composer-context';
+import {
+  pasteWrapperStyle,
+  surfacePaddingHorizontal,
+  surfacePaddingTop,
+  textInputBoxStyle,
+} from '@ui/components/composer/utils/composer-layout';
+import { composerTextStyle } from '@ui/components/composer/utils/composer-text-style/composer-text-style';
+import { useInputSelectionColors } from '@ui/utils/text-selection';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { TextInputWrapper } from 'expo-paste-input';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { type LayoutChangeEvent, StyleSheet } from 'react-native';
 import { type ContextMenuItem, EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { useResolveClassNames } from 'uniwind';
 
-import { useInputSelectionColors } from '../../../../utils/text-selection';
-import { useThemeColor } from '../../../../utils/use-theme-color';
-import type { ComposerInputHandle, ComposerInputProps } from '../../composer.types';
-import {
-  type ComposerFieldFocusRect,
-  ComposerFocusContext,
-  ComposerInputContext,
-} from '../../hooks/use-composer-context';
-import {
-  pasteWrapperStyle,
-  surfacePaddingHorizontal,
-  surfacePaddingTop,
-  textInputBoxStyle,
-} from '../../utils/composer-layout';
-import { composerTextStyle } from '../../utils/composer-text-style/composer-text-style';
 import { useComposerEditorInput } from '../composer-editor';
 
 const inputStyle = { ...textInputBoxStyle, ...composerTextStyle };

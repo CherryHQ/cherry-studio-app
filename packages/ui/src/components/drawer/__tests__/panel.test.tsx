@@ -1,8 +1,8 @@
+import { duration, easing } from '@ui/motion/tokens';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration, easing } from '../../../motion/tokens';
 import { DrawerPanel } from '../panel';
 
 let mockReducedMotion = false;
@@ -11,7 +11,7 @@ const mockWithTiming = jest.fn(
 );
 const mockScheduleOnRN = jest.fn<void, [() => void]>();
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-reanimated', () => {

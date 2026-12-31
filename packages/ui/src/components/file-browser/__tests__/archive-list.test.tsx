@@ -1,8 +1,8 @@
+import { layoutSpacing } from '@ui/layout/spacing';
 import { memo, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { layoutSpacing } from '../../../layout/spacing';
 import { ArchiveList } from '../archive-list';
 
 let mockPlatformOS: 'ios' | 'android' = 'ios';

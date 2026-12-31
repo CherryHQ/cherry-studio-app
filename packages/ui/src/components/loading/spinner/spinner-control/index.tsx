@@ -1,8 +1,8 @@
+import { useAmbientMotion } from '@ui/motion-preferences';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 
-import { useAmbientMotion } from '../../../../motion-preferences';
 import type { SpinnerProps } from '../spinner.types';
 
 const dimensions = { default: 24, lg: 32, sm: 16 } as const;

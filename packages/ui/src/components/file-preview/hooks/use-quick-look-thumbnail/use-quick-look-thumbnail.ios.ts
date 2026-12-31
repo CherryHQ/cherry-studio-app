@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
-import { PixelRatio } from 'react-native';
-
-import type { FilePreviewFile, FilePreviewOperation } from '../../file-preview.types';
+import type {
+  FilePreviewFile,
+  FilePreviewOperation,
+} from '@ui/components/file-preview/file-preview.types';
 import {
   getQuickLookThumbnail,
   quickLookThumbnailCacheKey,
   type QuickLookThumbnailInput,
-} from '../../utils/quick-look-thumbnail-cache/quick-look-thumbnail-cache.ios';
+} from '@ui/components/file-preview/utils/quick-look-thumbnail-cache/quick-look-thumbnail-cache.ios';
+import { useEffect, useState } from 'react';
+import { PixelRatio } from 'react-native';
 
 type ThumbnailState = {
   key: string;

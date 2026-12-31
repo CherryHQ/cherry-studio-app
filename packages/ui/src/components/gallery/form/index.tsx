@@ -1,19 +1,18 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Button } from '@ui/components/button';
+import { Image } from '@ui/components/image';
+import { Input } from '@ui/components/input';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type PropsWithChildren, type ReactNode, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { Inline } from '../../../layout/content-stack';
-import { layoutSpacing } from '../../../layout/spacing';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Button } from '../../button';
-import { Image } from '../../image';
-import { Input } from '../../input';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 function Form({ children, actions }: PropsWithChildren<{ actions: ReactNode }>) {
   const { bottom } = useSafeAreaInsets();

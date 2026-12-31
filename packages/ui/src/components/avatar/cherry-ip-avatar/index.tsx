@@ -23,6 +23,8 @@ import {
   setCherryIpRigOutfit,
   setCherryIpRigState,
 } from '@cherrystudio/cherry-avatar';
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { duration, easing } from '@ui/motion/tokens';
 import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import Animated, {
@@ -36,9 +38,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 import { useUniwind } from 'uniwind';
-
-import { useAmbientMotion } from '../../../motion-preferences';
-import { duration, easing } from '../../../motion/tokens';
 
 const FRAME_INTERVAL_MS = 33;
 const REACTION_GAZE_HOLD_MS = 1100;

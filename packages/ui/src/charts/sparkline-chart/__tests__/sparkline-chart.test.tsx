@@ -8,11 +8,11 @@ jest.mock('react-native-svg', () => ({
   Circle: 'Circle',
   Polyline: 'Polyline',
 }));
-jest.mock('../../../layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: (tokens: string[]) => tokens.map((t) => `${t}-color`),
 }));
-jest.mock('../../../components/typography', () => ({
+jest.mock('@ui/components/typography', () => ({
   Typography: { Caption: 'Caption', Compact: 'Compact' },
 }));
 

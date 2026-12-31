@@ -3,16 +3,13 @@ import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { drawerMetrics, resolveSidebarHeaderTop } from '@ui/layout/drawer-metrics';
+import { resolveSidebarOverlayWidth } from '@ui/layout/sidebar-column';
+import { windowRegionWidths } from '@ui/layout/window-class';
+import { ConversationPhoto, type ConversationPhotoSource } from '@ui/materials/conversation-photo';
 import { useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { drawerMetrics, resolveSidebarHeaderTop } from '../../layout/drawer-metrics';
-import { resolveSidebarOverlayWidth } from '../../layout/sidebar-column';
-import { windowRegionWidths } from '../../layout/window-class';
-import {
-  ConversationPhoto,
-  type ConversationPhotoSource,
-} from '../../materials/conversation-photo';
 import { AvatarTrigger } from '../avatar/avatar-trigger';
 import { BackgroundPreview, PreviewCanvas } from '../background-preview';
 import { Button } from '../button';

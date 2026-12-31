@@ -1,9 +1,8 @@
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
+import { ComposerActionDot } from '@ui/components/composer/components/composer-accessories';
+import { Glyph } from '@ui/components/typography/glyph';
+import { type LabelMeasurement, ToolbarLabel } from '@ui/components/typography/toolbar-label';
 import { Pressable, Text, View } from 'react-native';
-
-import { ComposerActionDot } from '../../composer/components/composer-accessories';
-import { Glyph } from '../../typography/glyph';
-import { type LabelMeasurement, ToolbarLabel } from '../../typography/toolbar-label';
 
 const sizes = {
   panel:

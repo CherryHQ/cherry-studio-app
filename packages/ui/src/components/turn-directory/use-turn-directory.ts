@@ -1,9 +1,8 @@
+import { haptics } from '@ui/haptics';
+import { useEdgePanel } from '@ui/motion/use-edge-panel';
 import { useCallback } from 'react';
 import { Keyboard } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
-
-import { haptics } from '../../haptics';
-import { useEdgePanel } from '../../motion/use-edge-panel';
 
 /** Only a successful history jump commits the new reading indicator. */
 export function useTurnDirectory(scrollProgress: SharedValue<number>) {

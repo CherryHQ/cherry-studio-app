@@ -1,27 +1,27 @@
+import { haptics } from '@ui/haptics';
+import { spring } from '@ui/motion/tokens';
 import { I18nManager, View } from 'react-native';
 import { ReduceMotion, withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Switch } from '..';
-import { haptics } from '../../../haptics';
-import { spring } from '../../../motion/tokens';
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
 let mockReducedMotion = false;
 let mockReducedTransparency = false;
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
-jest.mock('../../../materials/glass-lens', () => {
+jest.mock('@ui/materials/glass-lens', () => {
   const React = jest.requireActual('react');
   return {
     GLASS_LENS_BLEED_X: 24,
@@ -29,7 +29,7 @@ jest.mock('../../../materials/glass-lens', () => {
     GlassLens: (props: object) => React.createElement('GlassLens', props),
     LENS_BLOOM_TIMING: { duration: 130, easing: 'settle', reduceMotion: 'never' },
     LENS_SETTLE_TIMING: { duration: 180, easing: 'settle', reduceMotion: 'never' },
-    useGlassLensPhase: jest.requireActual('../../../materials/glass-lens/use-glass-lens-phase')
+    useGlassLensPhase: jest.requireActual('@ui/materials/glass-lens/use-glass-lens-phase')
       .useGlassLensPhase,
     useGlassLensSnapshot: (_ref: unknown, options: { active: boolean; enabled: boolean }) =>
       options.active && options.enabled ? ({} as object) : null,
@@ -58,7 +58,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 // A locked switch explains itself through the info popover, whose motion needs native Reanimated.
-jest.mock('../../info-popover', () => ({ InfoPopover: () => null }));
+jest.mock('@ui/components/info-popover', () => ({ InfoPopover: () => null }));
 
 jest.mock('../switch-control', () => {
   const React = jest.requireActual('react');

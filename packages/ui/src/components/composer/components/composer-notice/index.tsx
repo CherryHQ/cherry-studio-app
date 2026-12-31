@@ -1,9 +1,8 @@
+import { Button } from '@ui/components/button';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../../layout/content-stack';
-import { Button } from '../../../button';
-import { Typography } from '../../../typography';
 
 function Notice({
   children,

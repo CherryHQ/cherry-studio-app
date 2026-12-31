@@ -1,9 +1,9 @@
+import type { FilePreviewProps } from '@ui/components/file-preview/file-preview.types';
+import { useFilePreviewPlugins } from '@ui/components/file-preview/hooks/use-file-preview-plugins';
+import { resolvePreviewSize } from '@ui/components/file-preview/preview-size';
 import { createElement } from 'react';
 import { View } from 'react-native';
 
-import type { FilePreviewProps } from '../../file-preview.types';
-import { useFilePreviewPlugins } from '../../hooks/use-file-preview-plugins';
-import { resolvePreviewSize } from '../../preview-size';
 import { FilePreviewUnavailable } from '../fallback-preview';
 import { FileCardPreview } from '../file-card-preview';
 import { FilePreviewFrame } from '../file-preview-frame';

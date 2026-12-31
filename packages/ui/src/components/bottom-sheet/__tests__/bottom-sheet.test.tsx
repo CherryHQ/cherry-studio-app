@@ -1,4 +1,9 @@
 import { ModalBottomSheet } from '@swmansion/react-native-bottom-sheet';
+import {
+  OverlayNavigationProvider,
+  useOverlayNavigation,
+} from '@ui/components/portal/overlay-navigation';
+import { haptics } from '@ui/haptics';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import {
   AppState,
@@ -13,11 +18,9 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { useResolveClassNames } from 'uniwind';
 
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
-import { haptics } from '../../../haptics';
-import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
 import { useIsInsideBottomSheet } from '../sheet-presentation-context';
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { selection: jest.fn(), threshold: jest.fn() },
 }));
 

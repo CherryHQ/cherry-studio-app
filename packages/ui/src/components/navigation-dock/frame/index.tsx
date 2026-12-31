@@ -1,11 +1,10 @@
+import { BottomSheetBoundsProvider } from '@ui/components/bottom-sheet';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { dockMetrics } from '@ui/layout/dock-metrics';
 import { type ReactNode, useMemo } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { withUniwind } from 'uniwind';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { dockMetrics } from '../../../layout/dock-metrics';
-import { BottomSheetBoundsProvider } from '../../bottom-sheet';
 
 const RootGestureView = withUniwind(GestureHandlerRootView);
 type Children = { children: ReactNode };

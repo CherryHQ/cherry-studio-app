@@ -1,8 +1,7 @@
 import MessageCircleIcon from '@cherrystudio/app-icons/icons/message-circle';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import { Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 type Match = string | readonly { text: string; highlighted: boolean }[];
 function renderMatch(match: Match) {

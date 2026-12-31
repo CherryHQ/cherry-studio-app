@@ -1,9 +1,9 @@
+import { duration, easing, spring } from '@ui/motion/tokens';
 import { AccessibilityInfo, Text } from 'react-native';
 import Animated, { LayoutAnimationConfig, ReduceMotion } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MorphSlot } from '..';
-import { duration, easing, spring } from '../../../motion/tokens';
 
 jest.mock('react-native-reanimated', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');

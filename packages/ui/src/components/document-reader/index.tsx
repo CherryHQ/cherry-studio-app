@@ -1,14 +1,14 @@
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { splitTextBlocks, type TextBlockLimits } from '@ui/utils/text-blocks';
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { CONTENT_WIDTH_CLASSES } from '../../layout/content-width';
-import { layoutSpacing } from '../../layout/spacing';
-import { useLayoutWidth } from '../../layout/use-layout-width';
-import { splitTextBlocks, type TextBlockLimits } from '../../utils/text-blocks';
 import { Typography } from '../typography';
 import { DocumentPreview } from './document-preview';
 

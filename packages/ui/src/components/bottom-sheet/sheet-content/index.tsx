@@ -1,9 +1,8 @@
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction';
+import { layoutSpacing } from '@ui/layout/spacing';
 import type { PropsWithChildren } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-
-import { layoutSpacing } from '../../../layout/spacing';
-import { ScrollInteractionBoundary } from '../../scroll-interaction';
 
 const layouts = {
   sections: 'gap-6 px-4 pb-6 pt-4',

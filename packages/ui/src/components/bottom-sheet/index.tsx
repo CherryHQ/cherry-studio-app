@@ -7,6 +7,10 @@ import {
   type ModalBottomSheetProps,
   type PositionChangeEventData,
 } from '@swmansion/react-native-bottom-sheet';
+import { haptics } from '@ui/haptics';
+import { KEYBOARD_CLEARANCE_GAP } from '@ui/layout/keyboard-geometry';
+import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '@ui/layout/sheet-geometry';
+import { cn } from '@ui/utils/cn';
 import {
   createContext,
   type ReactNode,
@@ -46,10 +50,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { haptics } from '../../haptics';
-import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
-import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
-import { cn } from '../../utils/cn';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
 import { KeyboardSheetLayout, KeyboardSheetSpacer } from './keyboard-sheet-layout';

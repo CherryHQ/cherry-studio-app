@@ -9,7 +9,7 @@ import { MessagePartTextBody } from '../components/message-part-text-body';
 let mockReducedMotion = false;
 const mockScrollToEnd = jest.fn(() => Promise.resolve());
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 

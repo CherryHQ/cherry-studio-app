@@ -1,3 +1,7 @@
+import { triggerHaptic } from '@ui/haptics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { pressMotion } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { cloneElement, createContext, use, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
@@ -9,10 +13,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
-import { triggerHaptic } from '../../haptics';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { pressMotion } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 import { useTactilePress } from '../button/use-tactile-press';
 import { Spinner, type SpinnerSize } from '../loading/spinner';
 import { Surface } from '../surface';

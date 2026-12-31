@@ -1,8 +1,8 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { Text, View } from 'react-native';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';
 import { Scanner } from './scanner';

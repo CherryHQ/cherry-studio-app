@@ -1,5 +1,24 @@
 import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
 import Minimize2Icon from '@cherrystudio/app-icons/icons/minimize-2';
+import type { ComposerInputProps } from '@ui/components/composer/composer.types';
+import {
+  type ComposerFieldFocusRect,
+  ComposerFocusContext,
+  ComposerMorphContext,
+  ComposerSeparateStopContext,
+} from '@ui/components/composer/hooks/use-composer-context';
+import {
+  compactPlaceholderBoxStyle,
+  compactTextInputBoxStyle,
+  composerActionSize,
+  COMPOSER_MAX_TEXT_HEIGHT,
+  surfacePaddingBottom,
+  surfacePaddingHorizontal,
+  surfacePaddingTop,
+} from '@ui/components/composer/utils/composer-layout';
+import { ConversationReadingContext, readingInset } from '@ui/layout/reading-dock';
+import { duration, easing } from '@ui/motion';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import {
   createContext,
   type PropsWithChildren,
@@ -35,25 +54,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { ConversationReadingContext, readingInset } from '../../../../layout/reading-dock';
-import { duration, easing } from '../../../../motion';
-import { useCommittedCallback } from '../../../../utils/use-committed-callback';
-import type { ComposerInputProps } from '../../composer.types';
-import {
-  type ComposerFieldFocusRect,
-  ComposerFocusContext,
-  ComposerMorphContext,
-  ComposerSeparateStopContext,
-} from '../../hooks/use-composer-context';
-import {
-  compactPlaceholderBoxStyle,
-  compactTextInputBoxStyle,
-  composerActionSize,
-  COMPOSER_MAX_TEXT_HEIGHT,
-  surfacePaddingBottom,
-  surfacePaddingHorizontal,
-  surfacePaddingTop,
-} from '../../utils/composer-layout';
 import { composerExpansionAccessorySlot, useComposerExpansion } from '../composer-expansion';
 
 const restingInputHeight = composerActionSize;

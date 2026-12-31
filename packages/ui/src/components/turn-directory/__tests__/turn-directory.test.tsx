@@ -25,7 +25,7 @@ jest.mock('react-native', () => {
   });
 });
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children, ...props }: { children?: ReactNode }) => {
     const React = jest.requireActual<typeof import('react')>('react');
     const { View: RNView } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -33,7 +33,7 @@ jest.mock('../../background-press', () => ({
   },
 }));
 
-jest.mock('../../../materials/glass-capability', () => ({
+jest.mock('@ui/materials/glass-capability', () => ({
   supportsLiquidGlass: () => mockSupportsLiquidGlass,
 }));
 
@@ -41,11 +41,11 @@ jest.mock('../../../../../../modules/liquid-material', () => ({
   liquidMaterialCapabilities: { supportsAndroidGpuMaterial: true },
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 
-jest.mock('../../../layout/use-layout-width', () => ({
+jest.mock('@ui/layout/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
 

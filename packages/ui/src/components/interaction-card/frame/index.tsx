@@ -1,15 +1,14 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Skeleton } from '@ui/components/skeleton';
+import { Typography } from '@ui/components/typography';
+import { CardContainer } from '@ui/layout/card-container';
+import { Inline } from '@ui/layout/content-stack';
+import { KEYBOARD_CLEARANCE_GAP } from '@ui/layout/keyboard-geometry';
+import { KeyboardSpacer } from '@ui/layout/keyboard-spacer';
+import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '@ui/layout/sheet-geometry';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { CardContainer } from '../../../layout/card-container';
-import { Inline } from '../../../layout/content-stack';
-import { KEYBOARD_CLEARANCE_GAP } from '../../../layout/keyboard-geometry';
-import { KeyboardSpacer } from '../../../layout/keyboard-spacer';
-import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../../layout/sheet-geometry';
-import { BackgroundPressExclusion } from '../../background-press';
-import { Skeleton } from '../../skeleton';
-import { Typography } from '../../typography';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const MIN_SHEET_HEIGHT = 240;

@@ -11,7 +11,7 @@ const mockWithTiming = jest.fn(
 );
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,

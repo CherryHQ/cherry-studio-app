@@ -1,3 +1,5 @@
+import { gestureMotion } from '@ui/motion/tokens';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useCallback, useLayoutEffect, useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
@@ -14,8 +16,6 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { gestureMotion } from '../../motion/tokens';
-import { useCommittedCallback } from '../../utils/use-committed-callback';
 import type { fitImageViewport } from './image-coordinates';
 
 const RESET_THRESHOLD = 1.01;

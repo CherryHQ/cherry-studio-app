@@ -1,9 +1,9 @@
+import { Image } from '@ui/components/image';
+import { Typography } from '@ui/components/typography';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { Image } from '../../image';
-import { Typography } from '../../typography';
 import type { ImageAnnotation } from '../annotated-image';
 import { fitImage } from '../image-coordinates';
 

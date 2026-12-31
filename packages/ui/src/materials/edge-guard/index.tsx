@@ -1,8 +1,8 @@
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { ProgressiveBlur } from '../../components/progressive-blur';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { EdgeScrim } from '../edge-scrim';
 import { getSidebarSurface } from '../sidebar-surface';
 

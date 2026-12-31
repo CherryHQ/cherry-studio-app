@@ -1,7 +1,7 @@
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { SelectionFooter } from '@ui/layout/selection-footer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { SelectionFooter } from '../../layout/selection-footer';
 import { BackgroundPressExclusion } from '../background-press';
 import { Button } from '../button';
 

@@ -1,7 +1,7 @@
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { View } from 'react-native';
 
-import { Typography } from '../../components/typography';
-import { ContentStack, Inline } from '../../layout/content-stack';
 import { ChartEmpty } from '../shared/chart-empty';
 import { CHART_BG_CLASSES, stableTokenAt } from '../shared/palette';
 

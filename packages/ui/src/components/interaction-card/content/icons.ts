@@ -13,8 +13,7 @@ import MapPinIcon from '@cherrystudio/app-icons/icons/map-pin';
 import PlaneIcon from '@cherrystudio/app-icons/icons/plane';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import UtensilsIcon from '@cherrystudio/app-icons/icons/utensils';
-
-import type { GlyphProps } from '../../typography/glyph';
+import type { GlyphProps } from '@ui/components/typography/glyph';
 
 export const icons = {
   info: InfoIcon,

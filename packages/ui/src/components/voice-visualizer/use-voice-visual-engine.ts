@@ -1,8 +1,8 @@
+import { useAmbientMotion, useLiveReducedMotion } from '@ui/motion-preferences';
 import { useEffect, useMemo } from 'react';
 import { type SharedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
 import { advanceVoiceEnvelope, voicePhaseToCode } from './voice-audio-envelope';
 import type {
   VoiceVisualColorScheme,

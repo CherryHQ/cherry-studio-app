@@ -1,9 +1,8 @@
+import { computeKeyboardLift } from '@ui/layout/keyboard-geometry';
 import type { ReactNode } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
-
-import { computeKeyboardLift } from '../../../layout/keyboard-geometry';
 
 type KeyboardSheetLayoutProps = {
   availableCardHeight: number;

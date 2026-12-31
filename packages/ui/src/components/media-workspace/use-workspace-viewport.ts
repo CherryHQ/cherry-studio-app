@@ -1,9 +1,9 @@
+import { KeyboardMovementContext } from '@ui/layout/keyboard-movement';
 import { use } from 'react';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { useAnimatedStyle, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { KeyboardMovementContext } from '../../layout/keyboard-movement';
 import { getComposerKeyboardStickyOffset } from '../composer/utils/composer-dock-layout';
 
 /** Zoom bounds and recovery scrolling need the actual space above the keyboard and dock. */

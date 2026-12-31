@@ -1,3 +1,4 @@
+import { duration, easing } from '@ui/motion/tokens';
 import { memo, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { type StyleProp, StyleSheet, type ViewStyle } from 'react-native';
 import Animated, {
@@ -11,7 +12,6 @@ import Animated, {
 import { Screen } from 'react-native-screens';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { duration, easing } from '../../../motion/tokens';
 import { IOS_EDGE_BACK_MAX_SCRIM_OPACITY, IOS_EDGE_BACK_UNDERLAY_PARALLAX } from '../edge-back';
 
 const peerFadeTiming = {

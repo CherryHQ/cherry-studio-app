@@ -1,11 +1,10 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Image } from '@ui/components/image';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { type ReactElement, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../../layout/content-stack';
-import { BackgroundPressExclusion } from '../../../background-press';
-import { Image } from '../../../image';
-import { TactilePressable } from '../../../tactile-pressable';
-import { Typography } from '../../../typography';
 
 export type CitationProps = {
   accessibilityLabel: string;

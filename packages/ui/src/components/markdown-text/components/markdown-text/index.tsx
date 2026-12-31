@@ -1,3 +1,9 @@
+import { resolveSyntaxColors } from '@ui/components/markdown-text/utils/syntax-colors';
+import { normalizeLatexDelimiters } from '@ui/markdown';
+import { splitMarkdownBlocks } from '@ui/markdown/split-markdown-blocks';
+import { createStreamingProseSplitter } from '@ui/markdown/split-streaming-prose';
+import { resolveSelectionColor } from '@ui/utils/text-selection';
+import { resolveTypographyScale, type TypographySizeStep } from '@ui/utils/typography-scale';
 import {
   createContext,
   Fragment,
@@ -19,16 +25,6 @@ import {
 } from 'react-native-enriched-markdown';
 import { StreamdownText } from 'react-native-streamdown';
 import { useCSSVariable, useResolveClassNames, useUniwind } from 'uniwind';
-
-import { normalizeLatexDelimiters } from '../../../../markdown';
-import { splitMarkdownBlocks } from '../../../../markdown/split-markdown-blocks';
-import { createStreamingProseSplitter } from '../../../../markdown/split-streaming-prose';
-import { resolveSelectionColor } from '../../../../utils/text-selection';
-import {
-  resolveTypographyScale,
-  type TypographySizeStep,
-} from '../../../../utils/typography-scale';
-import { resolveSyntaxColors } from '../../utils/syntax-colors';
 
 const StreamingMarkdown = memo(StreamdownText);
 

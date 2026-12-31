@@ -1,10 +1,10 @@
+import { Image, type ImageProps } from '@ui/components/image';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import { use } from 'react';
 import { Text, View, type ViewProps } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { Image, type ImageProps } from '../../image';
-import { Typography } from '../../typography';
 import { ProgressBar } from '../progress-bar';
 
 export type ProgressPageProps = Pick<ViewProps, 'onLayout'> & {

@@ -319,7 +319,11 @@ async function checkAppImports(targets?: string[]) {
         );
       }
 
-      if (specifier === '@cherrystudio/ui') {
+      if (specifier === '@ui' || specifier.startsWith('@ui/')) {
+        violations.push(
+          `${relativePath}:${line} imports package-internal UI alias ${specifier}; use a public @cherrystudio/ui/* export`,
+        );
+      } else if (specifier === '@cherrystudio/ui') {
         violations.push(
           `${relativePath}:${line} imports the CherryUI root; use /components or another explicit package export`,
         );
@@ -452,9 +456,13 @@ async function checkPrivateAdapters(targets?: string[]) {
     const program = parseStrict(file, source);
 
     for (const { line, specifier } of getReexportReferences(program, source)) {
-      if (!specifier.startsWith('.')) continue;
+      if (!specifier.startsWith('.') && !specifier.startsWith('@ui/')) continue;
 
-      const reexportStem = normalizeModuleStem(path.resolve(path.dirname(file), specifier));
+      const reexportStem = normalizeModuleStem(
+        specifier.startsWith('@ui/')
+          ? path.resolve(uiSourceRoot, specifier.slice(4))
+          : path.resolve(path.dirname(file), specifier),
+      );
       // Only the family's own entry selects its extensionless platform implementation.
       // Its parent component can use that entry, but must never publish it.
       const owner = path.dirname(file);
@@ -874,14 +882,23 @@ async function checkPublicBarrelHygiene() {
 
   for (const file of consumerFiles) {
     const source = await readFile(file, 'utf8');
-    if (!source.includes('@cherrystudio/ui')) continue;
+    if (!source.includes('@cherrystudio/ui') && !source.includes('@ui')) continue;
     const relPath = path.relative(repoRoot, file).split(path.sep).join('/');
     const program = parseStrict(file, source);
+    const checkNoInternalAlias = (mod: string) => {
+      if (mod === '@ui' || mod.startsWith('@ui/')) {
+        violations.push(
+          `${relPath}: avoid package-internal UI alias "${mod}" outside packages/ui/src; import from public @cherrystudio/ui/* entry points`,
+        );
+        return true;
+      }
+      return false;
+    };
 
     new Visitor({
       ImportDeclaration(node) {
         const mod = node.source.value;
-        if (!mod.startsWith('@cherrystudio/ui')) return;
+        if (checkNoInternalAlias(mod) || !mod.startsWith('@cherrystudio/ui')) return;
         for (const spec of node.specifiers) {
           if (spec.type === 'ImportSpecifier') {
             const name =
@@ -900,7 +917,7 @@ async function checkPublicBarrelHygiene() {
       },
       ExportNamedDeclaration(node) {
         const mod = node.source?.value;
-        if (!mod?.startsWith('@cherrystudio/ui')) return;
+        if (!mod || checkNoInternalAlias(mod) || !mod.startsWith('@cherrystudio/ui')) return;
         for (const spec of node.specifiers) {
           const name =
             spec.local.type === 'Identifier' ? spec.local.name : String(spec.local.value);
@@ -909,7 +926,7 @@ async function checkPublicBarrelHygiene() {
       },
       ExportAllDeclaration(node) {
         const mod = node.source.value;
-        if (!mod.startsWith('@cherrystudio/ui')) return;
+        if (checkNoInternalAlias(mod) || !mod.startsWith('@cherrystudio/ui')) return;
         violations.push(
           `${relPath}: avoid wildcard re-export from ${mod}; use named re-exports so public barrel usage stays verifiable`,
         );
@@ -1278,6 +1295,59 @@ async function checkPublicPresentationProps(targets?: string[]) {
   }
 }
 
+const jestModuleMethods = new Set(['mock', 'doMock', 'unmock', 'requireActual', 'requireMock']);
+
+async function checkInternalRelativeImports(targets?: string[]) {
+  const files = targets
+    ? targets.filter((file) => isInside(file, uiSourceRoot))
+    : await listTypeScriptFiles(uiSourceRoot);
+  const violations: string[] = [];
+
+  for (const file of files) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
+    const source = await readFile(file, 'utf8');
+    if (!source.includes('../..')) continue;
+    const program = parseStrict(file, source);
+    const checkSpecifier = (line: number, specifier: string) => {
+      if (specifier !== '../..' && !specifier.startsWith('../../')) return;
+      const resolved = path.resolve(path.dirname(file), specifier);
+      if (!isInside(resolved, uiSourceRoot) || resolved === uiSourceRoot) return;
+      const target = path.relative(uiSourceRoot, resolved).split(path.sep).join('/');
+      violations.push(
+        `${relativePath}:${line} uses multi-level relative import "${specifier}"; use "@ui/${target}" instead`,
+      );
+    };
+
+    for (const { line, specifier } of getModuleReferences(program, source)) {
+      checkSpecifier(line, specifier);
+    }
+
+    new Visitor({
+      CallExpression(node) {
+        if (
+          node.callee.type === 'MemberExpression' &&
+          node.callee.object.type === 'Identifier' &&
+          node.callee.object.name === 'jest' &&
+          !node.callee.computed &&
+          node.callee.property.type === 'Identifier' &&
+          jestModuleMethods.has(node.callee.property.name)
+        ) {
+          const arg = node.arguments[0];
+          const literal =
+            arg && arg.type !== 'SpreadElement' ? staticStringLiteral(arg) : undefined;
+          if (literal) checkSpecifier(lineOf(source, literal.start), literal.value);
+        }
+      },
+    }).visit(program);
+  }
+
+  if (violations.length > 0) {
+    throw new Error(
+      `[ui-boundaries] multi-level relative imports inside packages/ui/src:\n${violations.join('\n')}`,
+    );
+  }
+}
+
 async function checkUiCapabilities() {
   const docPath = 'docs/references/ui-capabilities.md';
   const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
@@ -1345,6 +1415,7 @@ async function main() {
     let barrelChanged = false;
     if (ui.length) {
       await checkPrivateAdapters(ui);
+      await checkInternalRelativeImports(ui);
       await checkPublicPresentationProps(ui);
       const barrelPaths = new Set(
         checkedUsageBarrels
@@ -1363,6 +1434,7 @@ async function main() {
   } else {
     await checkAppImports();
     await checkPrivateAdapters();
+    await checkInternalRelativeImports();
     await checkGlobalCssBoundary();
     await checkPublicBarrelHygiene();
     await checkPublicPresentationProps();

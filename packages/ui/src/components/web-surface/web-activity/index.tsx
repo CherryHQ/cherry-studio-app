@@ -1,14 +1,13 @@
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MousePointerClickIcon from '@cherrystudio/app-icons/icons/mouse-pointer-click';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { ActivityDot } from '@ui/components/progress/activity-dot';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
 import { useRef, useState, type PropsWithChildren } from 'react';
 import { View } from 'react-native';
-
-import { BackgroundPressExclusion } from '../../background-press';
-import { ActivityDot } from '../../progress/activity-dot';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type Control = 'agent' | 'waiting' | 'user' | 'paused';
 

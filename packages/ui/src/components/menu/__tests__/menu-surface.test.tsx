@@ -1,8 +1,8 @@
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { pressSurface } from '../../../utils/press-surface';
 import { MenuSurface } from '../menu-surface';
 
 let mockResolvedRadius: { borderRadius?: number } = { borderRadius: 32 };
@@ -16,7 +16,7 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
-jest.mock('../../surface/surface-frame', () => {
+jest.mock('@ui/components/surface/surface-frame', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
 

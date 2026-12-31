@@ -1,3 +1,7 @@
+import { Image, type ImageProps } from '@ui/components/image';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing } from '@ui/motion/tokens';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type PropsWithChildren, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -11,11 +15,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, G } from 'react-native-svg';
-
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing } from '../../../motion/tokens';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Image, type ImageProps } from '../../image';
 
 export type AvatarRingProps = PropsWithChildren<{
   active: boolean;

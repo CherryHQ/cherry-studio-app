@@ -1,3 +1,6 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import Animated, {
@@ -8,10 +11,6 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { spring } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 
 const DRAWER_SPRING = { ...spring.settle, reduceMotion: ReduceMotion.Never };
 

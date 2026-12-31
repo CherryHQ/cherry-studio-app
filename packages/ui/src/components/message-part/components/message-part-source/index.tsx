@@ -1,9 +1,8 @@
 import GlobeIcon from '@cherrystudio/app-icons/icons/globe';
 import SquareArrowOutUpRightIcon from '@cherrystudio/app-icons/icons/square-arrow-out-up-right';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import type { MessagePartSourceProps } from '@ui/components/message-part/message-part.types';
 import { Pressable, Text, View } from 'react-native';
-
-import { BackgroundPressExclusion } from '../../../background-press';
-import type { MessagePartSourceProps } from '../../message-part.types';
 
 export function MessagePartSource({
   label,

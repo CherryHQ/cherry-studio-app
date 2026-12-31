@@ -1,10 +1,10 @@
+import { ModalOverlay } from '@ui/components/dialog/modal-overlay';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ModalOverlay } from '../../dialog/modal-overlay';
 import { Alert } from '../components/alert/alert.android';
 
-jest.mock('../../dialog/modal-overlay', () => {
+jest.mock('@ui/components/dialog/modal-overlay', () => {
   const React = require('react');
   const { View } = require('react-native');
 
@@ -16,7 +16,7 @@ jest.mock('../../dialog/modal-overlay', () => {
   };
 });
 
-jest.mock('../../button', () => {
+jest.mock('@ui/components/button', () => {
   const React = require('react');
   const { Pressable, Text } = require('react-native');
 
@@ -31,7 +31,7 @@ jest.mock('../../button', () => {
   return { Button };
 });
 
-jest.mock('../../input', () => {
+jest.mock('@ui/components/input', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
 
@@ -41,7 +41,7 @@ jest.mock('../../input', () => {
   };
 });
 
-jest.mock('../../text-field', () => {
+jest.mock('@ui/components/text-field', () => {
   const React = require('react');
   const { View } = require('react-native');
 

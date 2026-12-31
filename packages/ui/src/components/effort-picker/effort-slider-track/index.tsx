@@ -1,7 +1,7 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
-import { useThemeColor } from '../../../utils/use-theme-color';
 import { getEffortSliderTrackGeometry, stopFraction } from '../effort-slider-math';
 import {
   effortSliderProgressHeight,

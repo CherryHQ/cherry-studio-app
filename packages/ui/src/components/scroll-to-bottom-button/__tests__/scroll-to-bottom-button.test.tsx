@@ -1,20 +1,20 @@
+import { duration, easing, pressMotion } from '@ui/motion/tokens';
 import { ReduceMotion, type SharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration, easing, pressMotion } from '../../../motion/tokens';
 import { ScrollToBottomButton } from '../components/scroll-to-bottom-button';
 
 let mockReducedMotion = false;
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
 }));
 
-jest.mock('../../button/use-button-reduced-motion', () => ({
+jest.mock('@ui/components/button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../surface/surface-frame', () => {
+jest.mock('@ui/components/surface/surface-frame', () => {
   const React = jest.requireActual('react');
 
   return {

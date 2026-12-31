@@ -2,20 +2,20 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Button } from '@ui/components/button';
+import { Image } from '@ui/components/image';
+import { ShimmerText } from '@ui/components/shimmer-text';
+import { TactilePressable, useTactilePress } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { haptics } from '@ui/haptics';
+import { Inline } from '@ui/layout/content-stack';
+import { pressMotion } from '@ui/motion/tokens';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { haptics } from '../../../../haptics';
-import { Inline } from '../../../../layout/content-stack';
-import { pressMotion } from '../../../../motion/tokens';
-import { BackgroundPressExclusion } from '../../../background-press';
-import { Button } from '../../../button';
-import { Image } from '../../../image';
-import { ShimmerText } from '../../../shimmer-text';
-import { TactilePressable, useTactilePress } from '../../../tactile-pressable';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
 import { TaskAvatarDock } from '../task-avatar-dock';
 
 const CARD_BASE_CLASS =

@@ -1,3 +1,7 @@
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { cn } from '@ui/utils/cn';
+import { GestureTouchBarrier } from '@ui/utils/gesture-touch-barrier';
+import { pressSurface } from '@ui/utils/press-surface';
 import { type ReactElement, type ReactNode, useCallback, useRef, useState } from 'react';
 import {
   type AccessibilityState,
@@ -14,10 +18,6 @@ import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { cn } from '../../../utils/cn';
-import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
-import { pressSurface } from '../../../utils/press-surface';
 import { AnchoredMenuSurface } from '../anchored-menu-surface';
 import { getAnchoredPanelLayout } from '../anchored-panel-layout';
 import { AnchoredTrigger } from '../anchored-trigger';

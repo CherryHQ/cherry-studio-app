@@ -1,11 +1,14 @@
 import type { LegendListRef } from '@legendapp/list/react-native';
-import type { ReactNode } from 'react';
-
 import {
   ScrollInteractionBoundary,
   type ScrollInteractionHandlers,
-} from '../../scroll-interaction';
-import { Sortable, type SortableGroupProps, useSortableScrollController } from '../../sortable';
+} from '@ui/components/scroll-interaction';
+import {
+  Sortable,
+  type SortableGroupProps,
+  useSortableScrollController,
+} from '@ui/components/sortable';
+import type { ReactNode } from 'react';
 
 export type Ordering = {
   groups: readonly Pick<SortableGroupProps, 'groupId' | 'itemIds'>[];

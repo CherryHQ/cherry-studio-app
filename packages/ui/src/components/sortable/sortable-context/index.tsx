@@ -1,8 +1,8 @@
+import type { MenuItem } from '@ui/components/menu/menu.types';
 import { createContext, type ReactNode, use } from 'react';
 import type { ViewInstance } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
-import type { MenuItem } from '../../menu/menu.types';
 import type { SortableReorderEvent } from '../sortable.types';
 
 export type SortableGroupRegistration = {

@@ -4,15 +4,15 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { WebActivity, WebStage } from '../web-activity';
 
 jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useAmbientMotion: () => false,
   useLiveReducedMotion: () => true,
 }));
-jest.mock('../../../utils/use-theme-color', () => ({ useThemeColor: () => 'blue' }));
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({ useThemeColor: () => 'blue' }));
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children }: React.PropsWithChildren) => children,
 }));
-jest.mock('../../surface', () => ({
+jest.mock('@ui/components/surface', () => ({
   Surface: ({ children }: React.PropsWithChildren) => children,
 }));
 

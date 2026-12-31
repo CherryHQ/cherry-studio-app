@@ -1,10 +1,10 @@
+import { Surface } from '@ui/components/surface';
+import { Typography } from '@ui/components/typography';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useEffect } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Surface } from '../../surface';
-import { Typography } from '../../typography';
 import type { DockIcon, NavDragPosition } from '../types';
 import { withDockTiming } from '../use-dock-visibility';
 

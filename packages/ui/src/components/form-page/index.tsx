@@ -1,3 +1,5 @@
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { type PropsWithChildren, type ReactNode, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
@@ -6,8 +8,6 @@ import {
 } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack } from '../../layout/content-stack';
-import { layoutSpacing } from '../../layout/spacing';
 import { Spinner } from '../loading/spinner';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { Sortable, useSortableScrollController } from '../sortable';

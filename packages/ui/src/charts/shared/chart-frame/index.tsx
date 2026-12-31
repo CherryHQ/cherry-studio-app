@@ -1,8 +1,7 @@
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-
-import { Typography } from '../../../components/typography';
-import { ContentStack, Inline } from '../../../layout/content-stack';
 
 export type ChartFrameProps = {
   title: string;

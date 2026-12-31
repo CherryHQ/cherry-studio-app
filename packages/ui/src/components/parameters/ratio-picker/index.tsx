@@ -1,3 +1,8 @@
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { useEffect, useRef } from 'react';
 import {
   I18nManager,
@@ -9,12 +14,6 @@ import {
   Text,
   View,
 } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 const PAGE_INSET = 24;
 const RATIO_GAP = 8;

@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-
 import {
   AreaChart,
   BarChart,
@@ -8,11 +6,13 @@ import {
   LineChart,
   RankingBarChart,
   SparklineChart,
-} from '../../../../charts';
-import type { ChartSample } from '../../../../charts/shared/scale';
-import { ContentStack } from '../../../../layout/content-stack';
-import { ValueRow } from '../../../section/value-row';
-import { Typography } from '../../../typography';
+} from '@ui/charts';
+import type { ChartSample } from '@ui/charts/shared/scale';
+import { ValueRow } from '@ui/components/section/value-row';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import type { ReactNode } from 'react';
+
 import { Disclosure } from '../layout';
 
 type ChartProps = {

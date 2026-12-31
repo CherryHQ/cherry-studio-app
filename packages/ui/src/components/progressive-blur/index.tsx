@@ -1,11 +1,11 @@
-import { useUniwind } from 'uniwind';
-
 import {
   LiquidBackdropScope,
   LiquidBackdropTargetBoundary,
   useLiquidBackdropId,
   useLiquidScopeBackdropId,
-} from '../../utils/liquid-backdrop-context';
+} from '@ui/utils/liquid-backdrop-context';
+import { useUniwind } from 'uniwind';
+
 import { ProgressiveBlurEdgeContainerFrame } from './progressive-blur-edge-container-frame';
 import { ProgressiveBlurFrame } from './progressive-blur-frame';
 import type { ProgressiveBlurGradientStops } from './progressive-blur-frame/progressive-blur-frame.types';
@@ -179,7 +179,7 @@ export const ProgressiveBlur = Object.assign(ProgressiveBlurRoot, {
   Target: ProgressiveBlurTarget,
 });
 
-export { useProgressiveBlurRescan } from '../../utils/liquid-backdrop-context';
+export { useProgressiveBlurRescan } from '@ui/utils/liquid-backdrop-context';
 export type {
   ProgressiveBlurEdge,
   ProgressiveBlurEdgeContainerProps,

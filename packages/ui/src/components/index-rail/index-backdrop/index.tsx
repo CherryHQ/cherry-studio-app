@@ -1,7 +1,6 @@
+import { Surface } from '@ui/components/surface';
 import type { ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
-
-import { Surface } from '../../surface';
 
 type IndexBackdropProps = {
   children?: ReactNode;

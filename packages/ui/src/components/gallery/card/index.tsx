@@ -1,12 +1,12 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import { Button } from '@ui/components/button';
+import { ActionMenu, type MenuItem } from '@ui/components/menu';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { Typography } from '@ui/components/typography';
+import { haptics } from '@ui/haptics';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { Pressable, Text, View } from 'react-native';
 
-import { haptics } from '../../../haptics';
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { Button } from '../../button';
-import { ActionMenu, type MenuItem } from '../../menu';
-import { SelectionIndicator } from '../../selection-indicator';
-import { Typography } from '../../typography';
 import { Mosaic, type GalleryCell } from '../mosaic';
 
 export type GalleryCardProps = {

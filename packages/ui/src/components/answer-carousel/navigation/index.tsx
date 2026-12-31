@@ -1,9 +1,8 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { PageControls, type PageControlsProps } from '@ui/components/page-controls';
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
-
-import { Inline } from '../../../layout/content-stack';
-import { BackgroundPressExclusion } from '../../background-press';
-import { PageControls, type PageControlsProps } from '../../page-controls';
-import { Typography } from '../../typography';
 
 /** Compact alternative for readers showing a single answer inline. */
 export function AnswerNavigation({

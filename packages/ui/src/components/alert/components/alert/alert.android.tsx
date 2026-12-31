@@ -1,12 +1,11 @@
+import type { AlertProps, DialogActionRole } from '@ui/components/alert/alert.types';
+import { Button, type ButtonVariant } from '@ui/components/button';
+import { ModalOverlay } from '@ui/components/dialog/modal-overlay';
+import { Input } from '@ui/components/input';
+import { useNavigationOverlay } from '@ui/components/portal/overlay-navigation';
+import { TextField } from '@ui/components/text-field';
 import { useId } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-
-import { Button, type ButtonVariant } from '../../../button';
-import { ModalOverlay } from '../../../dialog/modal-overlay';
-import { Input } from '../../../input';
-import { useNavigationOverlay } from '../../../portal/overlay-navigation';
-import { TextField } from '../../../text-field';
-import type { AlertProps, DialogActionRole } from '../../alert.types';
 
 const buttonVariants: Record<DialogActionRole, ButtonVariant> = {
   cancel: 'secondary',

@@ -1,14 +1,13 @@
+import { Button } from '@ui/components/button';
+import { ContentState } from '@ui/components/content-state';
+import { Input } from '@ui/components/input';
+import { Section } from '@ui/components/section';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { TextField } from '@ui/components/text-field';
+import { Typography } from '@ui/components/typography';
+import { cn } from '@ui/utils/cn';
 import { Fragment, type ReactNode } from 'react';
 import { Pressable, View, type TextInputProps } from 'react-native';
-
-import { cn } from '../../../utils/cn';
-import { Button } from '../../button';
-import { ContentState } from '../../content-state';
-import { Input } from '../../input';
-import { Section } from '../../section';
-import { SelectionIndicator } from '../../selection-indicator';
-import { TextField } from '../../text-field';
-import { Typography } from '../../typography';
 
 /** Page-specific language and composition over shared product controls. */
 export function OnboardingButton({

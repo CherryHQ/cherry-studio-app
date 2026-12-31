@@ -21,7 +21,7 @@ jest.mock('uniwind', () => ({
   withUniwind: (Component: unknown) => Component,
 }));
 
-jest.mock('../../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 

@@ -1,11 +1,11 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
+import { Button } from '@ui/components/button';
+import { MessagePartSection } from '@ui/components/message-part/components/message-part-sections';
+import type { MessagePartSectionProps } from '@ui/components/message-part/message-part.types';
+import { createCodeBlockMarkdown } from '@ui/markdown';
+import type { TypographySizeStep } from '@ui/utils/typography-scale';
 import { Platform, ScrollView } from 'react-native';
 
-import { createCodeBlockMarkdown } from '../../../../markdown';
-import type { TypographySizeStep } from '../../../../utils/typography-scale';
-import { Button } from '../../../button';
-import { MessagePartSection } from '../../../message-part/components/message-part-sections';
-import type { MessagePartSectionProps } from '../../../message-part/message-part.types';
 import { MarkdownContent } from '../markdown-text';
 
 export type CodeBlockProps = Pick<MessagePartSectionProps, 'title' | 'tone'> & {

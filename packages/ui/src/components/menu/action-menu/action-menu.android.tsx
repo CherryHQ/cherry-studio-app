@@ -1,11 +1,11 @@
-import { type ReactElement, type ReactNode, useRef } from 'react';
-import type { PressableProps, ViewInstance, ViewProps } from 'react-native';
-
 import {
   type ButtonHitSlopSize,
   type ButtonTouchTarget,
   resolveButtonHitSlop,
-} from '../../button/button-hit-slop';
+} from '@ui/components/button/button-hit-slop';
+import { type ReactElement, type ReactNode, useRef } from 'react';
+import type { PressableProps, ViewInstance, ViewProps } from 'react-native';
+
 import { AnchoredTrigger } from '../anchored-trigger';
 import { MenuContent } from '../menu-content';
 import type { ActionMenuProps } from '../menu.types';

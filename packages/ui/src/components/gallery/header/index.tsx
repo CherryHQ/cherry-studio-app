@@ -1,9 +1,8 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
 import { View } from 'react-native';
-
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 /** A gallery section title, with an optional quiet "see all" action on the right. */
 export function GalleryHeader({

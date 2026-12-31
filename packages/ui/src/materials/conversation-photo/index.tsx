@@ -1,10 +1,10 @@
+import { useLiveReducedTransparency } from '@ui/transparency-preferences';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { createContext, memo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { useLiveReducedTransparency } from '../../transparency-preferences';
 import { PhotoPosition } from '../conversation-photo-position';
 
 export type ConversationPhotoSource = {

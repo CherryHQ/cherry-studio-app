@@ -1,4 +1,5 @@
-import { useThemeColor } from '../../../utils/use-theme-color';
+import { useThemeColor } from '@ui/utils/use-theme-color';
+
 import { SpinnerControl } from './spinner-control';
 import type { SpinnerProps } from './spinner.types';
 

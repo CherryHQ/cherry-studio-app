@@ -1,13 +1,12 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { Spinner } from '@ui/components/loading/spinner';
+import { ActionMenu, type MenuItem } from '@ui/components/menu';
+import { Typography } from '@ui/components/typography';
+import { cn } from '@ui/utils/cn';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import type { ComponentType, ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { cn } from '../../../utils/cn';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Spinner } from '../../loading/spinner';
-import { ActionMenu, type MenuItem } from '../../menu';
-import { Typography } from '../../typography';
 
 export function DrawerMode({
   label,

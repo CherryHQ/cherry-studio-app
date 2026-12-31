@@ -1,9 +1,9 @@
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ComponentProps, ReactNode } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import { ScrollView } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 
-import { pressSurface } from '../../../utils/press-surface';
 import { menuRestingScale, menuSlideDistance } from '../menu-motion';
 import { MenuSurface } from '../menu-surface';
 

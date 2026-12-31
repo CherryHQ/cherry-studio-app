@@ -1,7 +1,7 @@
+import { Image } from '@ui/components/image';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Image } from '../../image';
 import { imageCropPreviewTransform } from './image-crop-preview-transform';
 import type { ImageCropPreviewProps } from './image-crop-preview.types';
 

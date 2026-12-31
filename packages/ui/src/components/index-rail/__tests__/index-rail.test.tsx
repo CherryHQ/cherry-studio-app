@@ -1,9 +1,9 @@
+import { haptics } from '@ui/haptics';
 import { type ReactNode } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { IndexRail } from '..';
-import { haptics } from '../../../haptics';
 
 type TapHandlers = {
   onBegin?: (event: { y: number }) => void;
@@ -31,11 +31,11 @@ let mockPendingHideCallback: ((finished: boolean) => void) | undefined;
 jest.mock('../index-backdrop', () => ({
   IndexBackdrop: ({ children }: { children?: ReactNode }) => children ?? null,
 }));
-jest.mock('../../../materials/glass-capability', () => ({
+jest.mock('@ui/materials/glass-capability', () => ({
   supportsLiquidGlass: () => mockSupportsLiquidGlass,
 }));
-jest.mock('../../../transparency-preferences', () => ({ useLiveReducedTransparency: () => false }));
-jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
+jest.mock('@ui/transparency-preferences', () => ({ useLiveReducedTransparency: () => false }));
+jest.mock('@ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 jest.mock('react-native-gesture-handler', () => {
   const chain = (handlers: object = {}) => {
     const gesture: object = new Proxy(
@@ -77,7 +77,7 @@ jest.mock('react-native-worklets', () => ({
 }));
 let mockWithTimingCalls: { target: number; config?: object }[] = [];
 
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => false }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { ScrollView, View } = jest.requireActual('react-native');

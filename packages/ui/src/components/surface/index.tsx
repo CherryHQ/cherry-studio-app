@@ -1,4 +1,5 @@
-import { cn } from '../../utils/cn';
+import { cn } from '@ui/utils/cn';
+
 import { SurfaceFrame } from './surface-frame';
 import { SurfaceGroupFrame } from './surface-group-frame';
 import type {

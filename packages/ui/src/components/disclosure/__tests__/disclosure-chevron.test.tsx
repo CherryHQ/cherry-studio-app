@@ -1,10 +1,10 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { useLiveReducedMotion } from '../../../motion-preferences';
 import { DisclosureChevron, PanelChevron } from '../disclosure-chevron';
 
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: jest.fn(() => false) }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: jest.fn(() => false) }));
 jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 

@@ -1,3 +1,6 @@
+import { useNavigationOverlay } from '@ui/components/portal/overlay-navigation';
+import { useModalSupportedOrientations } from '@ui/layout/screen-orientation';
+import { LiquidBackdropWindowBoundary } from '@ui/utils/liquid-backdrop-context';
 import {
   type ComponentType,
   type ReactNode,
@@ -22,9 +25,6 @@ import {
 } from 'react-native-gesture-handler';
 import { OverKeyboardView } from 'react-native-keyboard-controller';
 
-import { useModalSupportedOrientations } from '../../../layout/screen-orientation';
-import { LiquidBackdropWindowBoundary } from '../../../utils/liquid-backdrop-context';
-import { useNavigationOverlay } from '../../portal/overlay-navigation';
 import { focusMenuTarget } from '../menu-focus';
 import { MenuInteraction, type MenuInteractionValue } from '../menu-interaction';
 

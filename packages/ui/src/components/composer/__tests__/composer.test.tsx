@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { findPressTarget } from '@ui/components/__tests__/_press-target';
+import { duration, easing, pressMotion, spring } from '@ui/motion/tokens';
+import { LiquidBackdropScope } from '@ui/utils/liquid-backdrop-context';
 import { TextInputWrapper } from 'expo-paste-input';
 import { createRef, Profiler, use, useLayoutEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -9,16 +12,13 @@ import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { duration, easing, pressMotion, spring } from '../../../motion/tokens';
-import { LiquidBackdropScope } from '../../../utils/liquid-backdrop-context';
-import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
 import { RecordingControl } from '../components/recording-control';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
 import { ComposerMorphContext } from '../hooks/use-composer-context';
 import { surfaceRadius } from '../utils/composer-layout';
 
-jest.mock('../../background-press/background-press-adapter', () => ({
+jest.mock('@ui/components/background-press/background-press-adapter', () => ({
   BackgroundPressAdapter: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('NativeBackgroundPress', props, children),
 }));
@@ -58,11 +58,11 @@ jest.mock('uniwind', () => ({
   ),
 }));
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => false,
 }));
 

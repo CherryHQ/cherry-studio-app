@@ -1,4 +1,4 @@
-import { duration, easing } from '../../motion';
+import { duration, easing } from '@ui/motion';
 
 // The composer add menu and context menus share one expanding-panel motion.
 // Opening has a small overshoot; closing settles sooner. Reversing either

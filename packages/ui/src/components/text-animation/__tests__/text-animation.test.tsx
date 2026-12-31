@@ -8,7 +8,7 @@ const mockCancelAnimation = jest.fn();
 const mockWithTiming = jest.fn((value: number, _config?: unknown) => value);
 const mockWithSpring = jest.fn((value: number, _config?: unknown) => value);
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
   useAmbientMotion: (active: boolean) => active && !mockReducedMotion,
 }));

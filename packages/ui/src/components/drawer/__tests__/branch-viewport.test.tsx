@@ -1,7 +1,7 @@
+import { useScrollInteraction } from '@ui/components/scroll-interaction/scroll-interaction-context';
 import { createElement, type ReactElement, type ReactNode, type Ref } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { useScrollInteraction } from '../../scroll-interaction/scroll-interaction-context';
 import { DrawerBranchScrollView, useDrawerBranchRow } from '../branch-viewport';
 
 jest.mock('@legendapp/list/reanimated', () => ({

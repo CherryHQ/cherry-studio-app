@@ -1,8 +1,7 @@
+import { Spinner } from '@ui/components/loading/spinner';
+import { ContentStack } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { Spinner } from '../../loading/spinner';
 
 export function DiagramPreview({
   action,

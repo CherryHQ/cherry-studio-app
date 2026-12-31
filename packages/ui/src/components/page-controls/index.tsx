@@ -1,8 +1,8 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { Inline } from '@ui/layout/content-stack';
 import { View } from 'react-native';
 
-import { Inline } from '../../layout/content-stack';
 import { Button } from '../button';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';

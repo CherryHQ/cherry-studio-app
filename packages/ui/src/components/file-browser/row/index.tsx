@@ -1,7 +1,6 @@
+import { cn } from '@ui/utils/cn';
 import type { ReactNode, Ref } from 'react';
 import { Pressable, Text, View, type PressableProps, type ViewInstance } from 'react-native';
-
-import { cn } from '../../../utils/cn';
 
 type FileBrowserRowBodyProps = {
   children?: ReactNode;

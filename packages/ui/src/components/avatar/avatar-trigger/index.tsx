@@ -1,3 +1,11 @@
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import { DrawerPressable } from '@ui/components/drawer/pressable';
+import { Surface } from '@ui/components/surface';
+import { Typography } from '@ui/components/typography';
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
+import { useAmbientMotion, useLiveReducedMotion } from '@ui/motion-preferences';
+import { pressMotion } from '@ui/motion/tokens';
+import { GestureTouchBarrier } from '@ui/utils/gesture-touch-barrier';
 import {
   type ComponentType,
   type PropsWithChildren,
@@ -8,14 +16,6 @@ import {
 import { Pressable, View, type ViewProps } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { avatarMetrics } from '../../../layout/avatar-metrics';
-import { useAmbientMotion, useLiveReducedMotion } from '../../../motion-preferences';
-import { pressMotion } from '../../../motion/tokens';
-import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
-import { useTactilePress } from '../../button/use-tactile-press';
-import { DrawerPressable } from '../../drawer/pressable';
-import { Surface } from '../../surface';
-import { Typography } from '../../typography';
 import type { AvatarRingProps } from '../avatar-ring';
 
 export type AvatarTriggerProps = PropsWithChildren<{

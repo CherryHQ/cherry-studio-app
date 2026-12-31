@@ -5,7 +5,7 @@ import { CardPreview } from '../preview';
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-up', () => () => null);
-jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@ui/components/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 
 let renderer: ReactTestRenderer;
 

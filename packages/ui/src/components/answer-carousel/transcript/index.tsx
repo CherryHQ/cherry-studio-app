@@ -1,13 +1,13 @@
+import { useComposerExpansion } from '@ui/components/composer/components/composer-expansion';
+import { ContentStack } from '@ui/layout/content-stack';
+import {
+  useFullScreenLayerProgress,
+  useIsFullScreenLayerPresented,
+} from '@ui/layout/full-screen-layer';
 import { type PropsWithChildren, useState } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { ContentStack } from '../../../layout/content-stack';
-import {
-  useFullScreenLayerProgress,
-  useIsFullScreenLayerPresented,
-} from '../../../layout/full-screen-layer';
-import { useComposerExpansion } from '../../composer/components/composer-expansion';
 import { useTranscriptClip } from '../use-reader-clip';
 
 export function AnswerTranscript({ active, children }: PropsWithChildren<{ active: boolean }>) {

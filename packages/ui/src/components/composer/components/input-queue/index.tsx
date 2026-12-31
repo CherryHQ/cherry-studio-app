@@ -1,14 +1,13 @@
 import ArrowUpIcon from '@cherrystudio/app-icons/icons/arrow-up';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Button } from '@ui/components/button';
+import { DisclosureChevron, DisclosureContent } from '@ui/components/disclosure';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
 import type { PropsWithChildren } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-
-import { Button } from '../../../button';
-import { DisclosureChevron, DisclosureContent } from '../../../disclosure';
-import { Surface } from '../../../surface';
-import { TactilePressable } from '../../../tactile-pressable';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
 
 type QueueAction = { label: string; onPress: () => void; testID?: string };
 

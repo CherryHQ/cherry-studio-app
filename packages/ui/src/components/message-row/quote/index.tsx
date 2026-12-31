@@ -1,10 +1,9 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { easing } from '@ui/motion/tokens';
 import { Pressable } from 'react-native';
 import Animated, { FadeOut, ReduceMotion } from 'react-native-reanimated';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { easing } from '../../../motion/tokens';
-import { BackgroundPressExclusion } from '../../background-press';
-import { Typography } from '../../typography';
 
 const highlightExit = FadeOut.duration(400).easing(easing.settle).reduceMotion(ReduceMotion.System);
 

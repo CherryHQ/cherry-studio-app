@@ -1,14 +1,14 @@
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
+import { useIsInsideBottomSheet } from '@ui/components/bottom-sheet/sheet-presentation-context';
+import { IndexRail, type IndexRailProps } from '@ui/components/index-rail';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { layoutSpacing } from '../../../layout/spacing';
-import { cn } from '../../../utils/cn';
-import { useIsInsideBottomSheet } from '../../bottom-sheet/sheet-presentation-context';
-import { IndexRail, type IndexRailProps } from '../../index-rail';
-import { ProgressiveBlur } from '../../progressive-blur';
-import { SelectionIndicator } from '../../selection-indicator';
 import { PickerInset } from '../picker-inset';
 
 type Target = { key: string; label: string; listIndex: number };

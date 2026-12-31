@@ -1,6 +1,16 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { getRecordingCancelMotion } from '@ui/components/composer/utils/recording-motion';
+import { Spinner } from '@ui/components/loading/spinner';
+import { MorphSlot } from '@ui/components/morph-slot';
+import { ActivityDot } from '@ui/components/progress/activity-dot';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { haptics } from '@ui/haptics';
+import { Inline } from '@ui/layout/content-stack';
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import type { PropsWithChildren } from 'react';
 import Animated, {
   ReduceMotion,
@@ -10,16 +20,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
-import { haptics } from '../../../../haptics';
-import { Inline } from '../../../../layout/content-stack';
-import { duration, easing } from '../../../../motion';
-import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { Spinner } from '../../../loading/spinner';
-import { MorphSlot } from '../../../morph-slot';
-import { ActivityDot } from '../../../progress/activity-dot';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
-import { getRecordingCancelMotion } from '../../utils/recording-motion';
 import { ComposerAction } from '../composer-action';
 
 function Primary({ children, slotKey }: PropsWithChildren<{ slotKey: string }>) {

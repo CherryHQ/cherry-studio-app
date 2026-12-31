@@ -1,3 +1,7 @@
+import { type AndroidLongPressConfig, AndroidLongPressConfigProbe } from '@ui/components/menu';
+import { MenuContent } from '@ui/components/menu/menu-content';
+import type { MenuAnchor, MenuItem } from '@ui/components/menu/menu.types';
+import { useMenuState } from '@ui/components/menu/use-menu-state';
 import {
   createContext,
   type ReactNode,
@@ -9,11 +13,6 @@ import {
   useState,
 } from 'react';
 import { Platform, type ViewInstance } from 'react-native';
-
-import { type AndroidLongPressConfig, AndroidLongPressConfigProbe } from '../../menu';
-import { MenuContent } from '../../menu/menu-content';
-import type { MenuAnchor, MenuItem } from '../../menu/menu.types';
-import { useMenuState } from '../../menu/use-menu-state';
 
 export type OpenHostedMenu = (
   targetKey: string,

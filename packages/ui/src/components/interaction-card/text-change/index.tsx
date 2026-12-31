@@ -1,7 +1,6 @@
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import { Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 type TextChangeProps = {
   reason: string;

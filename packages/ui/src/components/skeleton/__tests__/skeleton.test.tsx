@@ -6,7 +6,7 @@ import { Skeleton } from '..';
 
 let mockReducedMotion = false;
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useAmbientMotion: (active: boolean) => active && !mockReducedMotion,
 }));
 

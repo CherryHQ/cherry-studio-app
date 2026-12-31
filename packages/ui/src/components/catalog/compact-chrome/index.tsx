@@ -1,15 +1,14 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import { LockedGroupSlice } from '@ui/components/locked/locked-group';
+import { Sortable } from '@ui/components/sortable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { PageContainer } from '@ui/layout/page-container';
+import { fadeFastEnter } from '@ui/motion/presets';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { PageContainer } from '../../../layout/page-container';
-import { fadeFastEnter } from '../../../motion/presets';
-import { LockedGroupSlice } from '../../locked/locked-group';
-import { Sortable } from '../../sortable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type Children = { children: ReactNode };
 

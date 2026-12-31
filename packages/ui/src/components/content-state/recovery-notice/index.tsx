@@ -1,10 +1,9 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { Button } from '@ui/components/button';
+import { Typography } from '@ui/components/typography';
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { cn } from '../../../utils/cn';
-import { Button } from '../../button';
-import { Typography } from '../../typography';
 
 type RetryAction = { label: string; loading?: boolean; onPress: () => void };
 

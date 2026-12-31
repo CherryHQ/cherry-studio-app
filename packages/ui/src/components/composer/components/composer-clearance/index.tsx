@@ -1,14 +1,14 @@
+import {
+  getComposerKeyboardStickyOffset,
+  previewBottomInset,
+} from '@ui/components/composer/utils/composer-dock-layout';
+import { useLandscapeViewport } from '@ui/layout/screen-orientation';
+import { useVerticalBarRegion } from '@ui/layout/system-bar';
 import type { PropsWithChildren } from 'react';
 import { View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { useLandscapeViewport } from '../../../../layout/screen-orientation';
-import { useVerticalBarRegion } from '../../../../layout/system-bar';
-import {
-  getComposerKeyboardStickyOffset,
-  previewBottomInset,
-} from '../../utils/composer-dock-layout';
 import { useComposerExpansion } from '../composer-expansion';
 
 const clearanceClasses = {

@@ -1,19 +1,9 @@
-import { type RefObject, use, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
-import { I18nManager, type LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useDerivedValue,
-  useSharedValue,
-} from 'react-native-reanimated';
-
-import {
-  ConversationReadingContext,
-  readingInset,
-  readingSurfaceScaleY,
-} from '../../../../layout/reading-dock';
-import { BackgroundPressArea } from '../../../background-press';
-import { SurfaceFrame } from '../../../surface/surface-frame';
-import type { ComposerInputHandle, ComposerLabels, ComposerProps } from '../../composer.types';
+import { BackgroundPressArea } from '@ui/components/background-press';
+import type {
+  ComposerInputHandle,
+  ComposerLabels,
+  ComposerProps,
+} from '@ui/components/composer/composer.types';
 import {
   ComposerActionsContext,
   type ComposerActionsContextValue,
@@ -24,8 +14,22 @@ import {
   ComposerMorphContext,
   type ComposerMorphContextValue,
   ComposerSeparateStopContext,
-} from '../../hooks/use-composer-context';
-import { surfaceRadius, surfaceStyle } from '../../utils/composer-layout';
+} from '@ui/components/composer/hooks/use-composer-context';
+import { surfaceRadius, surfaceStyle } from '@ui/components/composer/utils/composer-layout';
+import { SurfaceFrame } from '@ui/components/surface/surface-frame';
+import {
+  ConversationReadingContext,
+  readingInset,
+  readingSurfaceScaleY,
+} from '@ui/layout/reading-dock';
+import { type RefObject, use, useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { I18nManager, type LayoutChangeEvent, Platform, StyleSheet, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+} from 'react-native-reanimated';
+
 import {
   ComposerEditingBanner,
   ComposerNote,

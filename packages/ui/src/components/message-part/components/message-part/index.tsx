@@ -1,6 +1,6 @@
+import type { MessagePartRootProps } from '@ui/components/message-part/message-part.types';
 import { View } from 'react-native';
 
-import type { MessagePartRootProps } from '../../message-part.types';
 import {
   MessagePartDetail,
   MessagePartProcess,

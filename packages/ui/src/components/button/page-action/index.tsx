@@ -1,8 +1,8 @@
+import { Typography } from '@ui/components/typography';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { layoutSpacing } from '../../../layout/spacing';
-import { Typography } from '../../typography';
 import { Button } from '../control';
 
 export type PageActionProps = {

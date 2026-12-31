@@ -1,10 +1,11 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { GENERAL_ICONS } from '../../icons-webp/general';
-import { MODEL_ICONS } from '../../icons-webp/models';
-import { PROVIDER_ICONS } from '../../icons-webp/providers';
-import { CATALOG_ONLY_PROVIDER_ICONS } from '../../scripts/catalog-only-provider-icons.generated';
+import { GENERAL_ICONS } from '@ui/icons-webp/general';
+import { MODEL_ICONS } from '@ui/icons-webp/models';
+import { PROVIDER_ICONS } from '@ui/icons-webp/providers';
+import { CATALOG_ONLY_PROVIDER_ICONS } from '@ui/scripts/catalog-only-provider-icons.generated';
+
 import { resolveProviderIcon } from '../registry';
 
 const iconSourceRoot = join(process.cwd(), 'packages/ui/icons');

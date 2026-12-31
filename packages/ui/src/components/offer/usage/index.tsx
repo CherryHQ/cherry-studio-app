@@ -1,10 +1,9 @@
+import { Image, type ImageProps } from '@ui/components/image';
+import { ProgressTrack } from '@ui/components/progress/progress-track';
+import { Typography } from '@ui/components/typography';
+import { Inline, ContentStack } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { Inline, ContentStack } from '../../../layout/content-stack';
-import { Image, type ImageProps } from '../../image';
-import { ProgressTrack } from '../../progress/progress-track';
-import { Typography } from '../../typography';
 
 type MarkProps = {
   source: ImageProps['source'];

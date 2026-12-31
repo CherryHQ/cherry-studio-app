@@ -1,4 +1,15 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { ActivityDot } from '@ui/components/progress/activity-dot';
+import { scrollToBottomButtonSize } from '@ui/components/scroll-to-bottom-button';
+import { SurfaceFrame } from '@ui/components/surface/surface-frame';
+import { useTactilePress } from '@ui/components/tactile-pressable';
+import { Glyph } from '@ui/components/typography/glyph';
+import { haptics } from '@ui/haptics';
+import { dockMetrics } from '@ui/layout/dock-metrics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, pressMotion, spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, {
@@ -10,18 +21,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { haptics } from '../../../../haptics';
-import { dockMetrics } from '../../../../layout/dock-metrics';
-import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { duration, easing, pressMotion, spring } from '../../../../motion/tokens';
-import { cn } from '../../../../utils/cn';
-import { BackgroundPressExclusion } from '../../../background-press';
-import { ActivityDot } from '../../../progress/activity-dot';
-import { scrollToBottomButtonSize } from '../../../scroll-to-bottom-button';
-import { SurfaceFrame } from '../../../surface/surface-frame';
-import { useTactilePress } from '../../../tactile-pressable';
-import { Glyph } from '../../../typography/glyph';
 
 const BUTTON_SIZE = 40;
 const BUTTON_GAP = 8;

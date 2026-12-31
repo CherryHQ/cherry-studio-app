@@ -1,10 +1,10 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
+import type { MenuItem } from '@ui/components/menu';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { MenuItem } from '../../menu';
 import { FloatingWebBanner, FloatingWebChrome } from '../floating-chrome';
 
 const findHostsByTestId = (root: ReactTestInstance, testID: string) =>
@@ -42,11 +42,11 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => false,
 }));
 
-jest.mock('../../menu', () => {
+jest.mock('@ui/components/menu', () => {
   const React = jest.requireActual('react');
   return {
     ActionMenu: ({
@@ -62,7 +62,7 @@ jest.mock('../../menu', () => {
   };
 });
 
-jest.mock('../../surface', () => {
+jest.mock('@ui/components/surface', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
   return {
@@ -71,7 +71,7 @@ jest.mock('../../surface', () => {
   };
 });
 
-jest.mock('../../toolbar', () => {
+jest.mock('@ui/components/toolbar', () => {
   const React = jest.requireActual('react');
   const { Pressable } = jest.requireActual('react-native');
   return {
@@ -80,7 +80,7 @@ jest.mock('../../toolbar', () => {
   };
 });
 
-jest.mock('../../typography/glyph', () => {
+jest.mock('@ui/components/typography/glyph', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
   return {

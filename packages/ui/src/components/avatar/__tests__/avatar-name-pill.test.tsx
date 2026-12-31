@@ -1,9 +1,9 @@
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
+import { pressMotion } from '@ui/motion/tokens';
 import type { ReactElement, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { avatarMetrics } from '../../../layout/avatar-metrics';
-import { pressMotion } from '../../../motion/tokens';
 import { AvatarNamePill } from '../avatar-name-pill';
 
 const PressableType = ((Pressable as unknown as { type?: unknown }).type ??
@@ -14,7 +14,7 @@ jest.mock('react-native-reanimated', () => jest.requireActual('react-native-rean
 const mockHandlePressIn = jest.fn();
 const mockHandlePressOut = jest.fn();
 
-jest.mock('../../button/use-tactile-press', () => ({
+jest.mock('@ui/components/button/use-tactile-press', () => ({
   useTactilePress: () => ({
     animatedStyle: {},
     handlePressIn: mockHandlePressIn,
@@ -22,7 +22,7 @@ jest.mock('../../button/use-tactile-press', () => ({
   }),
 }));
 
-jest.mock('../../surface', () => {
+jest.mock('@ui/components/surface', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
 
@@ -32,7 +32,7 @@ jest.mock('../../surface', () => {
   };
 });
 
-jest.mock('../../tactile-pressable', () => {
+jest.mock('@ui/components/tactile-pressable', () => {
   const React = jest.requireActual('react');
   const { Pressable: NativePressable } = jest.requireActual('react-native');
 

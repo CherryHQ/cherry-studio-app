@@ -1,12 +1,12 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { LockedAppearanceProvider, LockedGroup } from '@ui/components/locked';
+import { haptics } from '@ui/haptics';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Section, type SectionItemPressProps } from '..';
-import { haptics } from '../../../haptics';
-import { LockedAppearanceProvider, LockedGroup } from '../../locked';
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
@@ -39,7 +39,7 @@ jest.mock('@cherrystudio/app-icons/icons/lock', () => {
     return React.createElement(View, { ...props, testID: 'locked-mark-icon' });
   };
 });
-jest.mock('../../info-popover', () => {
+jest.mock('@ui/components/info-popover', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
@@ -48,7 +48,7 @@ jest.mock('../../info-popover', () => {
   };
 });
 
-jest.mock('../../switch/switch-control', () => {
+jest.mock('@ui/components/switch/switch-control', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
 

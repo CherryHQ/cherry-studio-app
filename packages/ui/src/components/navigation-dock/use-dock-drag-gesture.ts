@@ -1,9 +1,9 @@
+import { haptics } from '@ui/haptics';
 import { useCallback, useEffect, useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../haptics';
 import { resolveDragMetrics, sameDragMetrics } from './drag-metrics';
 import type { DockDragController, NavDragMetrics } from './types';
 

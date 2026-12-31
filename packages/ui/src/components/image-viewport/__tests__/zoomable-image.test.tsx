@@ -7,7 +7,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useImageZoom } from '../use-image-zoom';
 import { ZoomableImage } from '../zoomable-image';
 
-jest.mock('../../image', () => ({ Image: () => null }));
+jest.mock('@ui/components/image', () => ({ Image: () => null }));
 
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {

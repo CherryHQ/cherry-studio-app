@@ -1,9 +1,8 @@
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction';
+import { Sortable, useSortableScrollController } from '@ui/components/sortable';
+import { ContentStack } from '@ui/layout/content-stack';
 import { type ReactNode, useCallback, useState } from 'react';
 import { ScrollView, type ScrollViewInstance, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { ScrollInteractionBoundary } from '../../scroll-interaction';
-import { Sortable, useSortableScrollController } from '../../sortable';
 
 export type DisclosureFieldsProps = {
   children: ReactNode;

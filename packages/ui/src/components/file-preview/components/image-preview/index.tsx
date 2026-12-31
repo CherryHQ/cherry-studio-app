@@ -1,5 +1,5 @@
-import { Image } from '../../../image';
-import type { FilePreviewFile } from '../../file-preview.types';
+import type { FilePreviewFile } from '@ui/components/file-preview/file-preview.types';
+import { Image } from '@ui/components/image';
 
 export function ImagePreview({ file }: { file: FilePreviewFile }) {
   return (

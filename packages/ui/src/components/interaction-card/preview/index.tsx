@@ -1,10 +1,9 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { INLINE_SCROLL_INSETS } from '@ui/layout/spacing';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-
-import { INLINE_SCROLL_INSETS } from '../../../layout/spacing';
-import { TactilePressable } from '../../tactile-pressable';
 
 type CardPreviewProps = {
   accessibilityLabel?: string;

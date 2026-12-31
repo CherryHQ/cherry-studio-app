@@ -1,9 +1,9 @@
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction/scroll-interaction-boundary';
+import { Section } from '@ui/components/section';
 import { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ScrollInteractionBoundary } from '../../scroll-interaction/scroll-interaction-boundary';
-import { Section } from '../../section';
 import { Sortable } from '../index';
 
 type PanHandlers = {
@@ -25,14 +25,14 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => 'MockChevronDownIc
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'MockChevronRightIcon');
 jest.mock('@cherrystudio/app-icons/icons/lock', () => 'MockLockIcon');
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     light: () => mockLightHaptic(),
     selection: (...args: unknown[]) => mockSelectionHaptic(...args),
   },
 }));
 
-jest.mock('../../menu/menu-content', () => {
+jest.mock('@ui/components/menu/menu-content', () => {
   const React = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {

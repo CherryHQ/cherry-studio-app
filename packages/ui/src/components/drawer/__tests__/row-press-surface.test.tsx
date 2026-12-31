@@ -29,7 +29,7 @@ jest.mock('uniwind', () => ({
   useResolveClassNames: (className: string) => ({ resolvedClassName: className }),
   useUniwind: () => ({ theme: 'light' }),
 }));
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: () => ['#000', '#666', '#fff'],
 }));
 jest.mock('react-native-svg', () => ({

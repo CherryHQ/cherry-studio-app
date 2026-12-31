@@ -1,13 +1,12 @@
 import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { ActivityDot, type ActivityDotTone } from '@ui/components/progress/activity-dot';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { ActivityDot, type ActivityDotTone } from '../../progress/activity-dot';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type SessionToolbarProps = { title: string } & (
   | { selection: { closeLabel: string; onExit: () => void; testID?: string } }

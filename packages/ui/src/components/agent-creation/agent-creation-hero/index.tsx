@@ -1,3 +1,5 @@
+import { ambientMotion, duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, {
@@ -8,9 +10,6 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-
-import { ambientMotion, duration, easing } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
 
 const HERO_VARIANTS = {
   result: 112,

@@ -1,3 +1,12 @@
+import { ActionMenu } from '@ui/components/menu/action-menu';
+import { Surface } from '@ui/components/surface';
+import { haptics } from '@ui/haptics';
+import { dockMetrics } from '@ui/layout/dock-metrics';
+import { NavigationReadingContext } from '@ui/layout/reading-dock';
+import { useVerticalBarRegion } from '@ui/layout/system-bar';
+import { toolbarMetrics } from '@ui/layout/toolbar-metrics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { memo, type PropsWithChildren, use, useRef } from 'react';
 import {
   I18nManager,
@@ -15,15 +24,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { haptics } from '../../../haptics';
-import { dockMetrics } from '../../../layout/dock-metrics';
-import { NavigationReadingContext } from '../../../layout/reading-dock';
-import { useVerticalBarRegion } from '../../../layout/system-bar';
-import { toolbarMetrics } from '../../../layout/toolbar-metrics';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { ActionMenu } from '../../menu/action-menu';
-import { Surface } from '../../surface';
 import { NavDragStatusPill, NavTabStrip } from '../tab-strip';
 import type { DockTabs, NavigationDockProps } from '../types';
 import { useDockVisibility, useMeasureNavBounds } from '../use-dock-visibility';

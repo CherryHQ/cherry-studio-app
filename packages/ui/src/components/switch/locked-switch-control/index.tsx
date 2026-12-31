@@ -1,8 +1,7 @@
+import { useIsInLockedGroup } from '@ui/components/locked/locked-context';
+import { LockedMark } from '@ui/components/locked/locked-mark';
+import { cn } from '@ui/utils/cn';
 import { View } from 'react-native';
-
-import { cn } from '../../../utils/cn';
-import { useIsInLockedGroup } from '../../locked/locked-context';
-import { LockedMark } from '../../locked/locked-mark';
 
 /**
  * A switch whose value another party owns. The track drops the action green for a neutral tone;

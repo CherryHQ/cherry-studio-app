@@ -1,8 +1,7 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import type { MessagePartStatusProps } from '@ui/components/message-part/message-part.types';
 import { createContext, type ReactNode, useContext } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { BackgroundPressExclusion } from '../../../background-press';
-import type { MessagePartStatusProps } from '../../message-part.types';
 
 type MessagePartStatusDensity = 'compact' | 'default';
 

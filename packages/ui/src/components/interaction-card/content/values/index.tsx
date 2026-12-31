@@ -1,13 +1,14 @@
-import { ContentStack, Inline } from '../../../../layout/content-stack';
-import { Columns, Value } from '../../../analytics/details';
-import { Badge, type BadgeProps } from '../../../chip/badge';
-import { ContentList, type ContentListItemProps } from '../../../content-list';
-import { NoticeLine } from '../../../content-state/notice-line';
-import { ProgressBar } from '../../../progress/progress-bar';
-import { Section } from '../../../section';
-import { ValueRow } from '../../../section/value-row';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
+import { Columns, Value } from '@ui/components/analytics/details';
+import { Badge, type BadgeProps } from '@ui/components/chip/badge';
+import { ContentList, type ContentListItemProps } from '@ui/components/content-list';
+import { NoticeLine } from '@ui/components/content-state/notice-line';
+import { ProgressBar } from '@ui/components/progress/progress-bar';
+import { Section } from '@ui/components/section';
+import { ValueRow } from '@ui/components/section/value-row';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+
 import { icons, type IconName } from '../icons';
 
 type Tone = 'success' | 'neutral' | 'info' | 'warning' | 'error';

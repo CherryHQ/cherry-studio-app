@@ -1,4 +1,7 @@
 import MaskedView from '@react-native-masked-view/masked-view';
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { shimmerTextMotion } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { LinearGradient } from 'expo-linear-gradient';
 import { type ReactElement, useEffect, useState } from 'react';
 import { StyleSheet, Text, type TextProps, View } from 'react-native';
@@ -11,10 +14,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
-
-import { useAmbientMotion } from '../../motion-preferences';
-import { shimmerTextMotion } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 
 const MINIMUM_BAND_WIDTH = 44;
 const BAND_WIDTH_RATIO = 0.4;

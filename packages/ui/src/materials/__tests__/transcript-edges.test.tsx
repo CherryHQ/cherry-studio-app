@@ -16,7 +16,7 @@ const mockUseAnimatedStyle = jest.fn((factory: () => object) => factory());
 
 jest.mock('../edge-scrim', () => ({ EdgeScrim: 'EdgeScrim' }));
 
-jest.mock('../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: () => mockUseThemeColor(),
 }));
 

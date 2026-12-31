@@ -1,9 +1,9 @@
+import { useProductColorScheme } from '@ui/utils/use-theme-color';
 import type { PropsWithChildren, Ref } from 'react';
 import { View, type ViewProps, type ViewInstance } from 'react-native';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
-import { useProductColorScheme } from '../../utils/use-theme-color';
 import { DiagramPreview } from './diagram-preview';
 import { WebActivity, WebStage } from './web-activity';
 

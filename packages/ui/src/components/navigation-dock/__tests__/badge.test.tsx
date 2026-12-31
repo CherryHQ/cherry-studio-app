@@ -1,8 +1,8 @@
+import { Image } from '@ui/components/image';
+import type { IconSource } from '@ui/icons/types';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { IconSource } from '../../../icons/types';
-import { Image } from '../../image';
 import { DockBadge } from '../badge';
 
 let mockTheme: 'light' | 'dark' = 'light';
@@ -11,7 +11,7 @@ jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: mockTheme }),
 }));
 
-jest.mock('../../image', () => ({
+jest.mock('@ui/components/image', () => ({
   Image: 'MockImage',
 }));
 

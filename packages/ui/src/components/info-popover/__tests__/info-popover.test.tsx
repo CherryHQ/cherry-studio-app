@@ -15,7 +15,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 24 }),
 }));
 
-jest.mock('../../menu/use-menu-motion', () => ({
+jest.mock('@ui/components/menu/use-menu-motion', () => ({
   useMenuMotion: (isOpen: boolean) => ({
     isVisible: isOpen,
     progress: { value: mockProgress ?? (isOpen ? 1 : 0) },
@@ -31,7 +31,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../menu/menu-surface', () => {
+jest.mock('@ui/components/menu/menu-surface', () => {
   const React = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
@@ -40,10 +40,10 @@ jest.mock('../../menu/menu-surface', () => {
   };
 });
 
-jest.mock('../../menu/menu-overlay', () => {
+jest.mock('@ui/components/menu/menu-overlay', () => {
   const React = jest.requireActual('react');
   const { Platform, View: RNView } = jest.requireActual('react-native');
-  const { MenuInteraction } = jest.requireActual('../../menu/menu-interaction');
+  const { MenuInteraction } = jest.requireActual('@ui/components/menu/menu-interaction');
   return {
     KeyboardMenuOverlay: ({
       children,

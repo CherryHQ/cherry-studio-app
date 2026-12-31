@@ -1,6 +1,11 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { MorphSlot } from '@ui/components/morph-slot';
+import { haptics } from '@ui/haptics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { type ReactElement, useEffect, useRef } from 'react';
 import { I18nManager, View, type GestureResponderEvent } from 'react-native';
 import Animated, {
@@ -11,11 +16,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { haptics } from '../../../haptics';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, spring } from '../../../motion/tokens';
-import { cn } from '../../../utils/cn';
-import { MorphSlot } from '../../morph-slot';
 import {
   ButtonLabel,
   ButtonRoot,

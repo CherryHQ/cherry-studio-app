@@ -1,9 +1,8 @@
 import MaskedView from '@react-native-masked-view/masked-view';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-
-import { EdgeScrim } from '../../../materials/edge-scrim';
-import { useThemeColor } from '../../../utils/use-theme-color';
 
 const PRIMARY_LABEL_CLASS = 'font-semibold text-foreground text-sm';
 const DETAIL_LABEL_CLASS = 'font-medium text-foreground text-xs';

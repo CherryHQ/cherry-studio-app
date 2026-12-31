@@ -1,8 +1,8 @@
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { avatarMetrics } from '../../../layout/avatar-metrics';
 import { OverlayToolbar, ToolbarHangingLabel, ToolbarTitleHitArea } from '../frame';
 
 const PressableType = ((Pressable as unknown as { type?: unknown }).type ??
@@ -11,8 +11,8 @@ const PressableType = ((Pressable as unknown as { type?: unknown }).type ??
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 32 }),
 }));
-jest.mock('../../progressive-blur', () => ({ ProgressiveBlur: 'ProgressiveBlur' }));
-jest.mock('../../surface', () => {
+jest.mock('@ui/components/progressive-blur', () => ({ ProgressiveBlur: 'ProgressiveBlur' }));
+jest.mock('@ui/components/surface', () => {
   const React = jest.requireActual('react');
   const SurfaceMock = ({
     children,

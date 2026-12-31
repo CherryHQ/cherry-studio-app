@@ -2,13 +2,12 @@ import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import PinIcon from '@cherrystudio/app-icons/icons/pin';
 import PinOffIcon from '@cherrystudio/app-icons/icons/pin-off';
+import { AnchoredMenuSurface } from '@ui/components/menu/anchored-menu-surface';
+import { MenuRow } from '@ui/components/menu/menu-row';
+import type { MenuAnchor } from '@ui/components/menu/menu.types';
+import { cn } from '@ui/utils/cn';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, type ScaledSize } from 'react-native';
-
-import { cn } from '../../../utils/cn';
-import { AnchoredMenuSurface } from '../../menu/anchored-menu-surface';
-import { MenuRow } from '../../menu/menu-row';
-import type { MenuAnchor } from '../../menu/menu.types';
 
 type MenuAction = { label: string; onPress: () => void };
 type DockMenuEntry = {

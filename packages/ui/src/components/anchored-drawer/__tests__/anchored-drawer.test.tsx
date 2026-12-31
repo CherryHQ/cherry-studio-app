@@ -1,8 +1,8 @@
+import { spring } from '@ui/motion/tokens';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AnchoredDrawer, type AnchoredDrawerProps } from '..';
-import { spring } from '../../../motion/tokens';
 
 let mockReducedMotion = false;
 const mockSharedRead = jest.fn();
@@ -12,7 +12,7 @@ const mockWithSpring = jest.fn(
 );
 const mockWithSequence = jest.fn((peak: number, _rest: number) => peak);
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));

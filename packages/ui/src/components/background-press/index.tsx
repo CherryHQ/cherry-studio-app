@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import { useCallback } from 'react';
 import type { ViewProps } from 'react-native';
 
-import { cn } from '../../utils/cn';
 import { BackgroundPressAdapter } from './background-press-adapter';
 import type { BackgroundPressAreaProps } from './background-press.types';
 

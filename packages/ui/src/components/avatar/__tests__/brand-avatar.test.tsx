@@ -1,11 +1,11 @@
+import { fitProviderIcon } from '@ui/icons/provider-icon-fit';
+import { resolveProviderIcon } from '@ui/icons/registry';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { fitProviderIcon } from '../../../icons/provider-icon-fit';
-import { resolveProviderIcon } from '../../../icons/registry';
 import { BrandAvatar } from '../brand-avatar';
 import { Avatar } from '../components/avatar';
-jest.mock('../../image', () => ({ Image: () => null }));
+jest.mock('@ui/components/image', () => ({ Image: () => null }));
 jest.mock('uniwind', () => ({
   useUniwind: () => ({ theme: 'light' }),
   useResolveClassNames: () => ({ borderRadius: 6.4 }),

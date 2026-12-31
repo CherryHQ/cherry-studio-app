@@ -1,3 +1,4 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import Animated, {
   type EntryExitAnimationFunction,
   ReduceMotion,
@@ -5,7 +6,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { useLiveReducedMotion } from '../../motion-preferences';
 import { duration, easing, glassMotion, spring } from '../tokens';
 import type { PresenceProps, PresenceVariant } from './presence.types';
 

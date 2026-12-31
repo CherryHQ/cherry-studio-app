@@ -1,3 +1,4 @@
+import { spring } from '@ui/motion/tokens';
 import { type ReactNode, useMemo } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -9,7 +10,6 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { spring } from '../../../motion/tokens';
 import {
   IOS_EDGE_BACK_ACTIVE_OFFSET,
   IOS_EDGE_BACK_FAIL_OFFSET_Y,

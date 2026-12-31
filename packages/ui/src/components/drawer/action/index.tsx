@@ -1,8 +1,8 @@
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
+import { Typography } from '@ui/components/typography';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Typography } from '../../typography';
 import { DrawerPressable } from '../pressable';
 import { DrawerRow } from '../row';
 

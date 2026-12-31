@@ -1,10 +1,9 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Typography } from '@ui/components/typography';
+import { Inline, ContentStack } from '@ui/layout/content-stack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-
-import { Inline, ContentStack } from '../../../layout/content-stack';
-import { BackgroundPressExclusion } from '../../background-press';
-import { Typography } from '../../typography';
 
 const USER_MESSAGE_BUBBLE_HORIZONTAL_PADDING = 16;
 const USER_MESSAGE_BUBBLE_VERTICAL_PADDING = 10;

@@ -1,8 +1,10 @@
+import {
+  type NativeCherryMenuRef,
+  NativeCherryMenuView,
+} from '@ui/components/menu/use-native-menu';
 import { useCallback, useMemo } from 'react';
 import { Platform } from 'react-native';
 import { callback } from 'react-native-nitro-modules';
-
-import { type NativeCherryMenuRef, NativeCherryMenuView } from '../../use-native-menu';
 
 export type AndroidLongPressConfig = {
   maxDistance: number;

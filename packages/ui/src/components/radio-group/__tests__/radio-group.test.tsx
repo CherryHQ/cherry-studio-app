@@ -1,12 +1,12 @@
+import { haptics } from '@ui/haptics';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { RadioGroup } from '..';
-import { haptics } from '../../../haptics';
 import type { RadioGroupProps } from '../radio-group.types';
 
-jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
+jest.mock('@ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 
 const modes = ['light', 'dark'] as const;
 type Mode = (typeof modes)[number];

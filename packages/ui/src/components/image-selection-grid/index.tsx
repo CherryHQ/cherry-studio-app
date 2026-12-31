@@ -1,10 +1,10 @@
 import { FlashList } from '@shopify/flash-list';
+import { SideSafeFrame } from '@ui/layout/overlay-layer';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import { memo, type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
-import { SideSafeFrame } from '../../layout/overlay-layer';
-import { layoutSpacing } from '../../layout/spacing';
-import { useLayoutWidth } from '../../layout/use-layout-width';
 import { SelectionActions, type SelectionActionsProps } from '../selection-actions';
 import { SelectionIndicator } from '../selection-indicator';
 import { TactilePressable } from '../tactile-pressable';

@@ -1,10 +1,10 @@
+import { EdgeScrim } from '@ui/materials/edge-scrim';
 import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { EdgeScrim } from '../../materials/edge-scrim';
 import { SelectionExcerpt } from '../selection-excerpt';
-jest.mock('../../materials/edge-scrim', () => ({ EdgeScrim: () => null }));
-jest.mock('../../utils/use-theme-color', () => ({
+jest.mock('@ui/materials/edge-scrim', () => ({ EdgeScrim: () => null }));
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: () => ['white', 'rgba(0, 0, 0, 0.05)'],
 }));
 jest.mock('uniwind', () => ({

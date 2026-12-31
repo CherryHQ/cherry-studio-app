@@ -2,7 +2,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useLogoDrawProgress } from '../use-logo-draw-progress';
 
-jest.mock('../../../../motion-preferences', () => ({ useLiveReducedMotion: () => false }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 jest.mock('react-native-reanimated', () => ({
   cancelAnimation: jest.fn(),
   Easing: { bezier: () => 'bezier' },

@@ -1,20 +1,20 @@
+import { LockedAppearanceProvider } from '@ui/components/locked';
+import { haptics } from '@ui/haptics';
+import { spring } from '@ui/motion/tokens';
 import { I18nManager, Text, View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Tabs } from '..';
-import { haptics } from '../../../haptics';
-import { spring } from '../../../motion/tokens';
-import { LockedAppearanceProvider } from '../../locked';
 
 let mockReducedMotion = false;
 const mockPanHandlers: Record<string, ((...args: unknown[]) => unknown) | undefined> = {};
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 

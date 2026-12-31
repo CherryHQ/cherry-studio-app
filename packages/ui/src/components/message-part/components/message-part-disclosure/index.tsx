@@ -1,11 +1,7 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
-
-import { BottomSheet } from '../../../bottom-sheet';
-import { DisclosureChevron } from '../../../disclosure';
-import { Image } from '../../../image';
-import { ShimmerText } from '../../../shimmer-text';
+import { BottomSheet } from '@ui/components/bottom-sheet';
+import { DisclosureChevron } from '@ui/components/disclosure';
+import { Image } from '@ui/components/image';
 import type {
   MessagePartDetailProps,
   MessagePartProcessProps,
@@ -14,7 +10,11 @@ import type {
   MessagePartTone,
   MessagePartToolGroupProps,
   MessagePartToolProps,
-} from '../../message-part.types';
+} from '@ui/components/message-part/message-part.types';
+import { ShimmerText } from '@ui/components/shimmer-text';
+import { useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+
 import { MessagePartCollapsible } from '../message-part-collapsible';
 import { MessagePartStatus, MessagePartStatusDensityScope } from '../message-part-status';
 import { MessagePartStreamingContext } from '../message-part-streaming-context';

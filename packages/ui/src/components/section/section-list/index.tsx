@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { cn } from '../../../utils/cn';
 import { SectionCardSurface } from '../section-surface';
 
 export type SectionListHeaderProps = { children: ReactNode; first: boolean };

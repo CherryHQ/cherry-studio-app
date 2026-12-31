@@ -1,12 +1,12 @@
+import { BottomTabBar, type BottomTabBarItem } from '@ui/components/bottom-tab-bar';
+import { Surface } from '@ui/components/surface';
+import { resolveFloatingDockBottomPadding } from '@ui/layout/dock-metrics';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef } from 'react';
 import { type LayoutChangeEvent, Platform, View, type ViewInstance } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { resolveFloatingDockBottomPadding } from '../../../layout/dock-metrics';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { BottomTabBar, type BottomTabBarItem } from '../../bottom-tab-bar';
-import { Surface } from '../../surface';
 import { DockFade } from '../dock-fade';
 import { NavDragStatusPill, NavTabStrip } from '../tab-strip';
 import type { DockTabs, NavigationDockProps } from '../types';

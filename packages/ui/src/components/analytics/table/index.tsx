@@ -1,16 +1,16 @@
 import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
+import { Accordion } from '@ui/components/accordion';
+import { Chip } from '@ui/components/chip';
+import { Badge, type BadgeProps } from '@ui/components/chip/badge';
+import { ValueRow } from '@ui/components/section/value-row';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import { useState, type ReactNode } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { useMessageListDisclosureToggle } from '../../../layout/message-list-disclosure';
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { Accordion } from '../../accordion';
-import { Chip } from '../../chip';
-import { Badge, type BadgeProps } from '../../chip/badge';
-import { ValueRow } from '../../section/value-row';
-import { Typography } from '../../typography';
 import { TableActionContext } from './action-context';
 
 type Reading = { amount: number | null; unit?: string; currency?: string; period?: string };

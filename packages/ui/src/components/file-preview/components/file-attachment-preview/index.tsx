@@ -1,9 +1,11 @@
+import type { FileAttachmentPreviewProps } from '@ui/components/file-preview/file-preview.types';
+import {
+  fileDisplayStem,
+  fileVisualPreset,
+} from '@ui/components/file-preview/utils/file-presentation';
+import { cn } from '@ui/utils/cn';
 import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
-
-import { cn } from '../../../../utils/cn';
-import type { FileAttachmentPreviewProps } from '../../file-preview.types';
-import { fileDisplayStem, fileVisualPreset } from '../../utils/file-presentation';
 
 export function FileAttachmentPreview({
   categoryLabel,

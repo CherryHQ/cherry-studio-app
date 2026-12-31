@@ -1,13 +1,12 @@
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Button } from '@ui/components/button';
+import { Surface } from '@ui/components/surface';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
-
-import { Inline } from '../../../../layout/content-stack';
-import { Button } from '../../../button';
-import { Surface } from '../../../surface';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
 
 export function ComposerEditingBanner({
   cancelLabel,

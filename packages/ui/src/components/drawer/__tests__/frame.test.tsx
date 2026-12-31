@@ -4,10 +4,10 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { DrawerBody, DrawerFooter, DrawerHeader } from '../frame';
 
-jest.mock('../../../materials/conversation-photo', () => ({
+jest.mock('@ui/materials/conversation-photo', () => ({
   ConversationPhoto: 'ConversationPhoto',
 }));
-jest.mock('../../../materials/edge-guard', () => {
+jest.mock('@ui/materials/edge-guard', () => {
   const React = jest.requireActual('react');
   return {
     EdgeGuard: {
@@ -39,7 +39,7 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 44 }),
 }));
-jest.mock('../../progressive-blur', () => {
+jest.mock('@ui/components/progressive-blur', () => {
   const React = jest.requireActual('react');
   const ProgressiveBlur = Object.assign(
     (props: Record<string, unknown>) => React.createElement('ProgressiveBlur', props),

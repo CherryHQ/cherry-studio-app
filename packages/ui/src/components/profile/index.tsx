@@ -1,8 +1,8 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../utils/cn';
 import { Badge } from '../chip/badge';
 import { Image, type ImageProps } from '../image';
 import { Input, type InputProps } from '../input';

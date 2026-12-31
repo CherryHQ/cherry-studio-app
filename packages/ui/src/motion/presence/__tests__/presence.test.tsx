@@ -1,9 +1,9 @@
+import { duration, easing, spring } from '@ui/motion/tokens';
 import { AccessibilityInfo, Text } from 'react-native';
 import Animated, { ReduceMotion } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Presence } from '..';
-import { duration, easing, spring } from '../../tokens';
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,

@@ -16,13 +16,13 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
   };
 });
-jest.mock('../../../materials/edge-guard', () => ({
+jest.mock('@ui/materials/edge-guard', () => ({
   EdgeGuard: { Media: () => null },
 }));
-jest.mock('../../loading/image-generation-loader', () => ({
+jest.mock('@ui/components/loading/image-generation-loader', () => ({
   ImageGenerationLoader: () => null,
 }));
-jest.mock('../../progressive-blur', () => {
+jest.mock('@ui/components/progressive-blur', () => {
   const React = jest.requireActual('react');
   return {
     ProgressiveBlur: {
@@ -33,7 +33,7 @@ jest.mock('../../progressive-blur', () => {
     },
   };
 });
-jest.mock('../../surface-status-bar', () => ({
+jest.mock('@ui/components/surface-status-bar', () => ({
   SurfaceStatusBar: 'SurfaceStatusBar',
 }));
 jest.mock('../use-workspace-viewport', () => ({

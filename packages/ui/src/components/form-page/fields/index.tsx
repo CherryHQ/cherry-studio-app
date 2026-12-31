@@ -1,13 +1,12 @@
+import { Image, type ImageProps } from '@ui/components/image';
+import { Input } from '@ui/components/input';
+import type { InputTextProps } from '@ui/components/input/input.types';
+import { Spinner } from '@ui/components/loading/spinner';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { Image, type ImageProps } from '../../image';
-import { Input } from '../../input';
-import type { InputTextProps } from '../../input/input.types';
-import { Spinner } from '../../loading/spinner';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 export function FieldLabel({ children }: PropsWithChildren) {
   return <View className="px-3">{children}</View>;

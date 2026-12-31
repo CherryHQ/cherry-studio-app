@@ -1,3 +1,10 @@
+import { Image } from '@ui/components/image';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { ambientMotion, duration, easing, spring } from '@ui/motion/tokens';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type ReactNode, use, useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
@@ -11,13 +18,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { avatarMetrics } from '../../../layout/avatar-metrics';
-import { useAmbientMotion } from '../../../motion-preferences';
-import { ambientMotion, duration, easing, spring } from '../../../motion/tokens';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Image } from '../../image';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
 import { AvatarStackContext } from '../avatar-name-pill';
 import type { AvatarImageProps } from '../avatar.types';
 

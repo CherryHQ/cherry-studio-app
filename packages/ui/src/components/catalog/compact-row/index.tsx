@@ -1,11 +1,10 @@
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View, type ViewProps } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
-import { SelectionIndicator } from '../../selection-indicator';
-import { Typography } from '../../typography';
 
 export type CompactRowProps = Pick<
   ViewProps,

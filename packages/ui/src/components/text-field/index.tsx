@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useMemo } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../utils/cn';
 import { TextFieldContext, useTextFieldState } from './text-field-context';
 
 export type TextFieldProps = {

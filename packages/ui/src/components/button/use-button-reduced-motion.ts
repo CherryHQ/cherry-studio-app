@@ -1,1 +1,1 @@
-export { useLiveReducedMotion as useButtonReducedMotion } from '../../motion-preferences';
+export { useLiveReducedMotion as useButtonReducedMotion } from '@ui/motion-preferences';

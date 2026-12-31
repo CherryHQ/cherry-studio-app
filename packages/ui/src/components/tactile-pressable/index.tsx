@@ -1,8 +1,8 @@
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Pressable, type PressableProps, type StyleProp, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { cn } from '../../utils/cn';
 import { useTactilePress } from '../button/use-tactile-press';
 
 export type TactilePressableProps = PressableProps & {

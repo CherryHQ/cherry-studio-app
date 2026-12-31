@@ -1,16 +1,15 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
+import { PanelChevron } from '@ui/components/disclosure/disclosure-chevron';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useResetScrollOnChange } from '@ui/utils/use-reset-scroll-on-change';
 import { type ReactNode, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { layoutSpacing } from '../../../layout/spacing';
-import { useResetScrollOnChange } from '../../../utils/use-reset-scroll-on-change';
-import { PanelChevron } from '../../disclosure/disclosure-chevron';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type RecordsProps<T> = Pick<
   LegendListProps<T>,

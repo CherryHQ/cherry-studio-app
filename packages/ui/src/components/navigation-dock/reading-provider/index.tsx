@@ -1,3 +1,6 @@
+import { NavigationReadingContext, type ReadingDockAvailability } from '@ui/layout/reading-dock';
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { type PropsWithChildren, useCallback, useLayoutEffect, useMemo } from 'react';
 import { Platform } from 'react-native';
 import {
@@ -7,13 +10,6 @@ import {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-
-import {
-  NavigationReadingContext,
-  type ReadingDockAvailability,
-} from '../../../layout/reading-dock';
-import { duration, easing } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
 
 /** Share the playhead across the native screen stack and its sibling navigation chrome. */
 export function ReadingProvider({

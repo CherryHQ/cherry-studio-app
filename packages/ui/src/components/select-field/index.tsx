@@ -1,8 +1,7 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
+import { cn } from '@ui/utils/cn';
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { cn } from '../../utils/cn';
 
 export type SelectFieldProps = Omit<
   ComponentPropsWithRef<typeof Pressable>,

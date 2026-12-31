@@ -1,10 +1,10 @@
+import { ActionMenu } from '@ui/components/menu';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { cn } from '../../../utils/cn';
-import { ActionMenu } from '../../menu';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
 import type {
   HeaderActionTargetSize,
   HeaderActionProps,

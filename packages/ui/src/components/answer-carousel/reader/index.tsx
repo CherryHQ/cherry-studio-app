@@ -1,4 +1,13 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Button } from '@ui/components/button';
+import { ContextMenuExclusion } from '@ui/components/menu/context-menu/context-menu-exclusion';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useFullScreenLayerProgress, useFullScreenLayer } from '@ui/layout/full-screen-layer';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
+import { useAfterNextFrame } from '@ui/utils/use-next-frame';
 import {
   type Ref,
   type ReactNode,
@@ -29,15 +38,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { useFullScreenLayerProgress, useFullScreenLayer } from '../../../layout/full-screen-layer';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, spring } from '../../../motion/tokens';
-import { useAfterNextFrame } from '../../../utils/use-next-frame';
-import { BackgroundPressExclusion } from '../../background-press';
-import { Button } from '../../button';
-import { ContextMenuExclusion } from '../../menu/context-menu/context-menu-exclusion';
-import { Typography } from '../../typography';
 import { measureFrame, type AnswerFrame, type ExpandAnswerRequest } from '../frame';
 import { AnswerDots, AnswerStatus, type AnswerState } from '../indicator';
 import { ReaderCloseContext } from '../page';

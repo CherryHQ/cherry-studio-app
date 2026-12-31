@@ -1,4 +1,4 @@
-import { DRAG_SLOP } from '../../utils/drag-slop';
+import { DRAG_SLOP } from '@ui/utils/drag-slop';
 
 export const SORTABLE_LONG_PRESS_MS = 240;
 export const SORTABLE_DRAG_SLOP = DRAG_SLOP;

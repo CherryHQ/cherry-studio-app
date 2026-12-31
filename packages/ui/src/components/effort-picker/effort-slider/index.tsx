@@ -1,10 +1,10 @@
+import { haptics } from '@ui/haptics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { memo, useCallback, useState } from 'react';
 import { type AccessibilityActionEvent, type LayoutChangeEvent, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 
-import { haptics } from '../../../haptics';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import { EffortSliderTrack } from '../effort-slider-track';
 import {
   effortSliderThumbInset,

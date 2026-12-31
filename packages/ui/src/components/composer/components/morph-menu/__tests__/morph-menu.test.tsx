@@ -3,10 +3,10 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { MorphMenu } from '..';
 
-jest.mock('../../../../menu/menu-overlay', () => {
+jest.mock('@ui/components/menu/menu-overlay', () => {
   const React = jest.requireActual('react');
   const { Pressable, View } = jest.requireActual('react-native');
-  const { MenuInteraction } = jest.requireActual('../../../../menu/menu-interaction');
+  const { MenuInteraction } = jest.requireActual('@ui/components/menu/menu-interaction');
 
   return {
     KeyboardMenuOverlay: ({
@@ -89,7 +89,7 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (...args: Parameters<typeof mockScheduleOnRN>) => mockScheduleOnRN(...args),
 }));
 
-jest.mock('../../../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 

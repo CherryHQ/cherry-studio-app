@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { BarChart } from '..';
 
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ fontSize: 13, lineHeight: 18 }) }));
-jest.mock('../../../components/typography', () => ({
+jest.mock('@ui/components/typography', () => ({
   Typography: { Caption: 'Caption' },
 }));
 

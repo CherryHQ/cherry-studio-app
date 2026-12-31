@@ -1,9 +1,8 @@
+import { barColors, type ChartSeries } from '@ui/charts/shared/palette';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-
-import { barColors, type ChartSeries } from '../../../charts/shared/palette';
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 type Part = { label: string; value: string; accessibilityLabel?: string };
 type Group = Part & { series: ChartSeries; rows: readonly Part[] };

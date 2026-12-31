@@ -1,12 +1,11 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { Image } from '@ui/components/image';
+import { Spinner } from '@ui/components/loading/spinner';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { Pressable, ScrollView, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Image } from '../../image';
-import { Spinner } from '../../loading/spinner';
-import { Glyph } from '../../typography/glyph';
 
 type Version = {
   id: string;

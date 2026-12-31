@@ -1,16 +1,16 @@
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
+import { ContentState } from '@ui/components/content-state';
+import { Spinner } from '@ui/components/loading/spinner';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { ScrollShadow } from '@ui/components/scroll-shadow';
+import { SelectionActions, type SelectionActionsProps } from '@ui/components/selection-actions';
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutWidths } from '@ui/layout/content-width';
+import { PageContainer } from '@ui/layout/page-container';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import { type ReactNode, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { layoutWidths } from '../../../layout/content-width';
-import { PageContainer } from '../../../layout/page-container';
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { ContentState } from '../../content-state';
-import { Spinner } from '../../loading/spinner';
-import { ProgressiveBlur } from '../../progressive-blur';
-import { ScrollShadow } from '../../scroll-shadow';
-import { SelectionActions, type SelectionActionsProps } from '../../selection-actions';
 import { GalleryCard, type GalleryCardProps } from '../card';
 import { GalleryHeader } from '../header';
 

@@ -1,13 +1,13 @@
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { Surface } from '@ui/components/surface';
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { toolbarMetrics } from '@ui/layout/toolbar-metrics';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { avatarMetrics } from '../../../layout/avatar-metrics';
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { toolbarMetrics } from '../../../layout/toolbar-metrics';
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { ProgressiveBlur } from '../../progressive-blur';
-import { Surface } from '../../surface';
 import type { HeaderActionTone } from '../toolbar.types';
 
 const HEADER_BLUR_FADE_TAIL = 28;

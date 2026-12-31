@@ -1,13 +1,13 @@
 import { LegendList } from '@legendapp/list/react-native';
+import { Image, type ImageProps } from '@ui/components/image';
+import { Spinner } from '@ui/components/loading/spinner';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { type ReactNode, useRef } from 'react';
 import { View, type ViewInstance } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { layoutSpacing } from '../../../layout/spacing';
-import { Image, type ImageProps } from '../../image';
-import { Spinner } from '../../loading/spinner';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 import { GalleryHeader } from '../header';
 
 export type GalleryOrigin = { width: number; height: number; x: number; y: number };

@@ -1,6 +1,7 @@
-import { routeOptions } from '../../layout/route-options';
-import { EdgeGuard } from '../../materials/edge-guard';
-import { supportsLiquidGlass } from '../../materials/glass-capability';
+import { routeOptions } from '@ui/layout/route-options';
+import { EdgeGuard } from '@ui/materials/edge-guard';
+import { supportsLiquidGlass } from '@ui/materials/glass-capability';
+
 import { HeaderAction, InlineHeaderActionGroup } from './action';
 import { BatchToolbar } from './batch';
 import {

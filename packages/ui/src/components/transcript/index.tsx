@@ -1,10 +1,10 @@
+import { ConversationPhotoContext } from '@ui/materials/conversation-photo';
+import { fadeExit } from '@ui/motion/presets';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type PropsWithChildren, type ReactNode, use } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { ConversationPhotoContext } from '../../materials/conversation-photo';
-import { fadeExit } from '../../motion/presets';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { Spinner } from '../loading/spinner';
 import { SourceDivider, SourceTitle } from './source-divider';
 

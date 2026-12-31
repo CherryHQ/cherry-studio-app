@@ -11,11 +11,11 @@ jest.mock('react-native-keyboard-controller', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
-jest.mock('../../button', () => ({ Button: 'Button' }));
-jest.mock('../../content-state', () => ({ ContentState: {} }));
-jest.mock('../../loading/spinner', () => ({ Spinner: 'Spinner' }));
-jest.mock('../../search-field', () => ({ SearchField: 'SearchField' }));
-jest.mock('../../surface', () => ({ Surface: 'Surface' }));
+jest.mock('@ui/components/button', () => ({ Button: 'Button' }));
+jest.mock('@ui/components/content-state', () => ({ ContentState: {} }));
+jest.mock('@ui/components/loading/spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('@ui/components/search-field', () => ({ SearchField: 'SearchField' }));
+jest.mock('@ui/components/surface', () => ({ Surface: 'Surface' }));
 
 describe('SearchPanel.Result press surface geometry', () => {
   let renderer: ReactTestRenderer | undefined;

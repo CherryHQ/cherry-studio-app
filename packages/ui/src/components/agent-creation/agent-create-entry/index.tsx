@@ -1,16 +1,15 @@
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
+import { Button } from '@ui/components/button';
+import { Input } from '@ui/components/input';
+import { Section } from '@ui/components/section';
+import { Typography } from '@ui/components/typography';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { PageFooter } from '@ui/layout/page-footer';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { type ReactNode, useRef, useState } from 'react';
 import { Keyboard, type TextInputInstance, View } from 'react-native';
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
-import { PageFooter } from '../../../layout/page-footer';
-import { layoutSpacing } from '../../../layout/spacing';
-import { Button } from '../../button';
-import { Input } from '../../input';
-import { Section } from '../../section';
-import { Typography } from '../../typography';
 
 export type AgentCreateEntryProps = {
   avatar: ReactNode;

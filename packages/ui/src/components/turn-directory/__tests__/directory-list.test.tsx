@@ -1,7 +1,7 @@
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { pressSurface } from '../../../utils/press-surface';
 import { DirectoryList } from '../directory-list';
 
 const resolvedClassNames: string[] = [];

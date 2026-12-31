@@ -1,7 +1,6 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
 import type { PropsWithChildren } from 'react';
 import { View } from 'react-native';
-
-import { BackgroundPressExclusion } from '../../background-press';
 
 function UserActions({ children }: PropsWithChildren) {
   return (

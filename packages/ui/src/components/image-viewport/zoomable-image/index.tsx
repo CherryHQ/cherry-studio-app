@@ -1,9 +1,9 @@
+import { Image } from '@ui/components/image';
 import { type ComponentProps, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
-import { Image } from '../../image';
 import { useImageZoom } from '../use-image-zoom';
 
 export type ZoomableImageProps = {

@@ -1,4 +1,11 @@
 import BoxIcon from '@cherrystudio/app-icons/icons/box';
+import { haptics } from '@ui/haptics';
+import { edgePanelInsets } from '@ui/layout/edge-panel';
+import { spring } from '@ui/motion/tokens';
+import { useBreathingOpacity } from '@ui/motion/use-breathing-opacity';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { type ReactNode, useMemo, useState } from 'react';
 import { type LayoutChangeEvent, Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -15,13 +22,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../haptics';
-import { edgePanelInsets } from '../../layout/edge-panel';
-import { spring } from '../../motion/tokens';
-import { useBreathingOpacity } from '../../motion/use-breathing-opacity';
-import { cn } from '../../utils/cn';
-import { pressSurface } from '../../utils/press-surface';
-import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { BackgroundPressExclusion } from '../background-press';
 import { Surface } from '../surface';
 import { Glyph } from '../typography/glyph';

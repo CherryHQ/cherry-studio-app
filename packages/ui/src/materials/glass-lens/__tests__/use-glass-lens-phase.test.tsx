@@ -1,11 +1,11 @@
+import { duration } from '@ui/motion';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration } from '../../../motion';
 import { useGlassLensPhase } from '../use-glass-lens-phase';
 
 let mockReducedTransparency = false;
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 

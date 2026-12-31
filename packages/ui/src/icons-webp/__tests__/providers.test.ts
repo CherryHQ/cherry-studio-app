@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { resolveModelProviderIcon, resolveModelToProviderIcon } from '../../icons/registry';
+import { resolveModelProviderIcon, resolveModelToProviderIcon } from '@ui/icons/registry';
 import { GENERAL_ICONS } from '../general';
 import { PROVIDER_ICONS, resolveProviderIcon } from '../providers';
 

@@ -1,9 +1,9 @@
+import { pressMotion } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { createAnimatedComponent, useAnimatedStyle } from 'react-native-reanimated';
 
-import { pressMotion } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 import { useTactilePressScale } from '../button/use-tactile-press';
 
 type ChipChildren = {

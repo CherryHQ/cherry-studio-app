@@ -1,7 +1,7 @@
+import { haptics } from '@ui/haptics';
 import { useCallback } from 'react';
 import { Pressable, View, type ViewStyle } from 'react-native';
 
-import { haptics } from '../../haptics';
 import {
   BOTTOM_TAB_BAR_PILL_HEIGHT,
   BOTTOM_TAB_BAR_PILL_WIDTH,

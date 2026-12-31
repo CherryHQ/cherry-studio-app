@@ -1,10 +1,10 @@
 import { Canvas, Rect, Shader, Skia } from '@shopify/react-native-skia';
+import { useAmbientMotion } from '@ui/motion-preferences';
 import { useEffect, useMemo } from 'react';
 import { StyleSheet, type ViewProps, View } from 'react-native';
 import { useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 
-import { useAmbientMotion } from '../../../motion-preferences';
 import { getImageGenerationLoaderEffect } from '../image-generation-loader-effect';
 
 const DEFAULT_SIZE = 208;

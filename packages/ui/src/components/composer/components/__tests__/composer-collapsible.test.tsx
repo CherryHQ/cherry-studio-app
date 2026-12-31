@@ -1,7 +1,7 @@
+import { duration, easing } from '@ui/motion';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { duration, easing } from '../../../../motion';
 import { ComposerCollapsible } from '../composer-collapsible';
 
 const mockReducedMotion = { value: false };
@@ -11,7 +11,7 @@ const mockWithTiming = jest.fn(
 );
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 
-jest.mock('../../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion.value,
 }));
 jest.mock('react-native-reanimated', () => {

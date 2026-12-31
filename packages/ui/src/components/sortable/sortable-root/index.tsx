@@ -1,3 +1,10 @@
+import { MenuContent } from '@ui/components/menu/menu-content';
+import type { MenuAnchor, MenuItem } from '@ui/components/menu/menu.types';
+import { useMenuState } from '@ui/components/menu/use-menu-state';
+import { haptics } from '@ui/haptics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import {
   type ReactNode,
   useCallback,
@@ -17,13 +24,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../../haptics';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, spring } from '../../../motion/tokens';
-import { cn } from '../../../utils/cn';
-import { MenuContent } from '../../menu/menu-content';
-import type { MenuAnchor, MenuItem } from '../../menu/menu.types';
-import { useMenuState } from '../../menu/use-menu-state';
 import {
   SortableContext,
   SortableGroupContext,

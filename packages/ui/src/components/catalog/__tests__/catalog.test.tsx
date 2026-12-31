@@ -1,11 +1,11 @@
+import { layoutSpacing } from '@ui/layout/spacing';
+import { supportsLiquidGlass } from '@ui/materials/glass-capability';
 import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-screens/experimental';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Catalog } from '..';
-import { layoutSpacing } from '../../../layout/spacing';
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import { CompactRow } from '../compact-row';
 import { IdentityList } from '../identity-list';
 
@@ -32,7 +32,7 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('react-native-screens/experimental', () => ({ SafeAreaView: 'ScreenSafeAreaView' }));
 
-jest.mock('../../../materials/glass-capability', () => ({
+jest.mock('@ui/materials/glass-capability', () => ({
   supportsLiquidGlass: jest.fn(() => false),
 }));
 
@@ -42,14 +42,14 @@ jest.mock('uniwind', () => ({
   withUniwind: (component: unknown) => component,
 }));
 
-jest.mock('../../image', () => {
+jest.mock('@ui/components/image', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
     Image: (props: object) => createElement('CatalogMarkImage', props),
   };
 });
 
-jest.mock('../../../layout/reading-frame', () => ({
+jest.mock('@ui/layout/reading-frame', () => ({
   useReadingWidthConstrained: () => mockWide,
 }));
 

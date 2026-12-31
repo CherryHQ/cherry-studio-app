@@ -5,7 +5,7 @@ import { EdgeGuard } from '../edge-guard';
 const mockMaskedView = jest.fn(() => null);
 let mockTheme: 'light' | 'dark' = 'light';
 
-jest.mock('../../components/progressive-blur', () => ({ ProgressiveBlur: 'ProgressiveBlur' }));
+jest.mock('@ui/components/progressive-blur', () => ({ ProgressiveBlur: 'ProgressiveBlur' }));
 jest.mock('@react-native-masked-view/masked-view', () => () => mockMaskedView());
 jest.mock('../edge-scrim', () => ({ EdgeScrim: 'EdgeScrim' }));
 

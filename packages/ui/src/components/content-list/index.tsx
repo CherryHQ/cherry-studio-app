@@ -1,10 +1,10 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
 import { Children, createContext, use, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { useMessageListDisclosureToggle } from '../../layout/message-list-disclosure';
 import { Button } from '../button';
 import { Typography } from '../typography';
 import { FirstLine } from '../typography/first-line';

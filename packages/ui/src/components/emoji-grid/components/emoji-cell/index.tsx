@@ -1,9 +1,8 @@
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import { haptics } from '@ui/haptics';
 import { useLayoutEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-
-import { haptics } from '../../../../haptics';
-import { useTactilePress } from '../../../button/use-tactile-press';
 
 type EmojiCellProps = {
   label: string;

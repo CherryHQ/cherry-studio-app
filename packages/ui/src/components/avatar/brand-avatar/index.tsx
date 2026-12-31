@@ -1,12 +1,12 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
+import { Image, type ImageProps, type ImageSource } from '@ui/components/image';
+import { Typography } from '@ui/components/typography';
+import type { BrandIconSource, IconSource } from '@ui/icons/types';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import type { BrandIconSource, IconSource } from '../../../icons/types';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Image, type ImageProps, type ImageSource } from '../../image';
-import { Typography } from '../../typography';
 import { getBrandAvatarFallback } from '../brand-fallback';
 import { Avatar } from '../components/avatar';
 import { useAvatarContext } from '../hooks/use-avatar-context';

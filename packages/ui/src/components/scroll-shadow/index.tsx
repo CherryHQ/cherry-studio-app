@@ -1,3 +1,5 @@
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { cn } from '@ui/utils/cn';
 import {
   Children,
   cloneElement,
@@ -18,9 +20,6 @@ import {
   type ViewInstance,
   type ViewStyle,
 } from 'react-native';
-
-import { EdgeScrim } from '../../materials/edge-scrim';
-import { cn } from '../../utils/cn';
 
 export type ScrollShadowVisibility = 'auto' | 'top' | 'bottom' | 'both' | 'none';
 

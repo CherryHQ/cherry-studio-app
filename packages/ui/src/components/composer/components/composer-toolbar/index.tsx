@@ -1,7 +1,6 @@
+import type { ComposerToolbarProps } from '@ui/components/composer/composer.types';
+import { toolbarStyle } from '@ui/components/composer/utils/composer-layout';
 import { View } from 'react-native';
-
-import type { ComposerToolbarProps } from '../../composer.types';
-import { toolbarStyle } from '../../utils/composer-layout';
 
 /**
  * The row under the text field. It is one flex row and nothing more: tools sit

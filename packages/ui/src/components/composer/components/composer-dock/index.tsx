@@ -1,4 +1,25 @@
 import {
+  getComposerBottomPadding,
+  getComposerKeyboardStickyOffset,
+} from '@ui/components/composer/utils/composer-dock-layout';
+import {
+  composerActionSize,
+  surfacePaddingBottom,
+  surfacePaddingTop,
+} from '@ui/components/composer/utils/composer-layout';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { resolveAndroidGlassSurface } from '@ui/components/surface/surface-frame/android-glass-surface';
+import { dockMetrics, resolveFloatingDockBottomPadding } from '@ui/layout/dock-metrics';
+import {
+  ConversationReadingContext,
+  type ReadingDockAvailability,
+  readingDrop,
+} from '@ui/layout/reading-dock';
+import { ConversationEdgeContext } from '@ui/materials/conversation-edge';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { useLiquidBackdropId } from '@ui/utils/liquid-backdrop-context';
+import {
   type PropsWithChildren,
   type ReactNode,
   type RefObject,
@@ -32,27 +53,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { dockMetrics, resolveFloatingDockBottomPadding } from '../../../../layout/dock-metrics';
-import {
-  ConversationReadingContext,
-  type ReadingDockAvailability,
-  readingDrop,
-} from '../../../../layout/reading-dock';
-import { ConversationEdgeContext } from '../../../../materials/conversation-edge';
-import { EdgeScrim } from '../../../../materials/edge-scrim';
-import { useNativeLiquidGlass } from '../../../../materials/use-glass-capabilities';
-import { useLiquidBackdropId } from '../../../../utils/liquid-backdrop-context';
-import { ProgressiveBlur } from '../../../progressive-blur';
-import { resolveAndroidGlassSurface } from '../../../surface/surface-frame/android-glass-surface';
-import {
-  getComposerBottomPadding,
-  getComposerKeyboardStickyOffset,
-} from '../../utils/composer-dock-layout';
-import {
-  composerActionSize,
-  surfacePaddingBottom,
-  surfacePaddingTop,
-} from '../../utils/composer-layout';
 import { useComposerExpansion } from '../composer-expansion';
 
 export { ComposerClearance } from '../composer-clearance';

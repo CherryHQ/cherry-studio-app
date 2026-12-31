@@ -1,3 +1,7 @@
+import { haptics } from '@ui/haptics';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { duration } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import {
   type ReactNode,
   useCallback,
@@ -25,10 +29,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../haptics';
-import { useNativeLiquidGlass } from '../../materials/use-glass-capabilities';
-import { duration } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
 import { IndexBackdrop } from './index-backdrop';
 import { indexAtPosition } from './index-geometry';
 

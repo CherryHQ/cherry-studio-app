@@ -1,13 +1,12 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
+import { Input } from '@ui/components/input';
+import type { InputTextProps } from '@ui/components/input/input.types';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { createContext, type ReactNode, use, useCallback, useRef } from 'react';
 import { ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { Input } from '../../input';
-import type { InputTextProps } from '../../input/input.types';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 const FORM_INPUT_CLASS =
   'min-h-10 rounded-xl border border-border-subtle bg-code-block px-3 py-2 text-sm shadow-none ios:shadow-none android:border-border-subtle android:focus:border-border';

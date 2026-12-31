@@ -1,9 +1,8 @@
+import { Typography } from '@ui/components/typography';
+import { CardContainer } from '@ui/layout/card-container';
+import { ContentStack } from '@ui/layout/content-stack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
-
-import { CardContainer } from '../../../layout/card-container';
-import { ContentStack } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 function Details({ children }: PropsWithChildren) {
   return <ScrollView contentContainerClassName="gap-5 px-5 pb-6 pt-2">{children}</ScrollView>;

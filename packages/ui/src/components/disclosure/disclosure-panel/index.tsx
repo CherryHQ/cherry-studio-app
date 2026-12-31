@@ -1,9 +1,9 @@
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
+import { Button } from '@ui/components/button';
+import { ContentStack } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { Button } from '../../button';
 import { DisclosureContent } from '../disclosure-content';
 import { DisclosureFields } from '../disclosure-fields';
 import { DisclosureTitle } from '../disclosure-title';

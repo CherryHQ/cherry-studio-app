@@ -1,9 +1,9 @@
+import { haptics } from '@ui/haptics';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { haptics } from '../../../haptics';
 import { Stepper } from '../stepper';
 
-jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
+jest.mock('@ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 jest.mock('@cherrystudio/app-icons/icons/minus', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/plus', () => () => null);
 

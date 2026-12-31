@@ -19,15 +19,15 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../../motion/presets', () => ({
+jest.mock('@ui/motion/presets', () => ({
   fadeFastEnter: undefined,
 }));
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
 }));
 
-jest.mock('../../button', () => {
+jest.mock('@ui/components/button', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Button: ({ children, icon, ...props }: { children?: ReactNode; icon?: ReactNode }) =>

@@ -1,11 +1,11 @@
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { Fragment } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Polyline } from 'react-native-svg';
 
-import { Typography } from '../../components/typography';
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { useLayoutWidth } from '../../layout/use-layout-width';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { type ChartToken } from '../shared/palette';
 import { lineSegments, sharedScale } from '../shared/scale';
 

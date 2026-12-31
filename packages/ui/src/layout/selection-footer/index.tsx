@@ -1,9 +1,8 @@
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import type { PropsWithChildren } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
-
-import { EdgeScrim } from '../../materials/edge-scrim';
-import { useThemeColor } from '../../utils/use-theme-color';
 
 export type SelectionFooterProps = PropsWithChildren<{
   bottomInset: number;

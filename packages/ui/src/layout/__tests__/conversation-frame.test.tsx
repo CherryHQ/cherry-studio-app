@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ConversationFrame } from '../conversation-frame';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
-jest.mock('../../components/progressive-blur', () => {
+jest.mock('@ui/components/progressive-blur', () => {
   const React = jest.requireActual('react');
   return {
     ProgressiveBlur: {

@@ -1,8 +1,8 @@
+import { haptics } from '@ui/haptics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { haptics } from '../../../haptics';
 import {
   appendFreehandPoint,
   cropViewportToFramePoint,

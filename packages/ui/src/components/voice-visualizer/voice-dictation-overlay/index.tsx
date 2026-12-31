@@ -1,13 +1,13 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Spinner } from '@ui/components/loading/spinner';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Glyph } from '@ui/components/typography/glyph';
+import { haptics } from '@ui/haptics';
 import { Modal, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
-import { haptics } from '../../../haptics';
-import { Spinner } from '../../loading/spinner';
-import { TactilePressable } from '../../tactile-pressable';
-import { Glyph } from '../../typography/glyph';
 import {
   VoiceVisualizerBackdrop,
   VoiceVisualizerRoot,

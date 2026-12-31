@@ -1,15 +1,15 @@
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
+import { Button } from '@ui/components/button';
+import { Typography } from '@ui/components/typography';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { fadeEnter } from '@ui/motion/presets';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
-import { layoutSpacing } from '../../../layout/spacing';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { fadeEnter } from '../../../motion/presets';
-import { Button } from '../../button';
-import { Typography } from '../../typography';
 import { AgentCreationHero } from '../agent-creation-hero';
 
 export type AgentCreateSummaryRow = {

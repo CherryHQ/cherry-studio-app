@@ -5,9 +5,9 @@ import PaintbrushIcon from '@cherrystudio/app-icons/icons/paintbrush';
 import SquareIcon from '@cherrystudio/app-icons/icons/square';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { haptics } from '@ui/haptics';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { haptics } from '../../../haptics';
 import {
   ANNOTATION_COLOR_IDS,
   ANNOTATION_COLOR_PALETTE,

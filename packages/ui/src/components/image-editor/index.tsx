@@ -9,12 +9,12 @@ import RedoIcon from '@cherrystudio/app-icons/icons/redo-2';
 import RotateCwIcon from '@cherrystudio/app-icons/icons/rotate-cw';
 import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
 import UndoIcon from '@cherrystudio/app-icons/icons/undo-2';
+import { haptics } from '@ui/haptics';
+import { KeyboardSpacer } from '@ui/layout/keyboard-spacer';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { haptics } from '../../haptics';
-import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { Image } from '../image';
 import { ActionMenu } from '../menu';
 import {

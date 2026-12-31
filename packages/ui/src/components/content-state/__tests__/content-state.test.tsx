@@ -32,7 +32,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../loading/spinner', () => {
+jest.mock('@ui/components/loading/spinner', () => {
   const { View: MockView } = jest.requireActual('react-native');
 
   return {

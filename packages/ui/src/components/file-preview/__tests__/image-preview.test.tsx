@@ -5,7 +5,7 @@ import type { FilePreviewFile } from '../file-preview.types';
 
 const mockImage = jest.fn((_props: unknown) => null);
 
-jest.mock('../../image', () => ({
+jest.mock('@ui/components/image', () => ({
   Image: (props: unknown) => mockImage(props),
 }));
 

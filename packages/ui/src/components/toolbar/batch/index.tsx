@@ -1,12 +1,11 @@
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
+import { toolbarMetrics } from '@ui/layout/toolbar-metrics';
+import { duration } from '@ui/motion/tokens';
 import { View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { Inline } from '../../../layout/content-stack';
-import { toolbarMetrics } from '../../../layout/toolbar-metrics';
-import { duration } from '../../../motion/tokens';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 type Action = { label: string; onPress: () => void; disabled?: boolean };
 export type BatchAction = Action & { id: string };

@@ -1,8 +1,8 @@
+import { pressSurface } from '@ui/utils/press-surface';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { pressSurface } from '../../../utils/press-surface';
 import { MenuContent } from '../menu-content';
 import { menuRestingScale, menuSlideDistance } from '../menu-motion';
 import { MenuPanel } from '../menu-panel';

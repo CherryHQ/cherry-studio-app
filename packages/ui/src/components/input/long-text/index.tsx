@@ -1,8 +1,8 @@
+import { Section } from '@ui/components/section';
+import { Typography } from '@ui/components/typography';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { Section } from '../../section';
-import { Typography } from '../../typography';
 import { Input } from '../control';
 import type { InputProps } from '../input.types';
 
