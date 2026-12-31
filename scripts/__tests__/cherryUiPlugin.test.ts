@@ -29,7 +29,7 @@ const uiTester = createOxlintRuleTester('cherry-ui', path.join(pluginDir, 'cherr
 
 const animations = "import { withTiming, withSpring } from 'react-native-reanimated'; ";
 const hardcodedMotion =
-  "[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from '@cherrystudio/ui/motion' -> See DESIGN.md#motion.";
+  '[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from packages/ui/src/motion/tokens inside packages/ui, or CherryUI motion components in product code -> See DESIGN.md#motion.';
 motionTester.run('no-inline-motion-config', rules['no-inline-motion-config'], {
   valid: [
     animations + 'withSpring(target, spring.tactile);',
