@@ -42,11 +42,14 @@ type ProviderWorkflowData = {
 };
 
 type ModelsAi = {
-  listModels(input: {
-    providerId: string;
-    requestOptions: { signal: AbortSignal };
-    throwOnError: true;
-  }): Promise<ModelListResult>;
+  listModels(
+    input: {
+      providerId: string;
+      requestOptions: { signal: AbortSignal };
+      throwOnError: true;
+    },
+    candidate?: { provider: Provider; apiKey: string },
+  ): Promise<ModelListResult>;
 };
 
 export type ModelsModuleDependencies = {
@@ -63,7 +66,7 @@ export type ModelsModuleDependencies = {
   isOAuthSignedIn?(provider: Provider): Promise<boolean>;
 };
 
-export function createModelsModule(dependencies: ModelsModuleDependencies): ModelsModule {
+export function createModelsModule(dependencies: ModelsModuleDependencies) {
   const requireModel = async (id: UniqueModelId): Promise<Model> => {
     const model = await dependencies.models.get(id);
     if (!model) {
@@ -125,9 +128,16 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     return results;
   };
 
-  const pull = async (providerId: string, signal?: AbortSignal): Promise<ModelPullResult> => {
-    const provider = await dependencies.providers.get(providerId);
-    if (provider.modelListSource !== 'registry') {
+  // A native setup card can try a new key against the already validated preset before saving.
+  const pull = async (
+    providerId: string,
+    signal?: AbortSignal,
+    candidate?: { provider: Provider; apiKey: string },
+  ): Promise<ModelPullResult> => {
+    const provider = candidate?.provider ?? (await dependencies.providers.get(providerId));
+    if (candidate && (provider.id !== providerId || provider.authType !== 'api-key'))
+      throw new ProviderSetupError('unsupported-auth');
+    if (!candidate && provider.modelListSource !== 'registry') {
       const [keys, auth] = await Promise.all([
         dependencies.providers.keys(providerId),
         dependencies.providers.auth(providerId),
@@ -143,11 +153,14 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     throwIfAborted(signal);
     const loadCatalog = async (requestSignal: AbortSignal) => {
       try {
-        return await dependencies.ai.listModels({
+        const request = {
           providerId,
           requestOptions: { signal: requestSignal },
-          throwOnError: true,
-        });
+          throwOnError: true as const,
+        };
+        return await (candidate
+          ? dependencies.ai.listModels(request, candidate)
+          : dependencies.ai.listModels(request));
       } catch (error) {
         throwIfAborted(requestSignal);
         if (error instanceof ModelPullError) throw error;
@@ -229,7 +242,7 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
     return probeChatModel(await requireModel(modelId), { signal });
   };
 
-  return { checkChat, checkHealth, pull, reconcile };
+  return { checkChat, checkHealth, pull, reconcile } satisfies ModelsModule;
 }
 
 function buildPullPreview(

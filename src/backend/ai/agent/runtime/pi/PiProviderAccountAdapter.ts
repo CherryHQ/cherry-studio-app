@@ -142,7 +142,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
           : failure;
       });
       signal.throwIfAborted();
-      await this.credentials(provider, id).modify(id, async () => credential, { signal });
+      await this.credentials(provider, id, 'login').modify(id, async () => credential, { signal });
     });
   }
 
@@ -153,7 +153,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
       const identity = await this.providers!.get(provider.id);
       if (getPiOAuthProviderId(identity) !== id)
         throw new ProviderAccountError('configuration', { detail: 'provider_mismatch' });
-      const store = this.credentials(identity, id);
+      const store = this.credentials(identity, id, 'refresh');
       const result = await resolveProviderAuth(
         { id, auth: { oauth: getFlows()[id] } },
         store,
@@ -193,7 +193,11 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
     await Promise.allSettled(this.tails.values());
   }
 
-  private credentials(provider: AccountProvider, id: PiOAuthProviderId): CredentialStore {
+  private credentials(
+    provider: AccountProvider,
+    id: PiOAuthProviderId,
+    operation: 'login' | 'refresh',
+  ): CredentialStore {
     return {
       read: (_, options) =>
         this.lock(provider.id, async () => {
@@ -205,7 +209,8 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
       modify: (_, fn, options) =>
         this.lock(provider.id, async () => {
           options?.signal?.throwIfAborted();
-          const current = (await this.read(provider, id))?.credential;
+          const previous = await this.read(provider, id);
+          const current = previous?.credential;
           const next = await fn(current).catch(async (error: unknown) => {
             const failure = piProviderAccountError(error);
             if (current && failure.reason === 'authorization') {
@@ -222,12 +227,18 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
           if (latest.createdAt !== provider.createdAt || getPiOAuthProviderId(latest) !== id) {
             throw new ProviderAccountError('cancelled', { detail: 'provider_mismatch' });
           }
+          options?.signal?.throwIfAborted();
           await providerAccountStorage.writePiAccount(provider.id, {
             definitionId: id,
             providerCreatedAt: provider.createdAt,
             credential: next,
             updatedAt: Date.now(),
           });
+          // Restore a cancelled sign-in under the same lock. A refresh may already have rotated the old token.
+          if (operation === 'login' && options?.signal?.aborted) {
+            await providerAccountStorage.writePiAccount(provider.id, previous);
+            options.signal.throwIfAborted();
+          }
           return next;
         }),
       delete: () => this.logout(provider.id),

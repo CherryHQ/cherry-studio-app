@@ -1,5 +1,4 @@
 import { Button, ContentState, useToast, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Keyboard } from 'react-native';
@@ -8,12 +7,14 @@ import { useBackendModule } from '@/frontend/data';
 import { usePluginConnections } from '@/frontend/hooks/plugin';
 import { useRefreshPluginConnections } from '@/frontend/hooks/plugin/useRefreshPluginConnections';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { PluginError } from '@/shared/contracts/plugins';
 import type { PluginCredentialMethod } from '@/shared/data/types/plugin';
 import { createPluginCredentialsSchema } from '@/shared/utils/pluginCredentials';
 
+import { ConnectionGuide } from '../ConnectionGuide';
 import { CredentialFields, hasEveryField } from '../CredentialFields';
 import type { PluginConnectProps } from '../types';
 
@@ -22,7 +23,7 @@ export function CredentialConnect({
   method,
   children,
   task,
-  layout: Layout,
+  renderLayout,
 }: PluginConnectProps & {
   method: PluginCredentialMethod;
   children: ReactNode;
@@ -57,7 +58,7 @@ export function CredentialConnect({
   const returnToDetail = () =>
     router.dismissTo({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } });
 
-  async function connect() {
+  const connect = useCommittedCallback(async () => {
     if (
       isConnecting ||
       isConnected ||
@@ -102,92 +103,85 @@ export function CredentialConnect({
         });
       }
     });
-  }
+  });
 
-  return (
-    <Layout
-      entry={entry}
-      testID="plugin-connect"
-      footer={
-        <>
-          {!isConnecting && !isConnected ? children : null}
-          <Button
-            size="lg"
-            loading={isConnecting || isCheckingConnection}
-            disabled={
-              (!!task && requiresDisconnect) ||
-              (!requiresDisconnect &&
-                !hasConnectionError &&
-                !isConnected &&
-                !hasEveryField(method.fields, fields))
-            }
-            onPress={() => {
-              if (requiresDisconnect || isConnected) returnToDetail();
-              else if (hasConnectionError) void connections.refetch();
-              else void connect();
-            }}
-            testID="plugin-connect-submit"
-          >
-            {t(
-              requiresDisconnect
-                ? 'plugins.authorization.manageConnection'
-                : isConnected
-                  ? 'common.done'
-                  : hasConnectionError
-                    ? 'common.retry'
-                    : isConnecting
-                      ? 'plugins.authorization.connecting'
-                      : 'plugins.authorize',
-            )}
-          </Button>
-        </>
-      }
-    >
-      {requiresDisconnect ? (
-        <ContentState.Empty
-          layout="leading"
-          title={t('plugins.authorization.requiresDisconnect')}
+  return renderLayout({
+    entry,
+    testID: 'plugin-connect',
+    alternatives: !isConnecting && !isConnected ? children : null,
+    action: {
+      loading: isConnecting || isCheckingConnection,
+      disabled:
+        !requiresDisconnect &&
+        !hasConnectionError &&
+        !isConnected &&
+        !hasEveryField(method.fields, fields),
+      onPress: () => {
+        if (task && requiresDisconnect)
+          router.push({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } });
+        else if (requiresDisconnect || isConnected) returnToDetail();
+        else if (hasConnectionError) void connections.refetch();
+        else void connect();
+      },
+      testID: 'plugin-connect-submit',
+      label: t(
+        requiresDisconnect
+          ? 'plugins.authorization.manageConnection'
+          : isConnected
+            ? 'common.done'
+            : hasConnectionError
+              ? 'common.retry'
+              : isConnecting
+                ? 'plugins.authorization.connecting'
+                : 'plugins.authorize',
+      ),
+    },
+    children: requiresDisconnect ? (
+      <ContentState.Empty layout="leading" title={t('plugins.authorization.requiresDisconnect')} />
+    ) : hasConnectionError ? (
+      <ContentState.Error layout="leading" title={t('plugins.loadFailed')} />
+    ) : isConnected ? (
+      <Typography.Heading>{t('plugins.connectSuccess', { name })}</Typography.Heading>
+    ) : (
+      <>
+        <CredentialFields
+          pluginId={entry.id}
+          fields={method.fields}
+          values={fields}
+          invalidFields={invalidFields}
+          disabled={isConnecting || isCheckingConnection}
+          onChange={(fieldId, value) => {
+            setFields((previous) => ({ ...previous, [fieldId]: value }));
+            setInvalidFields((previous) => {
+              const next = new Set(previous);
+              next.delete(fieldId);
+              return next;
+            });
+          }}
+          onSubmit={() => void connect()}
+          accessory={
+            <Button
+              variant="link"
+              size="inline"
+              disabled={isConnecting}
+              onPress={() => void openExternalUrl(entry.links.credentials)}
+            >
+              {t(`plugins.catalog.${entry.id}.credentialLink`)}
+            </Button>
+          }
         />
-      ) : hasConnectionError ? (
-        <ContentState.Error layout="leading" title={t('plugins.loadFailed')} />
-      ) : isConnected ? (
-        <Typography.Heading>{t('plugins.connectSuccess', { name })}</Typography.Heading>
-      ) : (
-        <ContentStack gap="section">
-          <Typography.Description>
-            {t(`plugins.catalog.${entry.id}.authMethods.${method.id}.setup`)}
-          </Typography.Description>
-          <ContentStack gap="group">
-            <CredentialFields
-              pluginId={entry.id}
-              fields={method.fields}
-              values={fields}
-              invalidFields={invalidFields}
-              disabled={isConnecting || isCheckingConnection}
-              onChange={(fieldId, value) => {
-                setFields((previous) => ({ ...previous, [fieldId]: value }));
-                setInvalidFields((previous) => {
-                  const next = new Set(previous);
-                  next.delete(fieldId);
-                  return next;
-                });
-              }}
-              onSubmit={() => void connect()}
-            />
-            <ContentStack align="start">
-              <Button
-                variant="link"
-                size="inline"
-                disabled={isConnecting}
-                onPress={() => void openExternalUrl(entry.links.credentials)}
-              >
-                {t(`plugins.catalog.${entry.id}.credentialLink`)}
-              </Button>
-            </ContentStack>
-          </ContentStack>
-          <Typography.Description>{t('plugins.credentialPrivacy')}</Typography.Description>
-        </ContentStack>
-      )}
-    </Layout>
-  );
+        {entry.id === 'github' ? (
+          <ConnectionGuide
+            summary={t(`plugins.catalog.${entry.id}.authMethods.${method.id}.summary`)}
+            detail={[
+              t(`plugins.catalog.${entry.id}.authMethods.${method.id}.setup`),
+              t('chat.connection.private'),
+            ].join(' ')}
+          />
+        ) : (
+          <Typography.Caption>{t('chat.connection.private')}</Typography.Caption>
+        )}
+      </>
+    ),
+  });
 }

@@ -1,6 +1,7 @@
 import { MobileRegistryLoader } from '@/backend/data/services/mobileRegistryLoader';
 import { createPresetProviderInput } from '@/backend/data/services/presetProviders';
 import { previewProvider } from '@/backend/data/services/provider';
+import { ModelPullError } from '@/shared/contracts/models';
 import type { ServiceApproval, ServiceChoice, ServicePlan } from '@/shared/contracts/serviceSetup';
 import { getActiveProfile, setActiveProfile } from '@/shared/data/activeProfile';
 import type { McpServer } from '@/shared/data/types/mcpServer';
@@ -37,7 +38,7 @@ function fixture() {
   const reconcile = jest.fn(async () => {
     model = selected;
   });
-  const probe = jest.fn(async () => ({ name: secret, title: secret, version: '1' }));
+  const probe = jest.fn(async () => {});
   const beginOAuth = jest.fn(async () => ({
     attemptId: secret,
     authorizationUrl: endpoint + '?state=' + secret,
@@ -63,7 +64,7 @@ function fixture() {
     connections: async () => connections,
     servers: { list: async () => ({ items: servers }) },
     mutations: { createServer, updateServer },
-    mcp: { getServerInfo: probe, beginOAuth, listTools },
+    mcp: { verifyToolAccess: probe, beginOAuth, listTools },
     providers: {
       getPresetPreview: preview,
       listCatalog: async () =>
@@ -111,6 +112,10 @@ function fixture() {
     updateServer,
     importPreset,
     listTools,
+    disableModel() {
+      installed = true;
+      model = { ...selected, isEnabled: false };
+    },
     authorize() {
       authorized = true;
     },
@@ -140,6 +145,7 @@ test('only the native action can supply a key, and only requested additions are 
     'deepseek',
     { apiKeys: [expect.objectContaining({ key: secret })] },
     expect.objectContaining({ id: 'deepseek' }),
+    expect.any(Function),
   );
   expect(f.reconcile).toHaveBeenCalledWith('deepseek', { toAdd: [selected] });
   const result = await f.setup.receipt(choice, signal);
@@ -169,10 +175,10 @@ test.each(['cherryin', 'openrouter'])(
   },
 );
 
-test('a failed catalog read keeps authorization, never removes models or repeats the credential write', async () => {
+test('failed model persistence keeps verified authorization, never removes models or repeats the credential write', async () => {
   const f = fixture();
   const request = await f.request(choice);
-  f.pull.mockRejectedValueOnce(new Error(secret));
+  f.reconcile.mockRejectedValueOnce(new Error(secret));
   await expect(f.setup.configureProvider(request, signal, secret)).rejects.toThrow();
   expect(await f.setup.inspect(request)).toMatchObject({ authorized: true, key: false });
   await f.setup.configureProvider(request, signal);
@@ -223,6 +229,47 @@ test.each([
   expect(f.probe).not.toHaveBeenCalled();
 });
 
+test('does not collect a key or silently enable an explicitly disabled model', async () => {
+  const f = fixture();
+  f.disableModel();
+  const approval = await f.request(choice);
+  expect(await f.setup.inspect(approval)).toEqual({
+    type: 'model-unavailable',
+    reason: 'disabled',
+  });
+  await expect(f.setup.configureProvider(approval, signal, secret)).rejects.toThrow();
+  expect(f.addKey).not.toHaveBeenCalled();
+  expect(f.enable).not.toHaveBeenCalled();
+  expect(f.pull).not.toHaveBeenCalled();
+  expect(await f.setup.receipt(choice, signal)).toMatchObject({
+    status: 'not_connected',
+    reason: 'model_disabled',
+  });
+});
+
+test('a successful catalog pull without the requested model offers a new selection, never a fallback model', async () => {
+  const f = fixture();
+  const missing = { ...choice, model_id: 'not-in-catalog' };
+  const approval = await f.request(missing);
+  await expect(f.setup.configureProvider(approval, signal, secret)).resolves.toBe(
+    'model-unavailable',
+  );
+  const result = await f.setup.receipt(missing, signal);
+  expect(result).toMatchObject({
+    status: 'not_connected',
+    reason: 'model_unavailable',
+    model_id: missing.model_id,
+  });
+  expect(JSON.stringify(result)).not.toContain(secret);
+  expect(f.reconcile).not.toHaveBeenCalled();
+  expect(f.enable).not.toHaveBeenCalled();
+  expect(f.addKey).toHaveBeenCalledTimes(1);
+  const next = await f.request(choice);
+  await f.setup.configureProvider(next, signal);
+  expect(await f.setup.inspect(next)).toEqual({ type: 'ready' });
+  expect(f.addKey).toHaveBeenCalledTimes(1);
+});
+
 test('uses the model list identifier once and rejects an id from another provider', async () => {
   const f = fixture();
   const qualified = { ...choice, model_id: 'deepseek::chosen' };
@@ -252,10 +299,12 @@ test('keeps distinct MCP paths on one host separate for both authorization and s
   await f.setup.beginMcpLogin(approval, signal);
   expect(f.beginOAuth).toHaveBeenCalledWith(
     expect.objectContaining({ name: approval.plan.name, endpointUrl: endpoint }),
+    expect.objectContaining({ check: expect.any(Function) }),
   );
   await f.setup.connectMcp(approval, signal);
   expect(f.createServer).toHaveBeenCalledWith(
     expect.objectContaining({ name: approval.plan.name, endpointUrl: endpoint }),
+    expect.any(Function),
   );
   expect(f.updateServer).not.toHaveBeenCalled();
   expect((await f.request({ kind: 'mcp', target: endpoint })).plan.name).toBe(approval.plan.name);
@@ -271,6 +320,7 @@ test('private MCP input reaches only the verified endpoint, and its response can
       endpointUrl: endpoint,
       headers: { Authorization: 'Bearer ' + secret },
     }),
+    signal,
   );
   expect(await f.setup.inspect(approval)).toEqual({ type: 'ready' });
   const result = await f.setup.receipt(choice, signal);
@@ -296,7 +346,7 @@ test('a saved enabled server still offers native authentication if discovery fai
   expect(f.updateServer).toHaveBeenCalledWith(
     'remote',
     { isEnabled: true, headers: { 'X-API-Key': secret } },
-    { expectedUpdatedAt: 'before' },
+    { expectedUpdatedAt: 'before', check: expect.any(Function) },
   );
   expect(f.createServer).not.toHaveBeenCalled();
 });
@@ -306,7 +356,6 @@ test('cancellation during remote verification prevents saving and a changed serv
   const first = await f.request({ kind: 'mcp', target: endpoint });
   f.probe.mockImplementationOnce(async () => {
     f.cancel();
-    return { name: 'a', title: 'a', version: '1' };
   });
   await expect(f.setup.connectMcp(first, signal)).rejects.toThrow();
   expect(f.createServer).not.toHaveBeenCalled();
@@ -345,7 +394,7 @@ test('enabling a previously connected plugin uses its saved revision without req
   expect(f.updateServer).toHaveBeenCalledWith(
     'builtin',
     { isEnabled: true },
-    { expectedUpdatedAt: 'prior' },
+    { expectedUpdatedAt: 'prior', check: expect.any(Function) },
   );
   expect(f.createServer).not.toHaveBeenCalled();
 });
@@ -373,4 +422,112 @@ test('plugin receipts depend on a saved, enabled connection and omit account lab
   const receipt = await f.setup.receipt(choice, signal);
   expect(receipt).toMatchObject({ status: 'connected', tool_count: 1 });
   expect(JSON.stringify(receipt)).not.toContain(secret);
+});
+
+test.each(['auth', 'permission'] as const)(
+  'a rejected key (%s) can be corrected in the same card',
+  async (reasonCode) => {
+    const f = fixture();
+    const approval = await f.request(choice);
+    f.pull.mockRejectedValueOnce(new ModelPullError({ reasonCode }));
+    await expect(f.setup.configureProvider(approval, signal, secret)).rejects.toBeInstanceOf(
+      ModelPullError,
+    );
+    expect(f.addKey).not.toHaveBeenCalled();
+    expect(await f.setup.inspect(approval)).toMatchObject({
+      type: 'provider',
+      key: true,
+      authorized: false,
+    });
+    await f.setup.configureProvider(approval, signal, 'corrected');
+    expect(f.addKey).toHaveBeenCalledTimes(1);
+    expect(f.enable).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('a plugin requiring reauthorization reuses its own interactive connection flow', async () => {
+  const f = fixture();
+  f.connections.push({
+    pluginId: 'calendar',
+    serverId: 'builtin',
+    connectedAt: 'now',
+    accountLabel: secret,
+    authorization: { status: 'needs-reauthorization', reason: 'authorization' },
+  });
+  const target = { kind: 'plugin', target: 'calendar' } as const;
+  const approval = await f.request(target);
+  expect(await f.setup.inspect(approval)).toMatchObject({ type: 'plugin' });
+  expect(await f.setup.receipt(target, signal)).toMatchObject({ status: 'not_connected' });
+});
+
+test('a failed grant can renew OAuth on the same server without exposing or removing it', async () => {
+  const f = fixture();
+  f.servers.push({
+    id: 'remote',
+    name: 'Tools',
+    endpointUrl: endpoint,
+    isEnabled: true,
+    updatedAt: 'v1',
+    oauth: { authorizationId: secret },
+  } as McpServer);
+  const approval = await f.request({ kind: 'mcp', target: 'remote' });
+  f.listTools.mockRejectedValueOnce(new Error(secret));
+  expect(await f.setup.inspect(approval)).toMatchObject({ type: 'mcp', canAuthorize: true });
+  await f.setup.beginMcpLogin(approval, signal);
+  expect(f.beginOAuth).toHaveBeenCalledWith(
+    expect.objectContaining({ serverId: 'remote', endpointUrl: endpoint }),
+    { expectedUpdatedAt: 'v1', check: expect.any(Function) },
+  );
+  expect(f.updateServer).not.toHaveBeenCalled();
+  expect(JSON.stringify(approval)).not.toContain(secret);
+});
+
+test('an interrupted catalog check leaves no invalid key and can retry the same selection', async () => {
+  const f = fixture();
+  const request = await f.request(choice);
+  f.pull.mockRejectedValueOnce(new ModelPullError({ reasonCode: 'network' }));
+  await expect(f.setup.configureProvider(request, signal, secret)).rejects.toBeInstanceOf(
+    ModelPullError,
+  );
+  expect(f.addKey).not.toHaveBeenCalled();
+  await f.setup.configureProvider(request, signal, secret);
+  expect(f.addKey).toHaveBeenCalledTimes(1);
+  expect(f.pull).toHaveBeenCalledTimes(2);
+});
+
+test('replacing saved MCP headers validates only the new values and refuses an intervening edit', async () => {
+  const f = fixture();
+  const saved = {
+    id: 'remote',
+    name: 'Private',
+    endpointUrl: endpoint,
+    headers: { Authorization: secret },
+    isEnabled: true,
+    disabledTools: [],
+    createdAt: 'v1',
+    updatedAt: 'v1',
+  } satisfies McpServer;
+  f.servers.push(saved);
+  const request = await f.request({ kind: 'mcp', target: saved.id });
+  f.listTools.mockRejectedValueOnce(new Error(secret));
+  expect(await f.setup.inspect(request)).toMatchObject({
+    type: 'mcp',
+    renewal: 'headers',
+    canAuthorize: false,
+  });
+  const headers = { 'X-Api-Key': 'new', 'X-Id': 'user' };
+  const input = { type: 'headers', value: 'X-Api-Key=new\nX-Id=user' } as const;
+  await f.setup.connectMcp(request, signal, input);
+  expect(f.updateServer).toHaveBeenCalledWith(
+    'remote',
+    { isEnabled: true, headers: expect.any(Object) },
+    expect.objectContaining({ expectedUpdatedAt: 'v1' }),
+  );
+  expect(JSON.stringify([request, f.probe.mock.calls, f.updateServer.mock.calls])).not.toContain(
+    secret,
+  );
+  expect(f.probe).toHaveBeenCalledWith(expect.objectContaining({ headers }), signal);
+  saved.updatedAt = 'v2';
+  await expect(f.setup.connectMcp(request, signal, input)).rejects.toThrow();
+  expect(f.updateServer).toHaveBeenCalledTimes(1);
 });

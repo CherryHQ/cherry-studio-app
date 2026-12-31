@@ -1,4 +1,4 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState } from '@cherrystudio/ui/components';
 import { useLocalSearchParams } from 'expo-router';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -10,13 +10,37 @@ import { PluginIdSchema } from '@/shared/data/types/plugin';
 import { PluginIdentity } from '../../components/PluginIdentity';
 import { PluginPage } from '../../components/PluginPage';
 
-function ConnectionPage({ entry, children, footer, testID }: PluginConnectLayoutProps) {
+function ConnectionPage({
+  entry,
+  children,
+  action,
+  alternatives,
+  testID,
+}: PluginConnectLayoutProps) {
   const { t } = useI18n();
   const name = t(`plugins.catalog.${entry.id}.name`);
   return (
     <>
       <RouteHeader title={t('plugins.connectTitle', { name })} />
-      <PluginPage testID={testID} footer={footer}>
+      <PluginPage
+        testID={testID}
+        footer={
+          <>
+            {alternatives}
+            {action ? (
+              <Button
+                size="lg"
+                loading={action.loading}
+                disabled={action.disabled}
+                onPress={action.onPress}
+                testID={action.testID}
+              >
+                {action.label}
+              </Button>
+            ) : null}
+          </>
+        }
+      >
         <PluginIdentity entry={entry} />
         {children}
       </PluginPage>
@@ -40,7 +64,13 @@ export function PluginConnectScreen() {
     );
   const entry = catalog.data?.find((item) => item.id === parsed.data);
   if (!entry) return <ContentState.Empty title={t('plugins.unavailable')} />;
-  return <PluginConnect layout={ConnectionPage} key={entry.id} entry={entry} />;
+  return (
+    <PluginConnect
+      renderLayout={(props) => <ConnectionPage {...props} />}
+      key={entry.id}
+      entry={entry}
+    />
+  );
 }
 
 export { PluginCallbackScreen } from './callback';

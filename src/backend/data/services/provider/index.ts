@@ -718,6 +718,7 @@ export class ProviderService {
     providerId: string,
     input: UpdateProviderInput,
     initialKeyFor?: Provider,
+    check?: () => void,
   ): Promise<Provider> {
     const updates: Partial<InsertUserProviderRow> = {};
 
@@ -833,11 +834,14 @@ export class ProviderService {
         }
       }
 
-      return tx
+      check?.();
+      const result = await tx
         .update(userProviderTable)
         .set(updates)
         .where(eq(userProviderTable.providerId, providerId))
         .returning();
+      check?.();
+      return result;
     });
 
     if (!row) {

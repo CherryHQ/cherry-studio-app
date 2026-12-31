@@ -136,6 +136,7 @@ import {
   prepareDurableTurn,
   prepareInitialTurn,
   prepareQueuedTurn,
+  refreshConnectedServer,
   prepareTurn,
   type TurnPlan,
   type TurnScope,
@@ -785,6 +786,38 @@ export class DurableAgentHost implements AgentProtocol {
         this.assertSessionRecovered(identity.sessionId);
       },
       resolveTool: (identity, ref, signal) => this.resolveTool(identity, ref, signal),
+      refreshConnectedTools: async (identity, serverId, signal) => {
+        const owner = await this.prepareExecution(identity, signal);
+        const refreshed = await refreshConnectedServer(
+          this.preparation,
+          owner.plan,
+          serverId,
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!refreshed) return;
+        const key = executionKey(identity, identity.requestId);
+        const cached = this.prepared.get(key);
+        if (cached !== owner) {
+          // Partial discovery deliberately skips the cache. Keep retries possible for offline
+          // siblings while publishing only the server whose permissions we just rechecked.
+          const failures = owner.plan.toolDiscoveryFailures;
+          if (
+            cached ||
+            !failures?.mcpServerIds.size ||
+            failures.mcpCapabilitiesAll ||
+            failures.systemCapabilitiesAll ||
+            failures.mcpServerIds.has(serverId)
+          )
+            return;
+          const turn = await this.loadOwningTurn(identity);
+          signal.throwIfAborted();
+          if (turn.status !== 'running' || this.prepared.has(key)) return;
+          return refreshed.catalog;
+        }
+        this.prepared.set(key, { ...owner, plan: refreshed.next });
+        return refreshed.catalog;
+      },
       requestApproval: (identity, approval, signal) =>
         this.requestApproval(identity, approval, signal),
       hasPendingHostQuestion: ({ sessionId }) =>

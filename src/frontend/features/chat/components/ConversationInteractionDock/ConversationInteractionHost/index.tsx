@@ -6,6 +6,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { ConversationFrame } from '@cherrystudio/ui/layout';
 import {
+  Activity,
   type ComponentProps,
   memo,
   type ReactNode,
@@ -27,6 +28,7 @@ import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/compon
 import { useQuery } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
+import { mcpServerPaths } from '@/shared/data/api/mcpServerPaths';
 
 import type { FormSubmission } from '../../RemoteInteractionSheet/useRemoteInteractionForm';
 import type { PendingToolApproval, ToolApprovalRespondInput } from '../../ToolApprovalContent';
@@ -337,6 +339,12 @@ function ActiveConversationInteractionOverlay({
   const questionInput = useConversationResourceValue(questionInteraction?.input, retired);
 
   const healthDataSharing = approvalInteraction?.healthDataSharing;
+  const localMcp = approvalInteraction?.localMcp;
+  const serverId = localMcp?.serverId;
+  const server = useQuery(mcpServerPaths.byId, {
+    enabled: !!serverId && !retired,
+    params: { id: serverId ?? '' },
+  });
   const recipient = useQuery('/providers/:id', {
     enabled: Boolean(healthDataSharing?.providerId) && !retired,
     params: { id: healthDataSharing?.providerId ?? '' },
@@ -638,6 +646,15 @@ function ActiveConversationInteractionOverlay({
     ? {
         approvalId: approvalInteraction.id,
         displayName: approvalInteraction.title,
+        mcp: localMcp
+          ? {
+              ...localMcp,
+              serverName:
+                server.data?.id === localMcp.serverId
+                  ? server.data.name.trim() || localMcp.serverId
+                  : localMcp.serverId,
+            }
+          : undefined,
         input: approvalInput.data?.kind === 'json' ? approvalInput.data.value : undefined,
         toolName: approvalInteraction.toolName,
         canRemember: approvalInteraction.canRemember,
@@ -705,15 +722,18 @@ function ActiveConversationInteractionOverlay({
         />
       ) : null}
       {showLocalApproval && approvalInteraction?.localServiceSetup && localApproval ? (
-        !collapsed && canRespondApproval ? (
-          <ServiceSetupDock
-            key={JSON.stringify([localApproval.approvalId, localApproval.input])}
-            approval={localApproval}
-            avoidKeyboard={!isSheet}
-            onCollapse={() => setCollapsed(true)}
-            onHeightChange={onHeightChange}
-            onRespond={handleLocalApprovalRespond}
-          />
+        canRespondApproval ? (
+          // Keep private drafts inside this approval's component tree, never in the chat draft.
+          <Activity mode={collapsed ? 'hidden' : 'visible'}>
+            <ServiceSetupDock
+              key={JSON.stringify([localApproval.approvalId, localApproval.input])}
+              approval={localApproval}
+              avoidKeyboard={!isSheet}
+              onCollapse={() => setCollapsed(true)}
+              onHeightChange={onHeightChange}
+              onRespond={handleLocalApprovalRespond}
+            />
+          </Activity>
         ) : null
       ) : showLocalApproval && approvalInteraction && localApproval ? (
         <LocalApprovalDock

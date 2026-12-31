@@ -173,7 +173,8 @@ export function createBackend(
     }: typeof import('@/backend/services/models') = require('@/backend/services/models');
     return createModelsModule({
       ai: {
-        listModels: async (input) => {
+        listModels: async (input, candidate) => {
+          if (candidate) return services.ai.listModels(input, candidate);
           const provider = await services.provider.getByProviderId(input.providerId);
           const catalog = await getLanguageServing().listAuthenticatedModels?.(
             provider,

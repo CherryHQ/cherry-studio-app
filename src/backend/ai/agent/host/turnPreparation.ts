@@ -79,6 +79,7 @@ import {
 import type { SystemCapabilitySource } from '../tools/source';
 import {
   createLoadWorkflowTool,
+  LOAD_WORKFLOW_TOOL_NAME,
   getFileWorkflow,
   getOpenUIWorkflow,
   getPluginWorkflows,
@@ -1041,8 +1042,8 @@ export async function prepareResolvedTurn(
     policy.canUseStandardTools && resources.availableFiles.size > 0
       ? createReadFileContentReader(dependencies.files, documentParserMode)
       : undefined;
-  // Freeze system capabilities, configured MCP tools, and connected plugins so
-  // mid-turn changes cannot alter the active catalog. The catalog closes over
+  // Only an approved service_connect can refresh its server between requests.
+  // All other changes wait for the next turn. The catalog closes over
   // this turn's resource ledger, never a global file surface. System capability
   // resolution remains optional; configured MCP binding resolution fails closed.
   const workspaceTargets = new Map<string, RuntimeTool>();
@@ -1938,4 +1939,81 @@ function applyTurnOverrides(
     ...(input.modelId ? { model: parseUniqueModelId(input.modelId) } : {}),
     options,
   };
+}
+
+// Keep the admitted file ledger, user choices and other connections pinned. A reconnected
+// plugin must pass the same workflow and approval gates as on the next user submission.
+export async function refreshConnectedServer(
+  dependencies: TurnPreparationDependencies,
+  plan: TurnPlan,
+  serverId: string,
+  signal: AbortSignal,
+) {
+  if (
+    plan.delegated ||
+    plan.readOnlyTools ||
+    plan.agent.mode !== 'standard' ||
+    !plan.tools.some(
+      (t) =>
+        t.ref.source === 'builtin' &&
+        t.ref.capabilityId === 'service_connect' &&
+        t.approval !== 'deny',
+    )
+  )
+    return;
+  const agent = await dependencies.agents.getAgent(
+    plan.agent.id,
+    plan.inferenceSnapshot.model.uniqueModelId,
+  );
+  if (agent?.mode !== 'standard' || agent.toolApprovalMode !== plan.agent.toolApprovalMode) return;
+  const current = await dependencies.runtimeTools.resolve(
+    agent.id,
+    undefined,
+    signal,
+    plan.workspaceFolderId ?? null,
+    { serverId },
+  );
+  signal.throwIfAborted();
+  if (current.unavailableServerIds?.includes(serverId)) return;
+  const selected = selectTurnTools(
+    {
+      tools: current.tools.filter(
+        (t) => t.ref.source === 'mcp' && t.ref.serverId === serverId && t.approval !== 'deny',
+      ),
+      pluginGuides: current.pluginGuides.filter((g) => g.serverId === serverId),
+      mcpNamespaces: current.mcpNamespaces?.filter((n) => n.serverId === serverId) ?? [],
+    },
+    agent.toolApprovalMode,
+    plan,
+  );
+  if (!selected.tools.length) return;
+  const pluginGuides = [
+    ...plan.pluginGuides.filter((g) => g.serverId !== serverId),
+    ...selected.pluginGuides,
+  ];
+  const workflows = [getOpenUIWorkflow(), getFileWorkflow(), ...getPluginWorkflows(pluginGuides)];
+  const tools = requireLoadedWorkflows(selected.tools, workflows);
+  const retained = plan.tools.filter((t) => t.ref.source !== 'mcp' || t.ref.serverId !== serverId);
+  const names = new Set(retained.map((t) => t.providerName));
+  if (tools.some((t) => names.has(t.providerName))) return;
+  const remaining = plan.mcpNamespaces.filter((n) => n.serverId !== serverId);
+  const mcpNamespaces = selected.mcpNamespaces.map((namespace) => {
+    let name = namespace.name;
+    for (let i = 2; remaining.some((n) => n.name === name); i++) name = namespace.name + '_' + i;
+    return { ...namespace, name };
+  });
+  const next: TurnPlan = {
+    ...plan,
+    pluginGuides,
+    mcpNamespaces: [...remaining, ...mcpNamespaces],
+    tools: [
+      ...retained.map((t) =>
+        t.ref.source === 'builtin' && t.ref.capabilityId === LOAD_WORKFLOW_TOOL_NAME
+          ? createLoadWorkflowTool(workflows)
+          : t,
+      ),
+      ...tools,
+    ],
+  };
+  return { next, catalog: { tools, mcpNamespaces } };
 }

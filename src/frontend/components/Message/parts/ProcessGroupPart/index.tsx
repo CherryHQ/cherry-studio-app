@@ -17,6 +17,7 @@ import {
   groupMessageProcessItems,
   type MessageProcessItem,
 } from '../partitionMessageParts';
+import { processApplicationSummary } from '../tools/applicationToolSummary';
 import { SubagentProcess } from '../tools/SubagentProcess';
 import { ToolGroupPart } from '../tools/ToolGroupPart';
 import {
@@ -71,7 +72,7 @@ export const ProcessGroupPart = memo(
     messageParts,
     renderMode,
   }: ProcessGroupPartProps) {
-    const { t } = useI18n();
+    const { t, format } = useI18n();
     const [isAutoCollapseEnabled] = usePreference('chat.process.auto_collapse');
     const handleDisclosureToggle = useMessageListDisclosureToggle();
     const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
@@ -158,6 +159,10 @@ export const ProcessGroupPart = memo(
       !expanded &&
       !tools.some((part) => part.state === 'approval-requested') &&
       hasFileWriteIssue(tools);
+    const receipt =
+      !expanded && !showWriteIssue && message.status === 'success'
+        ? processApplicationSummary(tools, t, format)
+        : undefined;
     const content =
       expanded &&
       groups.map((group) => {
@@ -190,9 +195,11 @@ export const ProcessGroupPart = memo(
         onDisclosureToggle={handleDisclosureToggle}
         onExpandedChange={setUserExpanded}
         state={isStreaming ? 'running' : 'complete'}
-        statusText={showWriteIssue ? t('chat.process.fileWriteIssue') : statusText}
+        statusText={
+          showWriteIssue ? t('chat.process.fileWriteIssue') : receipt ? undefined : statusText
+        }
         statusTone={showWriteIssue ? 'warning' : undefined}
-        title={title}
+        title={receipt ? [receipt.title, receipt.summary].join(' · ') : title}
       >
         {content}
       </MessagePart.Process>

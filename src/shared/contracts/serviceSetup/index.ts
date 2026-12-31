@@ -29,6 +29,7 @@ export type ServiceApproval = { approvalId: string; plan: ServicePlan };
 
 export type ServiceStep =
   | { type: 'ready' }
+  | { type: 'model-unavailable'; reason: 'disabled' | 'missing' }
   | {
       type: 'provider';
       signIn: boolean;
@@ -36,16 +37,21 @@ export type ServiceStep =
       key: boolean;
       keyUrl?: string;
       authorized: boolean;
+      localCatalog?: boolean;
     }
   | { type: 'plugin'; entry: PluginCatalogEntry }
   | { type: 'enable-plugin'; entry: PluginCatalogEntry; serverId: string; revision: string }
-  | { type: 'mcp'; canAuthorize: boolean };
+  | { type: 'mcp'; canAuthorize: boolean; renewal?: 'oauth' | 'headers' };
 
 // Native callers only. No credential-bearing operation is exported to the Agent.
 export interface ServiceSetupModule {
   inspect(approval: ServiceApproval): Promise<ServiceStep>;
   prepareSignIn(approval: ServiceApproval, signal: AbortSignal): Promise<{ id: string }>;
-  configureProvider(approval: ServiceApproval, signal: AbortSignal, key?: string): Promise<void>;
+  configureProvider(
+    approval: ServiceApproval,
+    signal: AbortSignal,
+    key?: string,
+  ): Promise<void | 'model-unavailable'>;
   connectMcp(
     approval: ServiceApproval,
     signal: AbortSignal,

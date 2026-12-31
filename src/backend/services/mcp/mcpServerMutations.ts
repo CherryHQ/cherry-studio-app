@@ -41,8 +41,8 @@ export function createMcpServerMutations(dependencies: {
   const { runtime, servers } = dependencies;
 
   return {
-    async createServer(input) {
-      const server = await servers.create(input);
+    async createServer(...args) {
+      const server = await servers.create(...args);
       publishMcpServerChange(server.id, { toolsChanged: false });
       return server;
     },

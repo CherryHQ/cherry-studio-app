@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import type { PluginCatalogEntry } from '@/shared/data/types/plugin';
 
@@ -11,11 +11,19 @@ export type PluginConnectionTask = {
 export type PluginConnectLayoutProps = {
   entry: PluginCatalogEntry;
   children: ReactNode;
-  footer: ReactNode;
+  action: {
+    label: string;
+    onPress?: () => void;
+    disabled?: boolean;
+    loading?: boolean;
+    testID?: string;
+  } | null;
+  alternatives: ReactNode;
   testID: string;
 };
+
 export type PluginConnectProps = {
   entry: PluginCatalogEntry;
   task?: PluginConnectionTask;
-  layout: ComponentType<PluginConnectLayoutProps>;
+  renderLayout(props: PluginConnectLayoutProps): ReactNode;
 };

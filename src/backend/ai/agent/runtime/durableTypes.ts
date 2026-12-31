@@ -236,6 +236,12 @@ export type RuntimeExecutionPorts = {
     ref: RuntimeToolRef,
     signal: AbortSignal,
   ): Promise<RuntimeTool>;
+  /** A verified local connection may refresh only its authorized tools between model calls. */
+  refreshConnectedTools?(
+    identity: RuntimeExecutionIdentity,
+    serverId: string,
+    signal: AbortSignal,
+  ): Promise<Pick<RuntimeConversationConfiguration, 'tools' | 'mcpNamespaces'> | undefined>;
   requestApproval(
     identity: RuntimeExecutionIdentity,
     approval: RuntimeApproval,

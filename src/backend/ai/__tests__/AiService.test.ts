@@ -165,6 +165,28 @@ describe('AiService.listModels', () => {
     }
   });
 
+  it('keeps a setup key on the selected preset and out of the saved credential rotation', async () => {
+    const provider = createProvider({ id: 'deepseek', presetProviderId: 'deepseek' });
+    const services = createServices({ provider });
+    const fetch = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(
+        async () => new Response(JSON.stringify({ data: [{ id: 'deepseek-chat' }] })),
+      );
+    await new AiService(services).listModels(
+      { providerId: provider.id, throwOnError: true },
+      { provider, apiKey: 'private-canary' },
+    );
+    expect(fetch).toHaveBeenCalled();
+    for (const [input, init] of fetch.mock.calls) {
+      const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer private-canary');
+      expect(String(input)).not.toContain('private-canary');
+    }
+    expect(services.provider.getRotatedApiKey).not.toHaveBeenCalled();
+    expect(services.provider.resolveApiKey).not.toHaveBeenCalled();
+  });
+
   it('requires an explicit provider id', async () => {
     await expect(new AiService(createServices({})).listModels({} as never)).rejects.toThrow(
       'listModels requires providerId',

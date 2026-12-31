@@ -6,8 +6,9 @@ import type { ReactNode } from 'react';
 import { useI18n } from '@/frontend/i18n';
 import type { PluginInteractiveMethod } from '@/shared/data/types/plugin';
 
+import { ConnectionGuide } from '../ConnectionGuide';
 import { CredentialFields, hasEveryField } from '../CredentialFields';
-import type { PluginConnectProps } from '../types';
+import type { PluginConnectLayoutProps, PluginConnectProps } from '../types';
 import { useInteractiveConnect } from '../useInteractiveConnect';
 
 export function InteractiveConnect({
@@ -15,7 +16,7 @@ export function InteractiveConnect({
   method,
   children,
   task,
-  layout: Layout,
+  renderLayout,
 }: PluginConnectProps & {
   method: PluginInteractiveMethod;
   children: ReactNode;
@@ -60,7 +61,7 @@ export function InteractiveConnect({
           ? t(`plugins.authorization.${progress}`)
           : '';
 
-  let primaryAction: { label: string; onPress?: () => void; disabled?: boolean; testID?: string };
+  let primaryAction: NonNullable<PluginConnectLayoutProps['action']>;
   if (progress) {
     primaryAction = { label: progressTitle, disabled: true };
   } else if (isEditingApplication) {
@@ -80,9 +81,14 @@ export function InteractiveConnect({
     primaryAction = review.requiresDisconnect
       ? {
           label: t('plugins.authorization.manageConnection'),
-          disabled: !!task,
-          onPress: () =>
-            router.dismissTo({ pathname: '/plugins/[pluginId]', params: { pluginId: entry.id } }),
+          onPress: () => {
+            const destination = {
+              pathname: '/plugins/[pluginId]',
+              params: { pluginId: entry.id },
+            } as const;
+            if (task) router.push(destination);
+            else router.dismissTo(destination);
+          },
         }
       : {
           label: t('plugins.authorization.confirmConnection'),
@@ -107,198 +113,189 @@ export function InteractiveConnect({
     };
   }
 
-  return (
-    <Layout
-      entry={entry}
-      testID="plugin-interactive-connect"
-      footer={
-        <>
-          {!isBusy ? (
-            <>
-              {isEditingApplication ? (
-                <Button variant="ghost" onPress={() => setExistingApplication(null)}>
-                  {t('plugins.authorization.useExistingCancel')}
-                </Button>
-              ) : (
-                <>
-                  {waiting || review ? (
-                    <Inline gap="compact" justify="center" wrap>
-                      {waiting?.status === 'waiting' ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onPress={() => void openConfirmation(waiting)}
-                        >
-                          {t(
-                            waiting.verificationAction === 'copy'
-                              ? 'plugins.authorization.copyLink'
-                              : 'plugins.authorization.openAgain',
-                          )}
-                        </Button>
-                      ) : null}
-                      <Button variant="ghost" size="sm" onPress={() => void cancel()}>
-                        {t('plugins.authorization.cancel')}
-                      </Button>
-                    </Inline>
-                  ) : (
-                    <>
-                      {children}
-                      {state?.status === 'idle' && applicationFields ? (
-                        <Button
-                          variant="ghost"
-                          onPress={() => setExistingApplication({ fields: {}, invalid: new Set() })}
-                          testID="plugin-use-existing"
-                        >
-                          {t('plugins.authorization.useExisting')}
-                        </Button>
-                      ) : null}
-                    </>
-                  )}
-                  {applicationFields &&
-                  state &&
-                  state.status !== 'idle' &&
-                  (error || state.status === 'application-ready') ? (
-                    <Button
-                      variant="ghost"
-                      onPress={() =>
-                        alert.confirm({
-                          title: t('plugins.authorization.resetApplication'),
-                          description: t('plugins.authorization.resetApplicationMessage'),
-                          confirmLabel: t('plugins.authorization.resetApplication'),
-                          onConfirm: () => void resetApplication(),
-                        })
-                      }
-                    >
-                      {t('plugins.authorization.resetApplication')}
-                    </Button>
-                  ) : null}
-                </>
-              )}
-            </>
-          ) : null}
-          <Button
-            size="lg"
-            loading={isBusy && progress !== 'connected'}
-            disabled={primaryAction.disabled}
-            onPress={primaryAction.onPress}
-            testID={primaryAction.testID}
-          >
-            {primaryAction.label}
+  const showSetup =
+    !progress &&
+    !error &&
+    !finalStatus &&
+    !review &&
+    !waiting &&
+    state?.status !== 'application-ready';
+  return renderLayout({
+    entry,
+    testID: 'plugin-interactive-connect',
+    alternatives: !isBusy ? (
+      <>
+        {isEditingApplication ? (
+          <Button variant="ghost" onPress={() => setExistingApplication(null)}>
+            {t('plugins.authorization.useExistingCancel')}
           </Button>
-        </>
-      }
-    >
-      <ContentStack
-        gap="group"
-        accessibilityLiveRegion="polite"
-        accessibilityState={{ busy: isBusy }}
-      >
-        {progress ? (
-          <Typography.Heading>{progressTitle}</Typography.Heading>
-        ) : error ? (
+        ) : (
           <>
-            <ContentState.Error
-              layout="leading"
-              title={t(`plugins.errors.${error}`)}
-              description={t(`${textKey}.recovery`)}
-            />
-            {__DEV__ && diagnostic ? (
+            {waiting || review ? (
+              <Inline gap="compact" justify="center" wrap>
+                {waiting?.status === 'waiting' ? (
+                  <Button variant="ghost" size="sm" onPress={() => void openConfirmation(waiting)}>
+                    {t(
+                      waiting.verificationAction === 'copy'
+                        ? 'plugins.authorization.copyLink'
+                        : 'plugins.authorization.openAgain',
+                    )}
+                  </Button>
+                ) : null}
+                <Button variant="ghost" size="sm" onPress={() => void cancel()}>
+                  {t('plugins.authorization.cancel')}
+                </Button>
+              </Inline>
+            ) : (
+              <>
+                {children}
+                {state?.status === 'idle' && applicationFields ? (
+                  <Button
+                    variant="ghost"
+                    onPress={() => setExistingApplication({ fields: {}, invalid: new Set() })}
+                    testID="plugin-use-existing"
+                  >
+                    {t('plugins.authorization.useExisting')}
+                  </Button>
+                ) : null}
+              </>
+            )}
+            {applicationFields &&
+            state &&
+            state.status !== 'idle' &&
+            (error || state.status === 'application-ready') ? (
               <Button
                 variant="ghost"
-                size="sm"
                 onPress={() =>
-                  alert.show({
-                    title: t('plugins.authorization.errorDetails'),
-                    description: diagnostic,
+                  alert.confirm({
+                    title: t('plugins.authorization.resetApplication'),
+                    description: t('plugins.authorization.resetApplicationMessage'),
+                    confirmLabel: t('plugins.authorization.resetApplication'),
+                    onConfirm: () => void resetApplication(),
                   })
                 }
               >
-                {t('plugins.authorization.errorDetails')}
+                {t('plugins.authorization.resetApplication')}
               </Button>
             ) : null}
           </>
-        ) : finalStatus ? (
-          <ContentState.Error
-            layout="leading"
-            title={t(
-              finalStatus === 'unsupported-account'
-                ? `${textKey}.unsupported-account`
-                : `plugins.authorization.${finalStatus}`,
-            )}
-          />
-        ) : review ? (
-          <Section.Callout>
-            <Typography.Heading>
-              {t('plugins.authorization.reviewAccount', { account: review.accountLabel })}
-            </Typography.Heading>
-            <Typography.Description>
-              {t(
-                review.requiresDisconnect
-                  ? 'plugins.authorization.requiresDisconnect'
-                  : 'plugins.authorization.confirmAccountHint',
-              )}
-            </Typography.Description>
-          </Section.Callout>
-        ) : waiting ? (
-          <ContentStack gap="item">
-            <Typography.Heading>
-              {t(`${textKey}.stages.${waiting.stage}.waiting`)}
-            </Typography.Heading>
-            <Typography.Description>
-              {t(
-                waiting.status === 'waiting' && waiting.verificationAction === 'copy'
-                  ? 'plugins.authorization.returnFromApp'
-                  : waiting.status === 'callback'
-                    ? 'plugins.authorization.returnFromCallback'
-                    : 'plugins.authorization.returnToCherry',
-                { name },
-              )}
-            </Typography.Description>
-            {waiting.status === 'waiting' && waiting.userCode ? (
-              <Typography.Body selectable emphasis="medium">
-                {t('plugins.authorization.userCode', { code: waiting.userCode })}
-              </Typography.Body>
+        )}
+      </>
+    ) : null,
+    action: { ...primaryAction, loading: isBusy && progress !== 'connected' },
+    children: (
+      <>
+        {(showSetup && !isEditingApplication) || (task && progress) ? null : (
+          <ContentStack
+            gap="group"
+            accessibilityLiveRegion="polite"
+            accessibilityState={{ busy: isBusy }}
+          >
+            {progress ? (
+              <Typography.Heading>{progressTitle}</Typography.Heading>
+            ) : error ? (
+              <>
+                <ContentState.Error
+                  layout="leading"
+                  title={t(`plugins.errors.${error}`)}
+                  description={t(`${textKey}.recovery`)}
+                />
+                {__DEV__ && diagnostic ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onPress={() =>
+                      alert.show({
+                        title: t('plugins.authorization.errorDetails'),
+                        description: diagnostic,
+                      })
+                    }
+                  >
+                    {t('plugins.authorization.errorDetails')}
+                  </Button>
+                ) : null}
+              </>
+            ) : finalStatus ? (
+              <ContentState.Error
+                layout="leading"
+                title={t(
+                  finalStatus === 'unsupported-account'
+                    ? `${textKey}.unsupported-account`
+                    : `plugins.authorization.${finalStatus}`,
+                )}
+              />
+            ) : review ? (
+              <Section.Callout>
+                <Typography.Heading>
+                  {t('plugins.authorization.reviewAccount', { account: review.accountLabel })}
+                </Typography.Heading>
+                <Typography.Description>
+                  {t(
+                    review.requiresDisconnect
+                      ? 'plugins.authorization.requiresDisconnect'
+                      : 'plugins.authorization.confirmAccountHint',
+                  )}
+                </Typography.Description>
+              </Section.Callout>
+            ) : waiting ? (
+              <ContentStack gap="item">
+                <Typography.Heading>
+                  {t(`${textKey}.stages.${waiting.stage}.waiting`)}
+                </Typography.Heading>
+                <Typography.Description>
+                  {t(
+                    waiting.status === 'waiting' && waiting.verificationAction === 'copy'
+                      ? 'plugins.authorization.returnFromApp'
+                      : waiting.status === 'callback'
+                        ? 'plugins.authorization.returnFromCallback'
+                        : 'plugins.authorization.returnToCherry',
+                    { name },
+                  )}
+                </Typography.Description>
+                {waiting.status === 'waiting' && waiting.userCode ? (
+                  <Typography.Body selectable emphasis="medium">
+                    {t('plugins.authorization.userCode', { code: waiting.userCode })}
+                  </Typography.Body>
+                ) : null}
+              </ContentStack>
+            ) : state?.status === 'application-ready' ? (
+              <ContentState.Empty
+                layout="leading"
+                title={t('plugins.authorization.applicationPrepared')}
+                description={t('plugins.authorization.applicationReady', {
+                  applicationId: state.applicationId,
+                })}
+              />
+            ) : null}
+            {isEditingApplication && existingApplication && applicationFields ? (
+              <CredentialFields
+                pluginId={entry.id}
+                fields={applicationFields}
+                values={existingApplication.fields}
+                invalidFields={existingApplication.invalid}
+                disabled={isBusy}
+                onChange={(fieldId, value) =>
+                  setExistingApplication((previous) => {
+                    if (!previous) return previous;
+                    const invalid = new Set(previous.invalid);
+                    invalid.delete(fieldId);
+                    return { fields: { ...previous.fields, [fieldId]: value }, invalid };
+                  })
+                }
+                onSubmit={() => void submitExistingApplication()}
+              />
             ) : null}
           </ContentStack>
-        ) : state?.status === 'application-ready' ? (
-          <ContentState.Empty
-            layout="leading"
-            title={t('plugins.authorization.applicationPrepared')}
-            description={t('plugins.authorization.applicationReady', {
-              applicationId: state.applicationId,
-            })}
-          />
-        ) : (
-          <Typography.Body>
-            {t(isEditingApplication ? `${textKey}.useExistingSetup` : `${textKey}.setup`)}
-          </Typography.Body>
         )}
-        {isEditingApplication && existingApplication && applicationFields ? (
-          <CredentialFields
-            pluginId={entry.id}
-            fields={applicationFields}
-            values={existingApplication.fields}
-            invalidFields={existingApplication.invalid}
-            disabled={isBusy}
-            onChange={(fieldId, value) =>
-              setExistingApplication((previous) => {
-                if (!previous) return previous;
-                const invalid = new Set(previous.invalid);
-                invalid.delete(fieldId);
-                return { fields: { ...previous.fields, [fieldId]: value }, invalid };
-              })
-            }
-            onSubmit={() => void submitExistingApplication()}
+        {showSetup && isEditingApplication ? (
+          <ConnectionGuide
+            summary={t('chat.connection.private')}
+            detail={t(`${textKey}.useExistingSetup`)}
           />
+        ) : showSetup && entry.id !== 'dingtalk' ? (
+          <ConnectionGuide summary={t(`${textKey}.summary`)} />
         ) : null}
-      </ContentStack>
-      <ContentStack gap="item">
-        <Typography.Body accessibilityRole="header" emphasis="strong">
-          {t('plugins.privacy')}
-        </Typography.Body>
-        <Typography.Description>{t(`${textKey}.permissions`)}</Typography.Description>
-        <Typography.Description>{t('plugins.credentialPrivacy')}</Typography.Description>
-      </ContentStack>
-    </Layout>
-  );
+      </>
+    ),
+  });
 }

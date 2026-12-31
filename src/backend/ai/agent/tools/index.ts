@@ -34,7 +34,7 @@ export type AgentRuntimeToolResolver = {
     onUnavailable?: (warning: string) => void,
     signal?: AbortSignal,
     workspaceFolderId?: string | null,
-    options?: { readOnly?: boolean },
+    options?: { readOnly?: boolean; serverId?: string },
   ): Promise<{
     tools: RuntimeTool[];
     pluginGuides: readonly PluginGuideSnapshot[];
@@ -64,7 +64,9 @@ export function createAgentRuntimeToolResolver(input: {
       );
       const servers = connectedServers.filter(
         (server) =>
-          server.isEnabled && (server.origin === 'builtin' || boundServerIds.has(server.id)),
+          (!options?.serverId || options.serverId === server.id) &&
+          server.isEnabled &&
+          (server.origin === 'builtin' || boundServerIds.has(server.id)),
       );
       if (servers.length === 0) {
         return {

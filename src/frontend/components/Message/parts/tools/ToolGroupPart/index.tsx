@@ -7,7 +7,7 @@ import { memo, type ReactNode } from 'react';
 import { useI18n } from '@/frontend/i18n';
 import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
-import { applicationToolSummary } from '../applicationToolSummary';
+import { applicationToolSummary, processApplicationSummary } from '../applicationToolSummary';
 import { getBuiltInToolDisplay } from '../builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from '../toolActivityTitle';
 import {
@@ -76,12 +76,16 @@ export const ToolGroupPart = memo(
         ? activeTool.progress?.calls.findLast((call) => call.status === 'running')
         : undefined;
     const thinkingTitle = t('chat.reasoningStatus.thinking');
+    const receipt =
+      !isRunning && !awaitingTool ? processApplicationSummary(tools, t, format) : undefined;
     let activity: string;
     if (showThinking) {
       activity = thinkingTitle;
     } else if (nested) {
       const titleKey = getBuiltInToolTitleKey(nested.name);
       activity = titleKey ? t(titleKey) : (nested.title ?? nested.name);
+    } else if (receipt) {
+      activity = receipt.title;
     } else if (visibleTool && (awaitingTool || isRunning || tools.length === 1)) {
       activity = getToolActivityTitle(visibleTool, t) ?? getTitle(visibleTool);
     } else if (isRunning) {
@@ -111,7 +115,10 @@ export const ToolGroupPart = memo(
     const statusText = showWriteIssue
       ? t('chat.process.fileWriteIssue')
       : (liveStatusText ??
-        (!isRunning ? applicationToolSummary(visibleTool, t, format) : undefined) ??
+        receipt?.summary ??
+        (!isRunning && !summary.dangerCount
+          ? applicationToolSummary(visibleTool, t, format)
+          : undefined) ??
         countStatusText);
     const display = useToolGroupActivity(
       activity,
