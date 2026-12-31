@@ -21,6 +21,13 @@ public class SystemIntegrationModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SystemIntegration")
     Events("onPending", "onBackgroundExecutionExpired", "onBackgroundAudioStateChanged", "onContinuedProcessingStateChanged", "onHardwareKeyboardChanged")
+    Constant("supportsSystemBarLayout") {
+      if #available(iOS 27.1, *) { return true }
+      return false
+    }
+    View(SystemBarLayoutView.self) {
+      Events("onBarLayout")
+    }
     Function("isHardwareKeyboardConnected") {
       GCKeyboard.coalesced != nil
     }

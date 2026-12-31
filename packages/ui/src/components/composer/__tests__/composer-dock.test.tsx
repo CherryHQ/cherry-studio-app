@@ -1140,7 +1140,7 @@ describe('Composer.Dock', () => {
     expect(boundaryView().props.collapsable).toBe(false);
     expect(boundaryView().props.className).toBe('w-full items-center');
     expect(innerView().props.className).toBe('w-full items-center');
-    expect(innerView().props.style).toEqual({ transform: [{ translateY: 0 }] });
+    expect(innerView().props.style).toEqual({ opacity: 1, transform: [{ translateY: 0 }] });
 
     dockLift.set(200);
     mockKeyboardProgress = 1;
@@ -1148,7 +1148,7 @@ describe('Composer.Dock', () => {
 
     expect(outerView().props.style).toEqual({ paddingBottom: 120 });
     expect(outerView().props.style).not.toHaveProperty('transform');
-    expect(innerView().props.style).toEqual({ transform: [{ translateY: -100 }] });
+    expect(innerView().props.style).toEqual({ opacity: 1, transform: [{ translateY: -100 }] });
   });
 
   it('keeps the expandable collapse backdrop transparent without bg-scrim and collapses on press', () => {

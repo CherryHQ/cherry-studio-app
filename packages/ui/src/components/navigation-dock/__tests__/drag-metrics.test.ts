@@ -60,6 +60,15 @@ describe('resolveDragMetrics', () => {
     expect(resolveDragMetrics(rail, 1, 'more', x, y, 'vertical', false).overDock).toBe(overDock);
   });
 
+  it.each([17, 69, 125, 126])('mirrors hit and unpin thresholds for a left rail at x=%i', (x) => {
+    const leftRail = { ...rail, x: 17 };
+    for (const source of ['more', 'dock'] as const) {
+      expect(resolveDragMetrics(leftRail, 2, source, x, 576, 'vertical-left', true)).toEqual(
+        resolveDragMetrics(rail, 2, source, 466 - x, 576, 'vertical', true),
+      );
+    }
+  });
+
   it('uses vertical positions for rail insertion and reorder slots', () => {
     const positions = [525, 575, 577, 625];
     const slots = (source: 'dock' | 'more') =>
