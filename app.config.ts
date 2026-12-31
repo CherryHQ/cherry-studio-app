@@ -105,6 +105,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       '@preeternal/react-native-file-hash',
       '@siteed/sherpa-onnx.rn',
       './plugins/withDiagnostics',
+      './plugins/withWorkspaceRunner',
       './plugins/withCloudSigning',
       ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',

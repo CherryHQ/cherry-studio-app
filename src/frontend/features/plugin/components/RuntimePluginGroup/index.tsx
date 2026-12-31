@@ -50,7 +50,7 @@ export function RuntimePluginGroup() {
       if (!digest) throw new RuntimePluginError('unavailable');
       const selected = await runtime.selected(signal);
       const pin = selected?.catalog ?? digest;
-      const entries = await runtime.readCatalog(pin, 'download', signal);
+      const entries = await runtime.readCatalog(pin, signal);
       const repair = selected
         ? (await runtime.preview(selected, signal)).status !== 'ready'
         : false;
@@ -71,10 +71,16 @@ export function RuntimePluginGroup() {
         };
         const plan = await runtime.preview(selected, signal);
         if (!isCurrent()) return;
+        const additions = current.repair
+          ? plan.releases
+          : plan.releases.filter(
+              (release) =>
+                !previous.some((p) => p.id === release.id && p.version === release.version),
+            );
         const approved = await new Promise<boolean>((resolve) => {
           alert.confirm({
             title: t('plugins.runtime.confirm', {
-              tools: plan.releases.map((p) => names.get(p.id) ?? p.id).join(' + '),
+              tools: additions.map((p) => names.get(p.id) ?? p.id).join(' + '),
               size: formatByteSize(plan.downloadBytes, format),
             }),
             confirmLabel: t(current.repair ? 'plugins.runtime.repair' : 'plugins.runtime.install'),

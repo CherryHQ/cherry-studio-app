@@ -18,6 +18,11 @@ catalog, language runtime or dependency archive is vendored here.
   The app supplies the channel identity, private root and fingerprint. Catalog or project files
   cannot add trusted host scripts. Never publish local validation pins.
 
+The config plugin embeds the same approved catalogs, host scripts, kernels and root
+images in both apps. Android materializes missing or damaged files from the APK for
+random access. iOS reads the signed bundle directly. The app keeps writable project
+disks, tool installations and selections outside these resources.
+
 ## Authenticated host artifact
 
 The producer works outside Metro and the app dependency graph. Use reviewed, extracted
@@ -38,6 +43,7 @@ are resolved separately at install time.
 ```sh
 node --experimental-wasm-jspi scripts/bundleRuntimeHost.mjs "$TOOLS" "$INPUT"
 pnpm exec tsx scripts/stageRuntimePlugins.ts "$INPUT" "$OUTPUT"
+export CHERRY_RUNTIME_ASSETS="$OUTPUT"
 export CHERRY_RUNTIME_CHANNEL="$(cat "$OUTPUT/workspace-runner.json")"
 ```
 
