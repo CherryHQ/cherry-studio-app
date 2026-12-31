@@ -138,7 +138,7 @@ test('only a live, shared page grants same-origin opens to its own turn', async 
   expect(access()).toBeUndefined();
   await open();
   expect(access('https://EXAMPLE.org:443/other?q=1')).toBe('granted');
-  expect(access('https://login.example.org')).toHaveProperty('block');
+  expect(access('https://login.example.org')).toBeUndefined();
   expect(access('https://example.org:8443')).toHaveProperty('block');
   expect(access('https://example.org@other.org')).toHaveProperty('block');
   expect(runtime.checkOpenAccess('other', 'turn', site)).toBeUndefined();
@@ -151,8 +151,44 @@ test('only a live, shared page grants same-origin opens to its own turn', async 
   await open();
   await open();
   expect(access()).toHaveProperty('block');
+  expect(access('https://login.example.org')).toHaveProperty('block');
   runtime.finish('session', 'turn');
   expect(access()).toBeUndefined();
+});
+
+test('tracks per-tab origins across multi-origin opens and tab switches without cross-granting', async () => {
+  const { runtime, driver } = fixture();
+  const other = 'https://other.org';
+  await runtime.open(scope, site, 'Browse news');
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toBe('granted');
+  expect(runtime.checkOpenAccess('session', 'turn', other)).toBeUndefined();
+
+  driver.evaluate.mockRejectedValueOnce(new Error('No document'));
+  await expect(runtime.open(scope, `${other}/draft`, 'Read draft')).rejects.toThrow('No document');
+  expect(runtime.checkOpenAccess('session', 'turn', other)).toBeUndefined();
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toBe('granted');
+
+  await runtime.open(scope, `${other}/article`, 'Read article');
+  expect(runtime.activity('session')).toMatchObject({
+    site: other,
+    purpose: 'Browse news',
+    tabIds: [
+      driver.open.mock.calls[0][0],
+      driver.open.mock.calls[1][0],
+      driver.open.mock.calls[2][0],
+    ],
+  });
+  expect(runtime.checkOpenAccess('session', 'turn', other)).toBe('granted');
+  expect(runtime.checkOpenAccess('session', 'turn', site)).toBe('granted');
+  expect(runtime.checkOpenAccess('session', 'turn', 'https://third.org')).toBeUndefined();
+  expect(driver.evaluate.mock.calls[2][1]).toContain(`"origin":"${other}"`);
+
+  await runtime.use(scope, { action: 'switch', tab: 1 });
+  expect(runtime.activity('session')).toMatchObject({
+    site,
+    tabId: driver.open.mock.calls[0][0],
+  });
+  expect(driver.evaluate.mock.calls[3][1]).toContain(`"origin":"${site}"`);
 });
 
 test('the opening purpose stays with the task across tabs and manual control', async () => {
@@ -187,9 +223,7 @@ test('a new chat and a new runtime reuse the app store without inheriting a live
   expect(driver.open.mock.calls[1][0]).not.toBe(tab);
   expect(driver.open.mock.calls[1][2]).toBe(store);
   expect(next.activity(scope.sessionId)).toBeNull();
-  await expect(next.open({ ...scope, sessionId: 'next' }, 'https://example.net')).rejects.toThrow(
-    'approved site',
-  );
+  expect(next.checkOpenAccess('next', 'turn', 'https://example.net')).toBeUndefined();
   const id = 'abdcf191-e304-4fcd-b9d2-a5d88c6b1bc4';
   jest.mocked(getActiveProfile).mockReturnValue({
     id,
@@ -1212,14 +1246,116 @@ test('a regular text field and an account action are not search or browsing cont
     { ...pageNode('Comment'), tagName: 'INPUT', type: 'text' },
     { ...pageNode('关注'), tagName: 'BUTTON', type: 'button', click: jest.fn() },
     { ...pageNode('搜索'), tagName: 'BUTTON', type: 'submit', form: {}, click: jest.fn() },
-    { ...visibleLink(), origin: 'https://other.org', href: 'https://other.org/post' },
+    {
+      ...visibleLink(),
+      origin: 'https://other.org',
+      href: 'https://other.org/file.pdf',
+      hasAttribute: (name: string) => name === 'download',
+    },
   ]) {
     const page = runInNewContext(
       pageScript(site, { action: 'read' }, 'first'),
       pageContext([node]),
     );
-    expect(page.elements[0].actions).toEqual([]);
+    expect(page.elements[0]).toMatchObject({ actions: [], reason: 'unsupported' });
   }
+  const external = {
+    ...visibleLink(),
+    origin: 'https://other.org',
+    href: 'https://other.org/post',
+  };
+  const page = runInNewContext(
+    pageScript(site, { action: 'read' }, 'first'),
+    pageContext([external]),
+  );
+  expect(page.elements[0]).toMatchObject({
+    actions: [],
+    reason: 'cross_origin',
+    href: 'https://other.org/post',
+  });
+});
+
+test('clicking a cross-origin link returns cross_origin immediately without retrying, while scroll reports unsupported', async () => {
+  const { runtime, driver, open } = fixture();
+  driver.evaluate.mockImplementationOnce(
+    respond({
+      elements: [
+        {
+          ref: 0,
+          role: 'link',
+          label: 'External article',
+          href: 'https://other.org/post',
+          actions: [],
+          reason: 'cross_origin',
+        },
+      ],
+    }),
+  );
+  const first = await open();
+  if (first.kind !== 'page') throw new Error('No page');
+  await expect(
+    runtime.use(scope, { action: 'click', ref: 0, revision: first.revision }),
+  ).resolves.toEqual({
+    kind: 'unavailable',
+    reason: 'cross_origin',
+    actions: [],
+  });
+  await expect(
+    runtime.use(scope, { action: 'scroll', direction: 'down', ref: 0, revision: first.revision }),
+  ).resolves.toEqual({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: [],
+  });
+  expect(driver.evaluate).toHaveBeenCalledTimes(1);
+});
+
+test('a cross-origin link card remains readable while reporting cross_origin on click and unsupported on scroll', () => {
+  const card = {
+    ...visibleLink(),
+    origin: 'https://other.org',
+    href: 'https://other.org/post',
+    matches: (selector: string) =>
+      selector.startsWith('a[href]') || selector.includes('[data-article-id]'),
+    getAttribute: (key: string) =>
+      key === 'data-article-id' ? 'post-1' : key === 'aria-label' ? 'External card' : null,
+    contains: () => true,
+    querySelectorAll: () => [],
+  };
+  const context = pageContext([card]);
+  const initial = runInNewContext(pageScript(site, { action: 'read' }, 'first'), context);
+  expect(initial.elements[0]).toMatchObject({
+    ref: 0,
+    actions: ['read'],
+    reason: 'cross_origin',
+    href: 'https://other.org/post',
+  });
+  expect(
+    runInNewContext(
+      pageScript(site, { action: 'click', ref: 0, revision: 'first' }, 'c1'),
+      context,
+    ),
+  ).toEqual({
+    kind: 'unavailable',
+    reason: 'cross_origin',
+    actions: ['read'],
+  });
+  expect(
+    runInNewContext(
+      pageScript(site, { action: 'scroll', direction: 'down', ref: 0, revision: 'first' }, 's1'),
+      context,
+    ),
+  ).toEqual({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: ['read'],
+  });
+  expect(
+    runInNewContext(pageScript(site, { action: 'read', ref: 0, revision: 'first' }, 'r1'), context),
+  ).toMatchObject({
+    kind: 'page',
+    revision: 'r1',
+  });
 });
 
 test.each([

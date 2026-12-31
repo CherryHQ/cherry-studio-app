@@ -154,8 +154,9 @@ function BrowserPanel({
   command: (action: 'take' | 'resume', viewport?: BrowserViewport) => void;
 }) {
   const { t, format } = useI18n();
-  const [host, setHost] = useState<string>();
+  const [host, setHost] = useState<{ tabId: string; value: string }>();
   const { tabId, tabIds, control } = activity;
+  const activeHost = host?.tabId === tabId ? host.value : undefined;
   const position =
     tabIds.length > 1
       ? `${format.number(tabIds.indexOf(tabId) + 1)}/${format.number(tabIds.length)}`
@@ -167,7 +168,9 @@ function BrowserPanel({
       onClose={onClose}
       size="full"
       avoidKeyboard
-      title={[control === 'user' && host ? host : location, position].filter(Boolean).join('  ·  ')}
+      title={[control === 'user' && activeHost ? activeHost : location, position]
+        .filter(Boolean)
+        .join('  ·  ')}
       closeAction={{ accessibilityLabel: t('common.close') }}
       testID="browser-panel"
     >
@@ -192,7 +195,7 @@ function BrowserPanel({
           <BrowserSurface
             key={tabId}
             tabId={tabId}
-            onHostChange={({ nativeEvent }) => setHost(nativeEvent.host)}
+            onHostChange={({ nativeEvent }) => setHost({ tabId, value: nativeEvent.host })}
           />
         </WebSurface.Stage>
       ) : null}

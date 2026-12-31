@@ -331,3 +331,43 @@ test.each([
   expect(use).toHaveBeenCalledTimes(1);
   expect(result.modelValue).toMatchObject(outcome);
 });
+
+test('adds actionable hints for cross-origin clicks and non-scrollable ref scrolls', async () => {
+  const use = jest
+    .fn()
+    .mockResolvedValueOnce({ kind: 'unavailable', reason: 'cross_origin', actions: [] })
+    .mockResolvedValueOnce({ kind: 'unavailable', reason: 'unsupported', actions: ['read'] })
+    .mockResolvedValueOnce({ kind: 'unavailable', reason: 'unsupported', actions: [] });
+  const [, tool] = createBrowserTools({ ...browser, use }, 'chat', false);
+
+  const crossOrigin = await tool.execute({
+    ...call,
+    input: { command: { action: 'click', ref: 0, revision: 'r1' } },
+  });
+  expect(crossOrigin.modelValue).toMatchObject({
+    kind: 'unavailable',
+    reason: 'cross_origin',
+    next: expect.stringContaining('If an href is listed'),
+  });
+
+  const wrongScroll = await tool.execute({
+    ...call,
+    input: { command: { action: 'scroll', direction: 'down', ref: 0, revision: 'r1' } },
+  });
+  expect(wrongScroll.modelValue).toMatchObject({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: ['read'],
+    next: expect.stringContaining('Omit ref and revision'),
+  });
+
+  const unsupportedClick = await tool.execute({
+    ...call,
+    input: { command: { action: 'click', ref: 1, revision: 'r1' } },
+  });
+  expect(unsupportedClick.modelValue).toEqual({
+    kind: 'unavailable',
+    reason: 'unsupported',
+    actions: [],
+  });
+});

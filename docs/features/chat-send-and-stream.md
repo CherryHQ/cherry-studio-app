@@ -61,7 +61,9 @@ translates messages, and responds to agent tool/user-question sheets.
 
 - In default mode, the opening prompt names the website and purpose. After a successful open,
   additional tabs at the same origin in that turn need no new approval. A new turn asks again.
-  Automatic approval skips the opening prompt. Both modes keep the task to one origin and four tabs.
+  Opening another origin in the same turn asks for approval again in default mode; automatic
+  approval skips the opening prompt. Both modes keep each tab bound to its own origin, up to four
+  tabs per turn.
 - A simple same-origin search can open results without handing over the page. Signing in and
   submitting other forms still require user control.
 - Watch `testID:browser-activity` inside the current assistant reply. Scrolling, navigating and

@@ -1,2 +1,2 @@
 export { BrowserRuntime } from './BrowserRuntime';
-export { browserAction } from './page';
+export { browserAction, type BrowserAction } from './page';

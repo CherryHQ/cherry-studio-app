@@ -211,10 +211,11 @@ the provider's `codemode` name for JavaScript.
 When browsing is allowed, `browser_open` is available directly to the model. In default mode the first open asks
 to browse the site for this turn, including visible text from signed-in pages. Automatic approval
 allows that open without asking. The app profile retains website data across chats. Only a live
-browser task that has returned a page can authorize further opens in the same Session and turn,
-at the same origin. The runtime checks access before prompting and again at execution. It blocks
-other origins and a fifth tab before prompting. Stopping ends access for the turn. Finishing the
-turn closes the tabs, and restoring a transcript cannot grant access.
+browser task that has returned a page at an origin can authorize further opens in the same Session
+and turn at that origin. Opening another origin requires its own approval in default mode. The
+runtime checks access before prompting and again at execution, blocking a fifth tab before
+prompting. Each tab remains bound to its own approved origin. Stopping ends access for the turn.
+Finishing the turn closes the tabs, and restoring a transcript cannot grant access.
 
 The opening call can include an initial scroll and transfer of control. A successful open offers
 `browser_use` for further actions. A failed open, a denial or page content cannot offer it.
@@ -238,13 +239,16 @@ programmatic events cannot satisfy a site that requires a trusted user gesture. 
 text nor dispatching an event proves that a search succeeded.
 
 If a target moves, becomes disabled or is briefly covered, the runtime waits a bounded time
-before dispatch. A replaced node or changed destination requires a fresh read. An unavailable
+before dispatch. A replaced node or changed destination requires a fresh read. Cross-origin HTTPS
+links report `reason: "cross_origin"` rather than `click`; when an `href` is listed, the model can
+open it via `browser_open` or read public text via `web_fetch`. An unavailable
 action returns its reason and any offered alternatives while the agent keeps control. Only an
 explicit handover or a sensitive screen pauses for user control. A scroll can target the window
-or a listed scroll region. Text waits check the requested condition independently of unrelated
+(omitting `ref` and `revision`) or a listed scroll region. Text waits check the requested condition independently of unrelated
 progress indicators. The runtime observes each result with bounded reads. A new revision
 alone does not prove a change. Explicit reads include the entire requested view even if a previous
-observation suppressed duplicate text. `browser_capture` requires a separate in-app approval for
+observation suppressed duplicate text. Browser tools are model-only and execute sequentially.
+`browser_capture` requires a separate in-app approval for
 each screenshot, even in automatic mode. Read again before targeting elements after capture.
 
 The pending reply for the active Session and turn shows the live native tab. Opening the preview
