@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { randomUUID } from 'expo-crypto';
+import { File } from 'expo-file-system';
 
 import { getRuntimeDevice, type Installation } from '..';
 import { catalogPin, directory } from '../../__tests__/_files';
@@ -18,6 +19,25 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
 jest.mock('expo-crypto', () => ({ randomUUID: jest.fn() }));
+const mockProfiles = new Map<string, string>();
+jest.mock('expo-file-system', () => ({
+  Paths: { document: { uri: 'file:///documents/' }, cache: 'cache' },
+  File: class {
+    readonly name: string;
+    constructor(_parent: string, name: string) {
+      this.name = name;
+    }
+    get size() {
+      return mockProfiles.get(this.name)?.length ?? 0;
+    }
+    async text() {
+      return mockProfiles.get(this.name);
+    }
+    async write(value: string) {
+      mockProfiles.set(this.name, value);
+    }
+  },
+}));
 jest.mock('@/shared/data/activeProfile', () => ({ getActiveProfile: () => ({ id: mockProfile }) }));
 jest.mock('@/backend/data/storage/storagePaths', () => ({
   getStorageBoot: () => ({ storageId: mockStorage }),
@@ -60,6 +80,7 @@ const binding = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockProfiles.clear();
   mockProfile = 'local';
   mockStorage = 'legacy';
   mockPlatform = 'ios';
@@ -67,16 +88,118 @@ beforeEach(() => {
   jest.mocked(randomUUID).mockReturnValue('b224cca3-7438-4aa7-86b4-9ff8e33ed988');
 });
 
+test.each(['ios', 'android'])(
+  '%s keeps hot profiles out of command results, probes and other stores',
+  async (platform) => {
+    mockPlatform = platform;
+    const host = platform === 'ios' ? 'ios-jsc' : 'android-v8';
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({
+      ...binding,
+      configuration: () => ({ ...config, environmentVersion: 1, host }),
+      memoryInfo: () => ({ availableMiB: 2048 }),
+    });
+    const job = { project: installation.key, kind: 'run' as const, argv: ['id'] };
+    const result = { exitCode: 0, stdout: 'ok', stderr: '' };
+    const success = {
+      ...result,
+      hotspots: '44,55',
+      lifecycle: { kernel: 'started', restart: 'memory' } as const,
+    };
+    execute.mockResolvedValueOnce(success);
+    const first = getRuntimeDevice()!;
+    expect(await first.engine.execute(installation, job, signal)).toEqual(result);
+    const path = `workspace-jit-v1-${first.directory.split('/').at(-1)}`;
+    expect(mockProfiles.get(path)).toBe(success.hotspots);
+    const next = getRuntimeDevice()!;
+    const failure = { ...result, exitCode: 1, hotspots: '66' };
+    execute.mockResolvedValueOnce(failure);
+    await next.engine.execute(installation, job, signal);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ hotspots: '44,55' }),
+      expect.any(Object),
+    );
+    expect(mockProfiles.get(path)).toBe(success.hotspots);
+    await next.engine.probe(installation, signal);
+    expect(probe).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.not.objectContaining({ hotspots: expect.anything() }),
+    );
+    mockStorage = 'second';
+    await getRuntimeDevice()!.engine.execute(installation, job, signal);
+    expect(execute).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.not.objectContaining({ hotspots: expect.anything() }),
+      expect.any(Object),
+    );
+  },
+);
+
+test('eviction and failed profile writes cannot prevent execution or lose the result', async () => {
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    configuration: () => ({ ...config, environmentVersion: 1 }),
+    memoryInfo: () => ({ availableMiB: 2048 }),
+  });
+  const { engine, directory } = getRuntimeDevice()!;
+  mockProfiles.set(`workspace-jit-v1-${directory.split('/').at(-1)}`, '14');
+  jest.spyOn(File.prototype, 'text').mockRejectedValueOnce(new Error('evicted'));
+  jest.spyOn(File.prototype, 'write').mockRejectedValueOnce(new Error('full'));
+  const output = { exitCode: 0, stdout: 'ok', stderr: '' };
+  const response = { ...output, hotspots: '15' };
+  execute.mockResolvedValueOnce(response);
+  await expect(
+    engine.execute(installation, { kind: 'extend', project: installation.key }, signal),
+  ).resolves.toEqual(output);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(File.prototype.write).toHaveBeenCalledWith('15');
+  jest.restoreAllMocks();
+});
+
+test('only commands and package installs sample headroom independently of disk identity', async () => {
+  const memory = { availableMiB: 3160 };
+  const memoryInfo = jest.fn(() => memory);
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    configuration: () => ({ ...config, environmentVersion: 1 }),
+    memoryInfo,
+  });
+  const { engine } = getRuntimeDevice()!;
+  await engine.prepare({ ...installation, releases: installation.releases.slice(0, 1) }, signal);
+  await engine.probe(installation, signal);
+  expect(memoryInfo).not.toHaveBeenCalled();
+  await engine.prepare(installation, signal);
+  expect(prepare).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ key: installation.key, memory }),
+  );
+  const extension = { kind: 'extend' as const, project: installation.key };
+  await engine.execute(installation, extension, signal);
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ key: installation.key, memory }),
+    extension,
+  );
+  memoryInfo.mockReturnValue({ availableMiB: 0 });
+  const job = { project: installation.key, kind: 'run' as const, argv: ['id'] };
+  await engine.execute(installation, job, signal);
+  expect(execute).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.objectContaining({ key: installation.key, memory: { availableMiB: 0 } }),
+    expect.objectContaining(job),
+  );
+});
+
 test('only updated clients opt into the shared online root environment', async () => {
   const operation = {
     kind: 'run' as const,
     project: installation.key,
     argv: ['id'],
-    files: [],
-    mount: { entries: [], sources: [], writable: false },
+    mount: { entries: [], sources: [] },
   };
   const older = getRuntimeDevice()!.engine;
   expect(older.sharedLinux).toBe(false);
+  expect(older.verifiesImages).toBe(false);
   await expect(older.execute(installation, operation, signal)).rejects.toMatchObject({
     code: 'unavailable',
   });
@@ -87,9 +210,17 @@ test('only updated clients opt into the shared online root environment', async (
   });
   const current = getRuntimeDevice()!.engine;
   expect(current.sharedLinux).toBe(true);
+  expect(current.projectFiles).toBe(false);
+  jest.mocked(requireOptionalNativeModule).mockReturnValue({
+    ...binding,
+    configuration: () => ({ ...config, environmentVersion: 1, projectProtocol: 2 }),
+  });
+  expect(getRuntimeDevice()!.engine.projectFiles).toBe(true);
   await current.execute(installation, operation, signal);
   expect(execute).toHaveBeenCalledWith(expect.any(String), expect.any(Object), {
     ...operation,
+    mount: { ...operation.mount, writable: true },
+    files: [],
     environmentVersion: 1,
   });
 });
@@ -185,6 +316,52 @@ test.each([
     expect(JSON.stringify([prepare.mock.calls, probe.mock.calls])).not.toMatch(
       /file:|private|secret|https:/,
     );
+  },
+);
+
+test.each([
+  ['android', 'android-v8'],
+  ['ios', 'ios-jsc'],
+])(
+  '%s sends only document-relative keys and preserves source slots across stores',
+  async (platform, host) => {
+    mockPlatform = platform;
+    jest.mocked(requireOptionalNativeModule).mockReturnValue({
+      ...binding,
+      configuration: () => ({
+        ...config,
+        host,
+        environmentVersion: 1,
+        projectProtocol: 3,
+        verifiesImages: true,
+      }),
+    });
+    const { engine } = getRuntimeDevice()!;
+    const relative = 'profiles/one/stores/two/Data/Files/b224cca3-7438-4aa7-86b4-9ff8e33ed988.';
+    const sources = ['', 'file:///documents/' + relative + '%E5%9B%BE'];
+    const operation = {
+      kind: 'run' as const,
+      argv: ['cat', 'out/item.图'],
+      project: installation.key,
+      mount: { entries: [{ path: 'out' }, { path: 'out/item.图', size: 4 }], sources },
+    };
+    expect(engine.projectFiles).toBe(true);
+    expect(engine.verifiesImages).toBe(true);
+    await engine.execute(installation, operation, signal);
+    expect(execute).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(Object),
+      expect.objectContaining({
+        mount: { ...operation.mount, writable: true, sources: ['', relative + '图'] },
+      }),
+    );
+    for (const other of ['file:///documents-other/', 'file:///documents/%2e%2e/']) {
+      sources[1] = other + relative + 'bin';
+      await expect(engine.execute(installation, operation, signal)).rejects.toMatchObject({
+        code: 'invalid',
+      });
+    }
+    expect(execute).toHaveBeenCalledTimes(1);
   },
 );
 

@@ -41,6 +41,17 @@ export function createOverlay(system, project, systemDigest) {
   let identity;
   let generation;
   let cursor = project.length;
+  let dirty = !cursor;
+  function footer(entries, write) {
+    const index = encoder.encode(
+      JSON.stringify({ format: 1, identity, systemDigest, gen: generation, entries: [...entries] }),
+    );
+    const size = new Uint8Array(4);
+    new DataView(size.buffer).setUint32(0, index.length, true);
+    write(index);
+    write(size);
+  }
+
   function append(bytes) {
     project.write(cursor, bytes);
     cursor += bytes.length;
@@ -64,6 +75,8 @@ export function createOverlay(system, project, systemDigest) {
       return { keys, initialized: true, gen: generation };
     },
     async getBlocks(keys) {
+      const pending = project.whenActive?.();
+      if (pending) await pending;
       const result = new Map();
       for (let i = 0; i < keys.length;) {
         const key = keys[i];
@@ -91,6 +104,8 @@ export function createOverlay(system, project, systemDigest) {
       return result;
     },
     async save(puts, deletes, meta) {
+      const pending = project.whenActive?.();
+      if (pending) await pending;
       // Keep the existing block map visible until the entire batch has been written.
       // Cloning it on every flush scales with installed disk size instead of dirty bytes.
       const data = puts.filter(([, bytes]) => bytes.length).sort(([a], [b]) => a - b);
@@ -111,6 +126,7 @@ export function createOverlay(system, project, systemDigest) {
       }
       for (const [key, bytes] of puts) if (!bytes.length) changes.set(key, -1);
       for (const [j, [key]] of data.entries()) changes.set(key, start + j * blockSize);
+      if (puts.length || deletes.length || (meta?.gen ?? generation) !== generation) dirty = true;
       generation = meta?.gen ?? generation;
     },
     async clear() {
@@ -118,20 +134,41 @@ export function createOverlay(system, project, systemDigest) {
     },
     // Close this checkpoint. The native owner publishes it only after a successful durable write.
     finish() {
-      const index = encoder.encode(
-        JSON.stringify({
-          format: 1,
-          identity,
-          systemDigest,
-          gen: generation,
-          entries: [...changes],
-        }),
-      );
-      append(index);
-      const size = new Uint8Array(4);
-      new DataView(size.buffer).setUint32(0, index.length, true);
-      append(size);
+      if (dirty) {
+        footer(changes, append);
+        dirty = false;
+      }
       return cursor;
+    },
+    // Never overwrite a committed block. Repack only when at least half the journal
+    // is obsolete, with enough slack to amortize small repeated syncs.
+    compact(write) {
+      if (cursor < 16 * 1024 * 1024) return;
+      let live = 0;
+      for (const offset of changes.values()) if (offset != null && offset >= 0) live += blockSize;
+      if (live * 2 >= cursor) return;
+      const ranges = [...changes]
+        .filter(([, offset]) => offset != null && offset >= 0)
+        .sort((a, b) => a[1] - b[1]);
+      const packed = new Map(changes);
+      let length = 0;
+      function emit(bytes) {
+        write(length, bytes);
+        length += bytes.length;
+      }
+      for (let i = 0; i < ranges.length;) {
+        const start = ranges[i][1];
+        let count = 1;
+        while (count < batchSize && ranges[i + count]?.[1] === start + count * blockSize) count++;
+        for (let j = 0; j < count; j++) packed.set(ranges[i + j][0], length + j * blockSize);
+        emit(read(project, start, count * blockSize));
+        i += count;
+      }
+      footer(packed, emit);
+      // The warm VM may resume only if native opens this exact published cursor.
+      changes = packed;
+      cursor = length;
+      return length;
     },
   };
 }

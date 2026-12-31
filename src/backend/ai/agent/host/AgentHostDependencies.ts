@@ -289,9 +289,9 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
 
   private voice: VoiceModule | undefined;
 
-  private projects: ProjectRunner | undefined;
-  configureProjects(projects: ProjectRunner): void {
-    this.projects = projects;
+  private resolveProjects: (() => ProjectRunner) | undefined;
+  configureProjects(resolve: () => ProjectRunner): void {
+    this.resolveProjects = resolve;
     this.lazyTools = undefined;
   }
 
@@ -301,6 +301,7 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   }
 
   get tools(): SystemCapabilitySource {
+    const resolveProjects = this.resolveProjects;
     return (this.lazyTools ??= createSystemCapabilitySource({
       agentConfiguration: {
         avatars: createAgentAvatars({ agents: agentService, images: agentAvatarImages }),
@@ -309,7 +310,9 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
         files: fileContent,
       },
       voice: this.voice,
-      projects: this.projects,
+      get projects() {
+        return resolveProjects?.();
+      },
       ai: this.aiService,
       model: modelService,
       preference: this.preferenceService,

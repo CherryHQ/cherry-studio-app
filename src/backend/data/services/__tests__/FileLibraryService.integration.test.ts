@@ -92,6 +92,68 @@ describe('file library folders, versions, and workspaces', () => {
     validate();
   });
 
+  it('preserves history, Linux attributes and Trash across a coupled project commit', async () => {
+    const root = await library.createFolder(null, 'Project');
+    const src = await library.createFolder(root.id, 'src');
+    const dist = await library.createFolder(root.id, 'dist');
+    await create(1, { folderId: src.id });
+    await create(2, { folderId: dist.id });
+    const tree = await library.workspaceTree(root.id);
+    await library.publishWorkspace(
+      tree,
+      [],
+      [write('lib/build', 3), write('link', 4)],
+      undefined,
+      [
+        { op: 'move', from: 'src', path: 'lib' },
+        { op: 'move', from: 'src/Notes.md', path: 'lib/build' },
+        { op: 'trash', path: 'dist' },
+        { op: 'trash', path: 'dist/Notes.md' },
+        { op: 'attributes', path: 'lib/build', mode: 0o755 },
+        { op: 'attributes', path: 'link', mode: 0o777, target: 'lib/build' },
+      ],
+      id(97),
+    );
+    expect(await library.hasWorkspacePublication(id(97))).toBe(true);
+    const next = await library.workspaceTree(root.id);
+    expect(next.folders.get('lib')).toBe(src.id);
+    expect(next.folders.has('dist')).toBe(false);
+    expect(next.files.get('lib/build')?.libraryFileId).toBe(
+      tree.files.get('src/Notes.md')?.libraryFileId,
+    );
+    expect(next.attributes.get('lib/build')).toEqual({ mode: 0o755 });
+    expect(next.attributes.get('link')).toEqual({ mode: 0o777, target: 'lib/build' });
+    expect((await library.list({ folderId: src.id })).items[0]?.versionCount).toBe(2);
+    await library.restore('folder', dist.id);
+    expect((await library.workspaceTree(root.id)).files.get('dist/Notes.md')?.id).toBe(id(2));
+    validate();
+  });
+
+  it('does not move or trash concurrent files or record a commit on conflict', async () => {
+    const root = await library.createFolder(null, 'Project');
+    const src = await library.createFolder(root.id, 'src');
+    const tree = await library.workspaceTree(root.id);
+    await create(1, { folderId: src.id });
+    await expect(
+      library.publishWorkspace(tree, [], [], undefined, [{ op: 'trash', path: 'src' }], id(98)),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await library.hasWorkspacePublication(id(98))).toBe(false);
+    const next = await library.workspaceTree(root.id);
+    expect(next.files.get('src/Notes.md')?.id).toBe(id(1));
+    await expect(
+      library.publishWorkspace(
+        next,
+        ['OUT'],
+        [],
+        undefined,
+        [{ op: 'move', from: 'src/Notes.md', path: 'out' }],
+        id(99),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await library.hasWorkspacePublication(id(99))).toBe(false);
+    validate();
+  });
+
   it('rolls back all writes and directories if an editor wins the version race', async () => {
     const root = await library.createFolder(null, 'Project');
     await create(1, { folderId: root.id });

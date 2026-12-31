@@ -1,3 +1,4 @@
+import Darwin
 import ExpoModulesCore
 import Foundation
 import UIKit
@@ -11,6 +12,20 @@ public final class WorkspaceRunnerModule: Module {
 
     Function("configuration") { () -> [String: Any]? in
       WorkspaceSession()?.configuration
+    }
+    Function("memoryInfo") { () -> [String: Int] in
+      var sample = ["availableMiB": Int(os_proc_available_memory()) >> 20]
+      // Measure the full client separately from the headroom used for VM admission.
+      var info = task_vm_info_data_t()
+      let capacity = MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size
+      var count = mach_msg_type_number_t(capacity)
+      let status = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: capacity) {
+          task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+      }
+      if status == KERN_SUCCESS { sample["footprintMiB"] = Int(info.phys_footprint >> 20) }
+      return sample
     }
     AsyncFunction("prepare") { (id: String, installation: [String: Any], promise: Promise) in
       self.worker.launch(id, "prepare", installation, nil, promise)
@@ -26,7 +41,7 @@ public final class WorkspaceRunnerModule: Module {
     OnCreate {
       self.memoryObserver = NotificationCenter.default.addObserver(
         forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
-      ) { [weak self] _ in self?.worker.release() }
+      ) { [weak self] _ in self?.worker.release(reason: "memory") }
     }
     OnDestroy {
       if let observer = self.memoryObserver { NotificationCenter.default.removeObserver(observer) }
@@ -51,6 +66,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
   private var request: Request?
   private var cancelledBeforeStart: String?
   private var releaseWhenIdle = false
+  private var lastRelease: String?
   private var disposed = false
 
   func cancel(_ id: String) {
@@ -59,7 +75,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
     if request?.id == id { thread?.cancel() } else { cancelledBeforeStart = id }
   }
 
-  func release(dispose: Bool = false) {
+  func release(dispose: Bool = false, reason: String = "explicit") {
     lock.lock()
     defer { lock.unlock() }
     if dispose {
@@ -67,7 +83,9 @@ private final class WorkspaceWorker: @unchecked Sendable {
       thread?.cancel()
     }
     if thread != nil {
+      if releaseWhenIdle && reason == "memory" { return }
       releaseWhenIdle = true
+      lastRelease = reason
       lock.signal()
     }
   }
@@ -97,16 +115,30 @@ private final class WorkspaceWorker: @unchecked Sendable {
 
   private func serve() {
     var session: WorkspaceSession?
+    var checkpointDeadline: Date?
     while true {
       lock.lock()
-      while request == nil && !releaseWhenIdle { lock.wait() }
+      while request == nil && !releaseWhenIdle {
+        if let deadline = checkpointDeadline {
+          if !lock.wait(until: deadline) { break }
+        } else {
+          lock.wait()
+        }
+      }
       guard let job = request else {
         releaseWhenIdle = false
         thread = nil
         lock.unlock()
         return
       }
-      let discard = releaseWhenIdle
+      // Only the backend's post-publication checkpoint can use the outgoing
+      // realm. A new command, another warning or an explicit release wins.
+      let checkpoint = checkpointDeadline != nil && job.operation?["kind"] as? String == "snapshot"
+        && !(job.operation?["manager"] is String)
+      let discard = releaseWhenIdle || (checkpointDeadline != nil && !checkpoint)
+      checkpointDeadline = nil
+      let restart = lastRelease ?? (session?.canResume == true ? "checkpoint" : nil)
+      lastRelease = nil
       lock.unlock()
 
       // A release may race the next dispatch. Never resume the previous realm then.
@@ -115,12 +147,35 @@ private final class WorkspaceWorker: @unchecked Sendable {
         Result { () throws -> Any? in
           if session == nil { session = WorkspaceSession() }
           guard !Thread.current.isCancelled, let session else { throw WorkspaceError.unavailable }
-          return try session.run(job.mode, job.installation, job.operation)
+          let value = try session.run(job.mode, job.installation, job.operation)
+          if let restart, var output = value as? WorkspaceSession.Fields,
+             var lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,
+             lifecycle["kernel"] as? String != "resumed" {
+            lifecycle["restart"] = restart
+            output["lifecycle"] = lifecycle
+            return output
+          }
+          return value
         }
       }
       lock.lock()
       request = nil
-      let keep = !releaseWhenIdle && !Thread.current.isCancelled && session?.canResume == true
+      let reusable = !Thread.current.isCancelled && session?.canResume == true
+      if checkpoint && !releaseWhenIdle {
+        releaseWhenIdle = true
+        lastRelease = "memory"
+      }
+      // A transient warning during a long install can be gone by commit. Give
+      // the existing 1.5 s idle task one window to seal its new disk cursor,
+      // never start work from the warning handler or hold up the user result.
+      if reusable, releaseWhenIdle, lastRelease == "memory", !checkpoint,
+         case .success(let value) = result, let output = value as? WorkspaceSession.Fields,
+         let lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,
+         lifecycle["needsSnapshot"] as? Bool == true,
+         os_proc_available_memory() >= 384 * 1024 * 1024 {
+        checkpointDeadline = Date(timeIntervalSinceNow: 3)
+      }
+      let keep = reusable && (!releaseWhenIdle || checkpointDeadline != nil)
       releaseWhenIdle = false
       if !keep { thread = nil }
       lock.unlock()
@@ -129,6 +184,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
       case .failure: job.promise.reject("ERR_WORKSPACE_OPERATION", "Workspace operation failed")
       }
       if !keep { return }
+      session?.collectIdle()
     }
   }
 }

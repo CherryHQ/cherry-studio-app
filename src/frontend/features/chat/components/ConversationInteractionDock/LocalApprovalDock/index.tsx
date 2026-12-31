@@ -4,7 +4,6 @@ import { type ReactNode, useRef, useState } from 'react';
 
 import { useBackendModule } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
-import { canRememberWorkspaceApproval } from '@/shared/contracts/runtimePlugins';
 import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
 import {
@@ -12,7 +11,7 @@ import {
   type PendingToolApproval,
   type ToolApprovalRespondInput,
 } from '../../ToolApprovalContent';
-import { summarizeToolApproval } from '../dockPresentation';
+import { summarizeToolApproval, workspaceApprovalName } from '../dockPresentation';
 import { DockHeader, DockPreviewStrip } from '../InteractionDockContent';
 
 type ApprovalChoice = 'once' | 'session' | 'deny';
@@ -86,16 +85,24 @@ export function LocalApprovalDock({
   const isDesktopDispatch = currentApproval.toolName === 'desktop_dispatch_task';
   const workspaceInput =
     currentApproval.toolName === 'run_workspace' ? currentApproval.input : undefined;
-  const workspaceAction =
-    currentApproval.canRemember && canRememberWorkspaceApproval(workspaceInput)
-      ? workspaceInput.action
-      : undefined;
   const operation = workspaceInput && typeof workspaceInput === 'object' ? workspaceInput : null;
   const availability = operation ? runtime.availability() : undefined;
   const shared = availability?.status === 'supported' && availability.sharedLinux;
   const action = operation && 'action' in operation ? operation.action : undefined;
-  const workspace = operation && 'workspace' in operation ? operation.workspace : undefined;
-  const writesProject = workspace === 'write';
+  const projectName = workspaceApprovalName(currentApproval);
+  const attachments =
+    operation && 'attachments' in operation && Array.isArray(operation.attachments)
+      ? operation.attachments.filter((name) => typeof name === 'string').join(', ')
+      : undefined;
+  const workspaceAction =
+    currentApproval.canRemember && (action === 'run' || action === 'npm' || action === 'pip')
+      ? action
+      : undefined;
+  const writesProject =
+    action === 'run' &&
+    operation &&
+    'projectMounted' in operation &&
+    operation.projectMounted === true;
   const approveLabel =
     currentApproval.toolName === 'create_skill'
       ? t('skills.create.name')
@@ -137,13 +144,6 @@ export function LocalApprovalDock({
     const hints = [t('chat.tool.approval.linuxHint')];
     if (action === 'npm' || action === 'pip') hints.push(t('chat.tool.approval.installHint'));
     else if (writesProject) hints.push(t('chat.tool.approval.writeProjectHint'));
-    else if (
-      workspace !== 'private' &&
-      operation &&
-      !('inputs' in operation) &&
-      !('output' in operation)
-    )
-      hints.push(t('chat.tool.approval.readProjectHint'));
     scopeHint = hints.join(' ');
   } else if (workspaceAction) {
     scopeHint =
@@ -162,7 +162,7 @@ export function LocalApprovalDock({
         <ContentStack gap="control">
           <InteractionCard.Action
             disabled={!canDecide || !effectiveCanApprove}
-            label={workspaceAction || writesProject ? t('chat.tool.approval.once') : approveLabel}
+            label={workspaceAction ? t('chat.tool.approval.once') : approveLabel}
             loading={response.choice === 'once'}
             onPress={() => void submit('once')}
             testID="tool-approval-approve"
@@ -200,7 +200,7 @@ export function LocalApprovalDock({
               : undefined
           }
           onCollapse={onCollapse}
-          subtitle={subtitle}
+          subtitle={[projectName, attachments, subtitle].filter(Boolean).join(' · ') || undefined}
           title={title}
         />
       }

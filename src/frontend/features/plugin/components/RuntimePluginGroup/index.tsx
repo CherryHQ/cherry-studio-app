@@ -30,7 +30,7 @@ type Catalog = {
   digest: string;
   entries: readonly RuntimeCatalogEntry[];
   selected: RuntimeSelection | null;
-  repair: boolean;
+  repair: readonly string[];
 };
 
 export function RuntimePluginGroup() {
@@ -59,9 +59,11 @@ export function RuntimePluginGroup() {
       const selected = await runtime.selected(signal);
       const pin = selected?.catalog ?? digest;
       const entries = await runtime.readCatalog(pin, signal);
-      const repair = selected
-        ? (await runtime.preview(selected, signal)).status !== 'ready'
-        : false;
+      const plan = selected ? await runtime.preview(selected, signal) : null;
+      const repair =
+        plan && plan.status !== 'ready'
+          ? (plan.pendingTools ?? plan.releases.map((item) => item.id))
+          : [];
       return { digest: pin, entries, selected, repair };
     },
   });
@@ -79,19 +81,20 @@ export function RuntimePluginGroup() {
         };
         const plan = await runtime.preview(selected, signal);
         if (!isCurrent()) return;
-        const additions = current.repair
-          ? plan.releases
-          : plan.releases.filter(
-              (release) =>
-                !previous.some((p) => p.id === release.id && p.version === release.version),
-            );
+        const additions = plan.releases.filter(
+          (release) =>
+            current.repair.includes(release.id) ||
+            !previous.some((p) => p.id === release.id && p.version === release.version),
+        );
         const approved = await new Promise<boolean>((resolve) => {
           alert.confirm({
             title: t('plugins.runtime.confirm', {
               tools: additions.map((p) => names.get(p.id) ?? p.id).join(' + '),
               size: formatByteSize(plan.downloadBytes, format),
             }),
-            confirmLabel: t(current.repair ? 'plugins.runtime.repair' : 'plugins.runtime.install'),
+            confirmLabel: t(
+              current.repair.includes(id) ? 'plugins.runtime.repair' : 'plugins.runtime.install',
+            ),
             onConfirm: () => resolve(true),
             onCancel: () => resolve(false),
           });
@@ -154,7 +157,7 @@ export function RuntimePluginGroup() {
       {catalog &&
         rows?.map((entry) => {
           const installed = catalog.selected?.plugins.some((p) => p.id === entry.id);
-          const ready = installed && !catalog.repair;
+          const ready = installed && !catalog.repair.includes(entry.id);
           const busy = action.kind === entry.id;
           const label = names.get(entry.id) ?? entry.id;
           const status = busy

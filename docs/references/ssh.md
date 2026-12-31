@@ -40,7 +40,9 @@ stored only as plain text have no SSH display snapshot to restore.
 - `ssh_list_connections` is available through on-demand tool search in standard chats, including
   without a selected target. It reads saved connection names, enabled and host verification status,
   current AI permissions and the chat's selection. It does not connect to a server or select it.
-- `ssh_execute` and the five SSH file tools are also discovered on demand. Each turn captures the
+- A selected connection with AI command or read access offers `ssh_execute` immediately for remote
+  operations. The initial command schema and description omit the address, account, profile name
+  and directory. SSH file tools remain on demand. Each turn captures the
   selection identity and connection revision. The backend binds both to the tool and checks the current profile's
   AI permissions before loading credentials. It checks the live binding again before starting native
   work. Invalid parameters return structured `invalid-input` results.

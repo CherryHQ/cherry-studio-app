@@ -1,7 +1,14 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { StorageMutationGate } from '@/backend/core/storage/StorageMutationGate';
-import { openWorkspaceFiles } from '@/backend/services/file/workspace';
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { hashLocalFile } from '@/backend/services/file/hash';
+import {
+  openWorkspaceFiles,
+  openWorkspaceAttachments,
+  recoverWorkspacePublication,
+  publishWorkspaceCompaction,
+} from '@/backend/services/file/workspace';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { sha256HexOfText } from '@/shared/utils/sha256';
@@ -12,7 +19,15 @@ import { selectRegistry } from '../registries';
 import { bundle, bundleUri, catalogPin, createDisk, directory, objectUri } from './_files';
 import { base, linux, manifest, node, python, target } from './_fixtures';
 
-jest.mock('@/backend/services/file/workspace', () => ({ openWorkspaceFiles: jest.fn() }));
+jest.mock('@/backend/data/services/fileLibrary', () => ({
+  fileLibraryService: { hasWorkspaceEntry: jest.fn(async () => false) },
+}));
+jest.mock('@/backend/services/file/workspace', () => ({
+  openWorkspaceFiles: jest.fn(),
+  openWorkspaceAttachments: jest.fn(),
+  recoverWorkspacePublication: jest.fn(),
+  publishWorkspaceCompaction: jest.fn(),
+}));
 jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
@@ -52,8 +67,19 @@ function setup(restore?: (hash: string) => Promise<void>) {
   const execute = jest.fn<
     ReturnType<RuntimePluginEngine['execute']>,
     Parameters<RuntimePluginEngine['execute']>
-  >(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
-  const create = (fingerprint = 'engine-1', sharedLinux = true) =>
+  >(async (_, job) => ({
+    exitCode: 0,
+    stdout: 'ok',
+    stderr: '',
+    ...(job.kind === 'run' && job.mount ? { changes: [] } : {}),
+  }));
+  const create = (
+    fingerprint = 'engine-1',
+    sharedLinux = true,
+    projectFiles = false,
+    verifiesImages = false,
+    snapshots = false,
+  ) =>
     createRuntimePlugins({
       directory,
       catalogs: [catalogPin],
@@ -66,15 +92,23 @@ function setup(restore?: (hash: string) => Promise<void>) {
         target,
         fingerprint,
         sharedLinux,
+        projectFiles,
+        verifiesImages,
+        snapshots,
       },
     });
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest
+    .mocked(openWorkspaceFiles)
+    .mockResolvedValue({ entries: [], sources: [], publish: jest.fn() });
+});
 
 describe('Cherry project mount', () => {
-  const job = { kind: 'run' as const, argv: ['process'], files: [], workspace: 'write' as const };
+  const job = { kind: 'run' as const, argv: ['process'] };
   const result = {
     stdout: 'saved',
     stderr: '',
@@ -101,6 +135,67 @@ describe('Cherry project mount', () => {
     jest.mocked(openWorkspaceFiles).mockResolvedValue(tree);
   });
 
+  test('the shared disk recovers first and exposes the correct dependency volume and attachments', async () => {
+    const { create, execute } = setup();
+    const runtime = create('engine', true, true);
+    await runtime.install(selection, signal);
+    const edits = [{ op: 'trash' as const, path: 'src/main.py' }];
+    execute.mockResolvedValueOnce({
+      ...result,
+      changes: [...result.changes, ...edits],
+      pendingLength: 210,
+    });
+    const inputs = [
+      {
+        fileEntryId: publishedId,
+        name: 'x.bin',
+        mediaType: 'application/octet-stream',
+        size: 1,
+        revision: 1,
+      },
+    ];
+    jest.mocked(openWorkspaceAttachments).mockResolvedValue({
+      entries: [{ path: 'x.bin', size: 1, revision: 1 }],
+      sources: ['file:///in'],
+    });
+    await runtime.execute('orders', job, signal, inputs);
+    const operation = execute.mock.calls[0]![1];
+    const location = directory + '/projects/' + operation.project;
+    expect(recoverWorkspacePublication).toHaveBeenCalledWith(location);
+    expect(jest.mocked(recoverWorkspacePublication).mock.invocationCallOrder[0]).toBeLessThan(
+      execute.mock.invocationCallOrder[0]!,
+    );
+    expect(operation).toMatchObject({
+      folderKey: expect.stringMatching(/^[0-9a-f]{64}$/),
+      mount: {
+        deferCommit: true,
+        attachmentStart: 2,
+        volumes: ['node_modules'],
+        sources: [...tree.sources, 'file:///in'],
+      },
+    });
+    expect(tree.publish).toHaveBeenCalledWith(['dist'], expect.any(Array), {
+      directory: location,
+      length: 210,
+      edits,
+    });
+    await runtime.execute(
+      'orders',
+      { kind: 'install', manager: 'npm', packages: ['is-number'] },
+      signal,
+    );
+    await runtime.execute('other', job, signal);
+    await runtime.execute(null, job, signal, inputs);
+    const [, install, other, detached] = execute.mock.calls.map(([, op]) => op);
+    if (operation.kind !== 'run') throw new Error('run expected');
+    expect(install).toMatchObject({ folderKey: operation.folderKey });
+    expect(install).not.toHaveProperty('mount');
+    expect(other).not.toHaveProperty('folderKey', operation.folderKey);
+    expect(detached).toMatchObject({
+      mount: { detached: true, attachmentStart: 0, sources: ['file:///in'] },
+    });
+  });
+
   test('forwards only the selected folder and returns published receipts without slots or file URIs', async () => {
     const { runtime, execute, requests } = setup();
     execute.mockResolvedValueOnce(result);
@@ -110,7 +205,7 @@ describe('Cherry project mount', () => {
     expect(operation).toMatchObject({
       kind: 'run',
       argv: job.argv,
-      mount: { entries: tree.entries, sources: tree.sources, writable: true },
+      mount: { entries: tree.entries, sources: tree.sources },
     });
     const exchange = directory + '/projects/' + operation.project + '/exchange';
     expect(tree.publish).toHaveBeenCalledWith(
@@ -140,17 +235,14 @@ describe('Cherry project mount', () => {
     ).toHaveLength(2);
   });
 
-  test('never imports reported changes from failed, cancelled or read-only commands', async () => {
+  test('never publishes reported changes from failed or cancelled commands', async () => {
     const { runtime, execute } = setup();
-    execute.mockResolvedValueOnce({ ...result, exitCode: 1 }).mockResolvedValueOnce(result);
+    execute.mockResolvedValueOnce({ ...result, exitCode: 1 });
     await expect(runtime.execute('orders', job, signal)).resolves.toEqual({
       stdout: 'saved',
       stderr: '',
       exitCode: 1,
     });
-    await expect(
-      runtime.execute('orders', { ...job, workspace: 'read' }, signal),
-    ).rejects.toMatchObject({ code: 'invalid' });
     const abort = new AbortController();
     execute.mockImplementationOnce(async () => {
       abort.abort();
@@ -189,7 +281,9 @@ describe('Cherry project mount', () => {
   test('rejects mixed mounts and obsolete privilege flags before opening Linux', async () => {
     const { runtime, execute } = setup();
     for (const input of [
-      { ...job, workspace: undefined, root: true },
+      { ...job, root: true },
+      { ...job, workspace: 'read' },
+      { ...job, workspace: 'write' },
       { ...job, files: [{ name: 'a', text: 'x' }] },
       { kind: 'install' as const, manager: 'npm' as const, packages: ['x'], root: true },
     ]) {
@@ -212,7 +306,7 @@ test('the bundled Linux base is selected without downloads, then initialized onc
     reusedBytes: 30,
   });
   expect(prepare).not.toHaveBeenCalled();
-  const job = { kind: 'run' as const, argv: ['uname', '-m'], files: [] };
+  const job = { kind: 'run' as const, argv: ['uname', '-m'] };
   await Promise.all([
     runtime.execute('orders', job, signal),
     runtime.execute('other', job, signal),
@@ -233,6 +327,48 @@ test('the bundled Linux base is selected without downloads, then initialized onc
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(getRegion).not.toHaveBeenCalled();
   expect(requests).toEqual([]);
+});
+
+test.each([true, false])(
+  'published images have one verification owner on reuse (native=%s)',
+  async (native) => {
+    const { create, execute, contents } = setup();
+    const runtime = create('new', true, true, native);
+    await runtime.execute(null, command, signal);
+    const first = execute.mock.calls[0]![0];
+    const inputs = [
+      first.systemImage,
+      ...[base.host, base.kernel, base.rootfs].map((asset) => bundleUri(asset.sha256)),
+    ];
+    const hashes = jest.mocked(hashLocalFile);
+    hashes.mockClear();
+    await runtime.execute(null, command, signal);
+    expect(execute.mock.calls[1]![0]).toMatchObject({
+      key: first.key,
+      systemDigest: 'c'.repeat(64),
+    });
+    const checked = () => hashes.mock.calls.map(([path]) => path);
+    for (const path of inputs) expect(checked().includes(path)).toBe(!native);
+    expect(checked()).toContain(bundleUri(catalog));
+    // The plugin manager has no native execution to vouch for the files.
+    hashes.mockClear();
+    await runtime.preview(await runtime.selected(signal), signal);
+    expect(checked()).toEqual(expect.arrayContaining(inputs));
+    contents.delete(first.systemImage);
+    await expect(runtime.execute(null, command, signal)).rejects.toMatchObject({
+      code: 'not-ready',
+    });
+    expect(execute).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('a failed native verification is surfaced without retrying the command', async () => {
+  const { create, execute } = setup();
+  const runtime = create('new', true, true, true);
+  await runtime.execute(null, command, signal);
+  execute.mockRejectedValueOnce(new Error('image changed'));
+  await expect(runtime.execute(null, command, signal)).rejects.toThrow('image changed');
+  expect(execute).toHaveBeenCalledTimes(2);
 });
 
 test('Android restores only missing or corrupt base files offline and checks the replacement', async () => {
@@ -268,7 +404,7 @@ test('a bundled runtime downloads only tool archives and restores a selected too
   await runtime.install(selection, signal);
   expect(requests.map((url) => url.split('/').at(-1)).sort()).toEqual(['node.apk', 'shared.apk']);
   expect(contents.has(objectUri(base.kernel.sha256))).toBe(false);
-  const job = { kind: 'run' as const, argv: ['node', '-v'], files: [] };
+  const job = { kind: 'run' as const, argv: ['node', '-v'] };
   await runtime.execute('orders', job, signal);
   await runtime.dispose();
   getRegion.mockClear();
@@ -286,7 +422,7 @@ test.each([false, true])(
   'a disk survives consecutive host-only replacements offline (tools=%s)',
   async (withTools) => {
     const { runtime, contents, requests, prepare, probe, execute, getRegion } = setup();
-    const job = { kind: 'run' as const, argv: ['id'], files: [] };
+    const job = { kind: 'run' as const, argv: ['id'] };
     if (withTools) await runtime.install(selection, signal);
     await runtime.execute('orders', job, signal);
     const first = execute.mock.calls[0]![0];
@@ -313,7 +449,7 @@ test.each([false, true])(
           ...bundle,
           digests: [pin.sha256, host.sha256, next.kernel.sha256, rootfs.sha256],
         },
-        engine: { prepare, probe, execute, target, fingerprint: 'engine-1' },
+        engine: { prepare, probe, execute, target, sharedLinux: true, fingerprint: 'engine-1' },
       });
       return { owner, pin, host };
     }
@@ -329,6 +465,7 @@ test.each([false, true])(
       await owner.execute('orders', job, signal);
       const opened = execute.mock.calls.at(-1)![0];
       expect(opened.systemImage).toBe(first.systemImage);
+      expect(execute.mock.calls.at(-1)![1].project).toBe(execute.mock.calls[0]![1].project);
       expect(opened.releases[0]).toMatchObject({ host });
       await owner.dispose();
     }
@@ -498,15 +635,44 @@ test('offline use still works after deleting setup archives', async () => {
   });
   await runtime.install(selection, signal);
   await expect(
-    runtime.execute('orders', { kind: 'run', argv: ['node', '-v'], files: [] }, signal),
+    runtime.execute('orders', { kind: 'run', argv: ['node', '-v'] }, signal),
   ).resolves.toMatchObject({ exitCode: 0 });
   expect(requests).toHaveLength(2);
+});
+
+test('an upgraded native engine checks Linux on the verified image without rerunning installed tools', async () => {
+  const { create, probe, prepare, execute, requests } = setup();
+  const original = create('previous', true, true, true);
+  const all = { catalog, plugins: [node, python] };
+  await original.install(all, signal);
+  const job = { kind: 'run' as const, argv: ['pwd'] };
+  await original.execute(null, job, signal);
+  const image = execute.mock.calls[0]![0];
+  expect(probe.mock.calls[0]![0].releases.flatMap((r) => r.checks)).toHaveLength(5);
+  await original.dispose();
+  requests.length = 0;
+  execute.mockClear();
+  probe.mockClear();
+  const upgraded = create('new', true, true, true);
+  probe.mockResolvedValueOnce([1]);
+  await expect(upgraded.execute(null, job, signal)).rejects.toMatchObject({ code: 'probe' });
+  expect(execute).not.toHaveBeenCalled();
+  await upgraded.execute(null, job, signal);
+  await upgraded.execute(null, job, signal);
+  expect(probe.mock.calls.map(([input]) => input.releases.map((r) => r.id))).toEqual([
+    ['linux'],
+    ['linux'],
+  ]);
+  expect(probe.mock.calls[1]![0].systemDigest).toEqual(image.systemDigest);
+  expect(execute.mock.calls[0]![0]).toMatchObject(image);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(requests).toEqual([]);
 });
 
 test('an OS change rechecks the original disk offline without moving an existing project', async () => {
   const { runtime, create, probe, requests, prepare, execute } = setup();
   const original = await runtime.install(selection, signal);
-  const job = { kind: 'run' as const, argv: ['pwd'], files: [] };
+  const job = { kind: 'run' as const, argv: ['pwd'] };
   await runtime.execute('orders', job, signal);
   await runtime.dispose();
   const updated = create('engine-2');
@@ -631,6 +797,43 @@ test('teardown cancels an active installation and drains work before releasing t
   expect(probe).not.toHaveBeenCalled();
 });
 
+test('tool archives overlap, but the installation waits for the slowest verified download', async () => {
+  const { runtime, receive, prepare, requests } = setup();
+  const gate = Promise.withResolvers<void>();
+  receive.mockImplementationOnce(async (digest) => {
+    await gate.promise;
+    return { bytes: 10, digest };
+  });
+  const pending = runtime.install({ catalog, plugins: [node, python] }, signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  const started = requests.length;
+  expect(prepare).not.toHaveBeenCalled();
+  gate.resolve();
+  await pending;
+  expect(started).toBe(3);
+  expect(requests).toHaveLength(3);
+  expect(prepare).toHaveBeenCalledTimes(1);
+});
+
+test('an archive failure joins sibling cleanup before a fresh install can reuse the destinations', async () => {
+  const { runtime, receive, prepare, contents } = setup();
+  const sibling = Promise.withResolvers<void>();
+  receive.mockImplementationOnce(async () => {
+    await sibling.promise;
+    throw new Error('ENOSPC');
+  });
+  receive.mockImplementationOnce(async (digest) => {
+    sibling.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    return { bytes: 10, digest };
+  });
+  await expect(runtime.install(selection, signal)).rejects.toMatchObject({ reason: 'disk-space' });
+  expect(prepare).not.toHaveBeenCalled();
+  expect([...contents.keys()].some((uri) => uri.includes('/objects/'))).toBe(false);
+  await runtime.install(selection, signal);
+  expect(prepare).toHaveBeenCalledTimes(1);
+});
+
 test('one download total spans missing archives, shared packages and a mirror retry', async () => {
   const { runtime, receive, requests, contents } = setup();
   const report = jest.fn();
@@ -671,7 +874,6 @@ test('a failing progress subscriber cannot break a shared download or publicatio
 const command = {
   kind: 'run' as const,
   argv: ['cat', '/workspace/orders.csv'],
-  files: [{ name: 'orders.csv', text: '123' }],
 };
 
 test('an existing project gains installed tools offline without swapping out its committed base', async () => {
@@ -701,9 +903,10 @@ test('an existing project gains installed tools offline without swapping out its
 });
 
 test('missing archives leave previous tools usable without a background download', async () => {
-  const { runtime, execute, contents, requests } = setup();
+  const { runtime, execute, contents, requests, create } = setup();
   await runtime.execute('folder A', command, signal);
-  await runtime.install(selection, signal);
+  // Earlier clients published the template before applying it to the shared disk.
+  await create('legacy', false).install(selection, signal);
   contents.delete(objectUri('4'.repeat(64)));
   requests.length = 0;
   await runtime.execute('folder A', command, signal);
@@ -716,18 +919,69 @@ test('missing archives leave previous tools usable without a background download
   ).rejects.toMatchObject({ code: 'missing' });
   expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'run']);
   expect(requests).toEqual([]);
+  const selected = await runtime.selected(signal);
+  await expect(runtime.preview(selected, signal)).resolves.toMatchObject({
+    status: 'repair',
+    pendingTools: ['node'],
+    downloadBytes: 10,
+  });
+  await runtime.install(selected, signal);
+  expect(requests.map((url) => url.split('/').at(-1))).toEqual(['node.apk']);
+  expect(execute.mock.calls.at(-1)![1].kind).toBe('extend');
+  contents.delete(objectUri('4'.repeat(64)));
+  await expect(runtime.preview(selected, signal)).resolves.toMatchObject({
+    status: 'ready',
+    downloadBytes: 0,
+  });
+  await expect(
+    create().execute(null, { kind: 'install', manager: 'npm', packages: ['is-number'] }, signal),
+  ).resolves.toMatchObject({ exitCode: 0 });
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'run', 'extend', 'install']);
+});
+
+test('a committed extension survives interruption before the active selection was replaced', async () => {
+  const { runtime, contents, create } = setup();
+  await runtime.execute(null, command, signal);
+  await runtime.install(selection, signal);
+  contents.delete(directory + '/active.json');
+  const reopened = create();
+  const selected = await reopened.selected(signal);
+  expect(selected.plugins).toEqual([linux, node]);
+  await expect(reopened.preview(selected, signal)).resolves.toMatchObject({ status: 'ready' });
 });
 
 test('failed extension never advances the tools or starts the requested command', async () => {
   const { runtime, execute, create } = setup();
   await runtime.execute('folder A', command, signal);
-  await runtime.install(selection, signal);
   execute.mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: 'probe failed' });
-  await expect(runtime.execute('folder A', command, signal)).rejects.toMatchObject({
-    code: 'probe',
-  });
+  await expect(runtime.install(selection, signal)).rejects.toMatchObject({ code: 'probe' });
+  expect((await runtime.selected(signal)).plugins).toEqual([linux]);
+  await runtime.install(selection, signal);
   await create().execute('folder A', command, signal);
   expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'extend', 'run']);
+});
+
+test('adding Python to a running Node disk applies only the missing tools before success', async () => {
+  const { runtime, prepare, execute, contents } = setup();
+  await runtime.install(selection, signal);
+  await runtime.execute(null, command, signal);
+  const key = execute.mock.calls[0]![0].key;
+  contents.delete(objectUri('4'.repeat(64)));
+  const both = { catalog, plugins: [node, python] };
+  await expect(runtime.preview(both, signal)).resolves.toMatchObject({
+    downloadBytes: 10,
+    pendingTools: ['python'],
+  });
+  expect(await runtime.install(both, signal)).toBe(key);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(execute.mock.calls.at(-1)![1].kind).toBe('extend');
+  expect(execute.mock.calls.at(-1)![0].releases.map((x) => x.id)).toEqual(['linux', 'python']);
+  await runtime.execute(
+    'folder B',
+    { kind: 'install', manager: 'pip', packages: ['idna'] },
+    signal,
+  );
+  expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'install']);
 });
 
 test('older binaries retain per-folder bindings after a change of default and restart', async () => {
@@ -751,19 +1005,60 @@ test('older binaries retain per-folder bindings after a change of default and re
   expect(selectRegistry).not.toHaveBeenCalled();
 });
 
+test('npm never writes to a hidden volume when the project owns node_modules', async () => {
+  const { create, execute } = setup();
+  const runtime = create('new', true, true);
+  await runtime.install(selection, signal);
+  const job = { kind: 'install' as const, manager: 'npm' as const, packages: ['is-number'] };
+  jest.mocked(fileLibraryService.hasWorkspaceEntry).mockResolvedValueOnce(true);
+  await expect(runtime.execute('orders', job, signal)).rejects.toMatchObject({
+    code: 'project-dependencies',
+  });
+  expect(fileLibraryService.hasWorkspaceEntry).toHaveBeenCalledWith(
+    'orders',
+    'node_modules',
+    expect.anything(),
+  );
+  expect(selectRegistry).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+  expect(openWorkspaceFiles).not.toHaveBeenCalled();
+  await runtime.execute(null, job, signal);
+  expect(fileLibraryService.hasWorkspaceEntry).toHaveBeenCalledTimes(1);
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
+test('disk-only commits use the shared journal without publishing project files or exposing staging slots', async () => {
+  const { create, execute } = setup();
+  const runtime = create('new', true, true);
+  await runtime.install(selection, signal);
+  const done = { exitCode: 0, stdout: 'ok', stderr: '' };
+  const packed = { ...done, pendingLength: 100, compaction: { slot: 0, length: 24 } };
+  execute.mockResolvedValue(packed);
+  await expect(runtime.execute(null, command, signal)).resolves.toEqual(done);
+  await expect(
+    runtime.execute('A', { kind: 'install', manager: 'npm', packages: ['is-number'] }, signal),
+  ).resolves.toEqual(done);
+  const project = execute.mock.calls[0]![1].project;
+  expect(execute.mock.calls.map(([, job]) => job.compact)).toEqual([true, true]);
+  expect(publishWorkspaceCompaction).toHaveBeenCalledTimes(2);
+  expect(publishWorkspaceCompaction).toHaveBeenCalledWith(directory + '/projects/' + project, 24);
+  expect(openWorkspaceFiles).not.toHaveBeenCalled();
+  execute.mockResolvedValueOnce({ ...packed, pendingLength: 20 });
+  await expect(runtime.execute(null, command, signal)).rejects.toMatchObject({
+    code: 'incompatible',
+  });
+  expect(publishWorkspaceCompaction).toHaveBeenCalledTimes(2);
+});
+
 test('switching chats and folders reuses one disk and opens only the requested Cherry mount', async () => {
   const { runtime, create, execute, contents } = setup();
-  const download = { kind: 'run' as const, argv: ['wget', 'https://example.org/tool'], files: [] };
+  const download = { kind: 'run' as const, argv: ['wget', 'https://example.org/tool'] };
   const read = {
     kind: 'run' as const,
     argv: ['ls', '/workspace'],
-    files: [],
-    workspace: 'read' as const,
   };
   await runtime.execute(null, download, signal);
   const folder = jest.mocked(openWorkspaceFiles);
-  folder.mockResolvedValue({ entries: [], sources: [], publish: jest.fn() });
-  execute.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', changes: [] });
   await runtime.execute('folder A', read, signal);
   await runtime.dispose();
   const reopened = create();
@@ -773,8 +1068,7 @@ test('switching chats and folders reuses one disk and opens only the requested C
   const disks = execute.mock.calls.map(([, op]) => op.project);
   expect(new Set(disks).size).toBe(1);
   expect(contents.get(directory + '/environment.json')?.text).toBe(JSON.stringify(disks[0]));
-  await expect(reopened.execute(null, read, signal)).rejects.toMatchObject({ code: 'invalid' });
-  await expect(reopened.execute(null, command, signal)).rejects.toMatchObject({ code: 'invalid' });
+  expect(execute.mock.calls.map(([, op]) => 'mount' in op)).toEqual([false, true, true, false]);
   expect(execute).toHaveBeenCalledTimes(4);
 });
 
@@ -792,7 +1086,7 @@ test.each([true, false])(
     jest.mocked(FileSystem.readDirectoryAsync).mockResolvedValue(selected ? [a, expected] : [a]);
     await legacy.dispose();
     const modern = create();
-    await modern.execute(selected ? 'B' : null, { kind: 'run', argv: ['id'], files: [] }, signal);
+    await modern.execute(selected ? 'B' : null, { kind: 'run', argv: ['id'] }, signal);
     await create().execute('A', command, signal);
     expect(execute.mock.calls.slice(-2).map(([, op]) => op.project)).toEqual([expected, expected]);
     for (const key of [a, expected])
@@ -868,4 +1162,79 @@ test('a stopped workflow joins project teardown and cannot start a queued job', 
   expect((await settled).map((x) => x.status)).toEqual(['rejected', 'rejected']);
   expect(execute).toHaveBeenCalledTimes(1);
   expect(await projects.available(signal)).toBe(false);
+});
+
+test.each(['npm', 'pip'] as const)(
+  'a matching %s install keeps the in-flight preload',
+  async (manager) => {
+    jest.useFakeTimers();
+    const { create, execute } = setup();
+    const runtime = create('engine-1', true, true, true, true);
+    const ready = Promise.withResolvers<void>();
+    try {
+      await runtime.install({ catalog, plugins: [manager === 'npm' ? node : python] }, signal);
+      execute.mockImplementationOnce(async (_, __, wait) => {
+        await ready.promise;
+        wait.throwIfAborted();
+        return { stdout: '', stderr: '', exitCode: 0 };
+      });
+      await jest.advanceTimersByTimeAsync(1600);
+      const install = runtime.execute(null, { kind: 'install', manager, packages: ['x'] }, signal);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute.mock.calls[0][2].aborted).toBe(false);
+      ready.resolve();
+      await expect(install).resolves.toMatchObject({ exitCode: 0 });
+      expect(execute.mock.calls.map(([, job]) => job.kind)).toEqual(['snapshot', 'install']);
+    } finally {
+      ready.resolve();
+      await runtime.dispose();
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('adding Python to a Node project prepares pip first and then rebuilds npm', async () => {
+  jest.useFakeTimers();
+  const { create, execute } = setup();
+  const runtime = create('engine-1', true, true, true, true);
+  try {
+    await runtime.install(selection, signal);
+    await runtime.execute(null, { kind: 'run', argv: ['pwd'] }, signal);
+    await runtime.install({ catalog, plugins: [node, python] }, signal);
+    await jest.advanceTimersByTimeAsync(3100);
+    expect(
+      execute.mock.calls.map(([, job]) => (job.kind === 'snapshot' ? job.manager : job.kind)),
+    ).toEqual(['run', 'extend', 'pip', 'npm']);
+  } finally {
+    await runtime.dispose();
+    jest.useRealTimers();
+  }
+});
+
+test('prewarm runs after publication, yields to a real command and is never started after disposal', async () => {
+  jest.useFakeTimers();
+  try {
+    const { create, execute } = setup();
+    const runtime = create('engine-1', true, true, true, true);
+    await runtime.install({ catalog, plugins: [node, python] }, signal);
+    expect(execute).not.toHaveBeenCalled();
+    execute.mockImplementationOnce(async (_, __, wait) => {
+      await new Promise<void>((resolve) =>
+        wait.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      wait.throwIfAborted();
+      throw new Error('missing cancellation');
+    });
+    await jest.advanceTimersByTimeAsync(1600);
+    expect(execute.mock.calls[0]?.[1]).toMatchObject({ kind: 'snapshot', manager: 'npm' });
+    const result = await runtime.execute(null, { kind: 'run', argv: ['pwd'] }, signal);
+    expect(result.exitCode).toBe(0);
+    expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['snapshot', 'run']);
+    await runtime.install({ catalog, plugins: [node, python] }, signal);
+    await runtime.dispose();
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(execute).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
 });

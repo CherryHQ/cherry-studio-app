@@ -71,6 +71,7 @@ import {
   type PreferenceSchema,
 } from '@/shared/data/preference';
 import { createUniqueModelId } from '@/shared/data/types/model';
+import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 
 import {
   buildAgentSystemPrompt,
@@ -87,6 +88,7 @@ import { createRunJsTool } from '../../../tools/runJs';
 import { createSkillTools } from '../../../tools/skill/skillTools';
 import { createWebTools } from '../../../tools/web/webTools';
 import { createLoadWorkflowTool, getPluginWorkflows } from '../../../tools/workflow';
+import { createWorkspaceTool } from '../../../tools/workspace';
 import type {
   RuntimeConversationEvent,
   RuntimeDurableSubmission,
@@ -1498,6 +1500,60 @@ describe('durable human interactions', () => {
     },
   );
 
+  test.each(['run', 'npm', 'pip'])(
+    'auto-approved Linux %s runs once without publishing a pending approval',
+    async (action) => {
+      const execute = jest.fn(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
+      const tool = createWorkspaceTool(
+        { sharedLinux: () => true, available: async () => true, execute },
+        {
+          folderId: 'folder',
+          library: {
+            folder: async () => ({
+              id: 'folder',
+              name: 'test',
+              parentId: null,
+              deletedAt: null,
+              updatedAt: 1,
+              createdAt: 1,
+            }),
+          },
+        },
+        'agent',
+      );
+      const args = {
+        action,
+        args: action === 'run' ? ['sh', '-c', 'echo ok > result.txt'] : ['demo'],
+      };
+      const approval = applyToolApprovalMode(tool.approval, 'auto', tool.autoApprovalEligible);
+      const { runtime, requests } = await start({ ...tool, approval }, args);
+      const observed = await observe(runtime);
+      try {
+        await runtime.submit(lane, input('auto-' + action));
+        expect(
+          await Promise.race([
+            observed.approval.promise.then(() => 'prompt'),
+            observed.terminal.promise.then(() => 'done'),
+          ]),
+        ).toBe('done');
+        expect(getCurrentTools(requests[0]!.messages).map(({ name }) => name)).toContain(
+          'run_workspace',
+        );
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(execute).toHaveBeenCalledWith(
+          'folder',
+          action === 'run'
+            ? { kind: 'run', argv: args.args }
+            : { kind: 'install', manager: action, packages: args.args },
+          expect.anything(),
+        );
+      } finally {
+        await observed.unsubscribe();
+        await runtime.close();
+      }
+    },
+  );
+
   test('remembers explicit consent only for the live lane, settings and action until close', async () => {
     const execute = jest.fn(async () => ({ value: 'ok', artifacts: [] }));
     const args = { action: 'npm', args: ['example'] };
@@ -1513,9 +1569,9 @@ describe('durable human interactions', () => {
           args: { type: 'array', items: { type: 'string' } },
         },
       },
-      approval: 'auto',
+      approval: 'ask',
       executionSettingsKey: 'folder',
-      sessionApproval: () => ({ key: args.action, explicit: true }),
+      sessionApproval: () => args.action,
       execute,
     };
     const state = await start(tool, args);

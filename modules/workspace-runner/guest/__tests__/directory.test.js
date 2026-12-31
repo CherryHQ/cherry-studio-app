@@ -49,6 +49,17 @@ test('a nested listing reads no content and a binary range uses only the selecte
   expect(changes()).toEqual([]);
 });
 
+test('Git sees the command owner on the project root, mounted entries and new files', () => {
+  const { fs } = setup();
+  const owner = { uid: 0, gid: 0 };
+  fs.mkdir('/.git');
+  const config = fs.create('/.git/config', 0o644);
+  for (const name of ['/', '/素材', path, '/.git', '/.git/config']) {
+    expect(fs.getattr(name)).toMatchObject(owner);
+  }
+  expect(config.getattr()).toMatchObject(owner);
+});
+
 test.each([0, 99999])('the actual source length wins over a stale %i byte snapshot', (size) => {
   const { handles, mount } = setup();
   mount.entries[1].size = size;
@@ -73,23 +84,48 @@ test('a new command reopens the current version, including a genuine empty file'
   expect(fresh.changes()).toEqual([]);
 });
 
-test('a missing source cannot masquerade as an empty file or publish a sibling', async () => {
+test.each([0, 1])(
+  'missing sources identify the failed operation and block publication even after exit %i',
+  async (exitCode) => {
+    const { mount, handles } = setup();
+    handles.sourceSize.mockReturnValue(-2);
+    const vm = {
+      async mount(_, fs) {
+        fs.create('/sibling', 0o644);
+        expect(() => fs.getattr(path)).toThrow('EIO');
+        return { unmount: jest.fn() };
+      },
+      exec: async () => ({ exitCode, stderr: 'cat: I/O error', stdout: '' }),
+    };
+    const job = { kind: 'run', argv: ['sh'], mount };
+    expect(await executeProject(vm, job, signal, handles)).toMatchObject({
+      exitCode: null,
+      changes: [],
+      stderr: expect.stringMatching(
+        /cat: I\/O error\n.*locating the saved file.*No changes were saved/,
+      ),
+    });
+  },
+);
+
+test('a caught attachment I/O failure cannot publish project edits or leak a native path', async () => {
   const { mount, handles } = setup();
-  handles.sourceSize.mockReturnValue(-1);
-  const vm = {
-    async mount(_, fs) {
-      fs.create('/sibling', 0o644);
-      expect(() => fs.getattr(path)).toThrow('EIO');
-      return { unmount: jest.fn() };
-    },
-    exec: async () => ({ exitCode: 0, stderr: '', stdout: '' }),
-  };
-  const job = { kind: 'run', argv: ['sh'], files: [], mount };
-  expect(await executeProject(vm, job, signal, handles)).toMatchObject({
-    exitCode: null,
-    changes: [],
-    stderr: expect.stringContaining('No changes were saved'),
+  handles.sourceSize.mockImplementation(() => {
+    throw new Error('/private/data/secret');
   });
+  const vm = {
+    async mount(at, fs) {
+      if (at === '/attachments') expect(() => fs.getattr('/unread')).toThrow('EIO');
+      else fs.create('/sibling', 0o644);
+      return { unmount() {} };
+    },
+    exec: async () => ({ exitCode: 0, stderr: '', stdout: 'partial' }),
+  };
+  const job = { kind: 'run', argv: ['sh'], mount: { ...mount, attachmentStart: 2 } };
+  const output = await executeProject(vm, job, signal, handles);
+  expect(output).toMatchObject({ exitCode: null, changes: [], stdout: 'partial' });
+  expect(output.stderr).toContain('opening the saved file');
+  expect(output.stderr).not.toContain('secret');
 });
 
 test('partial edits preserve bytes, skip unchanged rewrites and never mutate a source', () => {
@@ -117,10 +153,73 @@ test('an editor can atomically replace via a sibling without removing managed hi
     { path: 'out/empty', slot: 4, size: 0 },
     { path: path.slice(1), slot: 5, size: 1 },
   ]);
-  expect(() => fs.remove(path, false)).toThrow('EPERM');
-  expect(() => fs.rename(path, '/moved')).toThrow('EPERM');
+  expect(() => fs.remove('/素材', true)).toThrow('ENOTEMPTY');
   expect(() => fs.create('/../escape', 0o644)).toThrow();
-  expect(fs.symlink).toBeUndefined();
+});
+
+test('a moved then removed tree reports original paths in source order, including a replaced file', () => {
+  const { fs, changes } = setup();
+  fs.rename('/素材', '/tmp');
+  fs.rename('/unread', '/tmp/图.bin');
+  fs.remove('/tmp/图.bin', false);
+  fs.remove('/tmp', true);
+  expect(changes()).toEqual([
+    { op: 'trash', path: '素材' },
+    { op: 'trash', path: path.slice(1) },
+    { op: 'trash', path: 'unread' },
+  ]);
+});
+
+test('moves a directory tree without copying, persists mode and stores link text, not host paths', () => {
+  const { fs, changes, handles, data } = setup();
+  fs.rename('/素材', '/lib');
+  fs.setattr('/lib/图.bin', { mode: 0o755 });
+  fs.symlink('/tool', 'lib/图.bin');
+  expect(fs.readlink('/tool')).toBe('lib/图.bin');
+  expect(data.get('staged:3')).toEqual(new TextEncoder().encode('lib/图.bin'));
+  expect(changes()).toEqual([
+    { op: 'move', from: '素材', path: 'lib' },
+    { op: 'move', from: path.slice(1), path: 'lib/图.bin' },
+    { op: 'attributes', path: 'lib/图.bin', mode: 0o755 },
+    { path: 'tool', slot: 3, size: 11 },
+    { op: 'attributes', path: 'tool', mode: 0o777, target: 'lib/图.bin' },
+  ]);
+  expect(handles.read).not.toHaveBeenCalled();
+  expect(() => setup(false).fs.symlink('/x', 'lib')).toThrow('EROFS');
+  expect(() => fs.rename('/lib', '/lib/child')).toThrow('EINVAL');
+});
+
+test('unlink then recreate produces a version, keeps old readers and skips identical copies', () => {
+  const { fs, changes } = setup();
+  const before = fs.open(path, { read: true });
+  fs.remove(path, false);
+  expect(() => fs.getattr(path)).toThrow('ENOENT');
+  const copy = fs.create(path, 0o644);
+  copy.write(0, before.read(0, 4));
+  expect(changes()).toEqual([]);
+  copy.write(1, Uint8Array.of(1));
+  expect(before.read(1, 1)).toEqual(Uint8Array.of(255));
+  expect(changes()).toEqual([{ path: path.slice(1), slot: 3, size: 4 }]);
+});
+
+test('a deletion and a sibling write are returned for a single publication', async () => {
+  const { mount, handles } = setup();
+  const vm = {
+    async mount(_, fs) {
+      fs.create('/sibling', 0o644);
+      fs.remove(path, false);
+      return { unmount: jest.fn() };
+    },
+    exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+  };
+  const job = { kind: 'run', argv: ['sh'], mount };
+  expect(await executeProject(vm, job, signal, handles)).toMatchObject({
+    exitCode: 0,
+    changes: [
+      { op: 'trash', path: path.slice(1) },
+      { path: 'sibling', slot: 3, size: 0 },
+    ],
+  });
 });
 
 test('a failed native write cannot publish partial data even if the command catches the I/O error', () => {
@@ -145,7 +244,7 @@ test('a process holding the mount prevents publication and explains the failure 
     },
     exec: jest.fn(async () => ({ exitCode: 0, stderr: '', stdout: '' })),
   };
-  const job = { kind: 'run', argv: ['sh'], files: [], mount };
+  const job = { kind: 'run', argv: ['sh'], mount };
   expect(await executeProject(vm, job, signal, handles)).toMatchObject({
     exitCode: null,
     changes: [],
@@ -156,7 +255,7 @@ test('a process holding the mount prevents publication and explains the failure 
 
 test.each([0, 1])('publish only after unmount and successful exit (%i)', async (exitCode) => {
   const { mount, handles } = setup();
-  const job = { kind: 'run', argv: ['id'], files: [], mount };
+  const job = { kind: 'run', argv: ['id'], mount };
   const unmount = jest.fn();
   const vm = {
     async mount(at, fs, options) {

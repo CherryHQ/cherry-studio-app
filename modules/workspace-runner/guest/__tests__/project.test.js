@@ -4,63 +4,70 @@ import { executeProject } from '../project.js';
 
 const signal = new AbortController().signal;
 
-test('only the approved text files are mounted read-only and released on failure', async () => {
-  let released = false;
-  const vm = {
-    async mount(path, files, opts) {
-      assert.equal(path, '/workspace');
-      assert.deepEqual({ ...files }, { '输入.txt': 'a b' });
-      assert.equal(opts.readOnly, true);
-      return {
-        unmount() {
-          released = true;
-        },
-      };
-    },
-    async exec(program, args, opts) {
-      assert.equal(program, 'node');
-      assert.deepEqual(args, ['/workspace/输入.txt']);
-      assert.equal(opts.user, 'root');
-      assert.equal(opts.cwd, '/data/project');
-      assert.equal(opts.signal, signal);
-      throw new Error('interrupted');
-    },
-  };
-  const request = {
-    kind: 'run',
-    argv: ['node', '/workspace/输入.txt'],
-    files: [{ name: '输入.txt', text: 'a b' }],
-  };
-  await assert.rejects(executeProject(vm, request, signal), /interrupted/);
-  assert.ok(released);
-  await assert.rejects(
-    executeProject(vm, { ...request, files: [{ name: '../secret', text: 'x' }] }, signal),
-    /Invalid input/,
-  );
-});
-
-test('bare downloads use persistent Linux storage even when a read-only folder is attached', async () => {
+test('a temporary script sees project dependencies only while the folder is linked', async () => {
   const vm = {
     mount: jest.fn(async () => ({ unmount: jest.fn() })),
     exec: jest.fn(async () => ({ exitCode: 0 })),
   };
-  await executeProject(
-    vm,
-    {
-      kind: 'run',
-      argv: ['wget', 'https://example.org/data.csv'],
-      files: [],
-      mount: { entries: [], writable: false },
-    },
-    signal,
-    {},
+  const run = { kind: 'run', argv: ['node', '/tmp/check.cjs'] };
+  const folderKey = 'a'.repeat(64);
+  const mount = { entries: [], writable: true };
+  await executeProject(vm, { ...run, folderKey, mount }, signal);
+  expect(vm.exec).toHaveBeenCalledWith(
+    'node',
+    run.argv.slice(1),
+    expect.objectContaining({
+      cwd: '/workspace',
+      env: {
+        NODE_PATH: '/workspace/node_modules:/data/project/node_modules',
+        PYTHONPATH: `/data/dependencies/${folderKey}/python:/data/project/python`,
+      },
+    }),
   );
-  expect(vm.mount).toHaveBeenCalledWith('/workspace', expect.anything(), { readOnly: true });
+  await executeProject(vm, run, signal);
+  expect(vm.exec).toHaveBeenLastCalledWith(
+    'node',
+    run.argv.slice(1),
+    expect.objectContaining({
+      cwd: '/data/project',
+      env: { NODE_PATH: '/data/project/node_modules', PYTHONPATH: '/data/project/python' },
+    }),
+  );
+});
+
+test('an interruption still releases the folder without a second execution', async () => {
+  const unmount = jest.fn();
+  const vm = {
+    mount: jest.fn(async () => ({ unmount })),
+    exec: jest.fn(async () => {
+      throw new Error('interrupted');
+    }),
+  };
+  const job = {
+    kind: 'run',
+    argv: ['node', 'src/main.js'],
+    mount: { entries: [], writable: true },
+  };
+  await expect(executeProject(vm, job, signal, {})).rejects.toThrow('interrupted');
+  expect(vm.mount).toHaveBeenCalledWith('/workspace', expect.anything(), { readOnly: false });
+  expect(vm.exec).toHaveBeenCalledTimes(1);
+  expect(unmount).toHaveBeenCalledTimes(1);
+});
+
+test('unlinked commands stay on the shared Linux disk and obsolete imports are rejected', async () => {
+  const vm = { mount: jest.fn(), exec: jest.fn(async () => ({ exitCode: 0 })) };
+  const job = { kind: 'run', argv: ['wget', 'https://example.org/data.csv'] };
+  await executeProject(vm, job, signal);
   expect(vm.exec).toHaveBeenCalledWith(
     'wget',
-    ['https://example.org/data.csv'],
+    [job.argv[1]],
     expect.objectContaining({ cwd: '/data/project', user: 'root' }),
   );
+  await expect(
+    executeProject(vm, { ...job, files: [{ name: 'old', text: 'text' }] }, signal),
+  ).rejects.toThrow();
+  expect(vm.exec).toHaveBeenCalledTimes(1);
+  expect(vm.mount).not.toHaveBeenCalled();
 });
 
 for (const manager of ['npm', 'pip']) {
@@ -88,5 +95,6 @@ for (const manager of ['npm', 'pip']) {
     );
     assert.deepEqual(args.slice(args.indexOf('--') + 1), specs);
     assert.equal(opts.user, 'root');
+    assert.equal(opts.cwd, '/data/project');
   });
 }

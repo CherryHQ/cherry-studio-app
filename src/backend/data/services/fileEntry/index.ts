@@ -134,7 +134,11 @@ export class FileEntryService {
     });
   }
 
-  async createTx(tx: Database, values: CreateFileEntry): Promise<FileEntry> {
+  async createTx(
+    tx: Database,
+    values: CreateFileEntry,
+    reservations?: Map<string, Set<string>>,
+  ): Promise<FileEntry> {
     const {
       folderId,
       baseFileEntryId,
@@ -161,14 +165,19 @@ export class FileEntryService {
         );
       }
     } else {
-      const placed = await placeLibraryVersion(tx, parsed, {
-        folderId,
-        baseFileEntryId,
-        conflictIfExists,
-        workspaceFolderId,
-        baseUpdatedAt,
-        expectedName,
-      });
+      const placed = await placeLibraryVersion(
+        tx,
+        parsed,
+        {
+          folderId,
+          baseFileEntryId,
+          conflictIfExists,
+          workspaceFolderId,
+          baseUpdatedAt,
+          expectedName,
+        },
+        reservations,
+      );
       libraryFileId = placed.id;
       // A new generated copy can acquire a suffix in the workspace. Its first
       // version should report that name without changing the blob's extension.

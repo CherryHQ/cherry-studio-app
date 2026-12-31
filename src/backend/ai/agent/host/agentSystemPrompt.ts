@@ -1,5 +1,8 @@
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
-import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
+import {
+  type BuiltInToolCapabilityId,
+  builtInToolsWithPromptRole,
+} from '@/shared/data/builtInTools/catalog';
 import type { LanguageVarious } from '@/shared/data/preference';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 
@@ -129,13 +132,7 @@ ${JSON.stringify(manifest)}`);
   }
   if (mode === 'standard') {
     if (kind === 'language' && !delegated) {
-      if (
-        !readOnly &&
-        canSelectWorkspace &&
-        !tools.some(
-          (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === 'run_workspace',
-        )
-      ) {
+      if (!readOnly && canSelectWorkspace && !findExecutionTool(tools, 'local')) {
         sections.push(
           'For local Linux, Node.js/npm or Python/pip execution, ask the user to select a folder in this chat’s file workspace first. Toolchains are optional under Plugins. Do not assume they are installed.',
         );
@@ -192,6 +189,15 @@ The user asked to finish this answer. Reuse successful results from the original
 The user requested a fresh answer. An earlier attempt is hidden and may already have changed external state. Before any write, delete, send or other external action, inspect the current state. Do not repeat completed actions. If you cannot establish the outcome, explain the uncertainty and avoid repeating the action.`,
 };
 
+function findExecutionTool(tools: readonly RuntimeTool[], location: 'local' | 'remote') {
+  return tools.find(
+    (tool) =>
+      tool.ref.source === 'builtin' &&
+      tool.approval !== 'deny' &&
+      tool.executionContext?.location === location,
+  );
+}
+
 /** Compose standard-mode guidance for the turn's capabilities. */
 function buildCapabilitySections(
   {
@@ -227,20 +233,13 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       tool.approval !== 'deny' &&
       MANAGED_FILE_TOOL_NAMES.has(tool.ref.capabilityId),
   );
-  const script = tools.find(
-    (tool) =>
-      tool.ref.source === 'builtin' &&
-      tool.ref.capabilityId === RUN_JS_TOOL_NAME &&
-      tool.approval !== 'deny',
-  );
-  const canAskUser =
-    !delegated &&
-    tools.some(
+  const findBuiltIn = (id: BuiltInToolCapabilityId) =>
+    tools.find(
       (tool) =>
-        tool.ref.source === 'builtin' &&
-        tool.ref.capabilityId === ASK_USER_QUESTION_TOOL_NAME &&
-        tool.approval !== 'deny',
+        tool.ref.source === 'builtin' && tool.ref.capabilityId === id && tool.approval !== 'deny',
     );
+  const script = findBuiltIn(RUN_JS_TOOL_NAME);
+  const canAskUser = !delegated && !!findBuiltIn(ASK_USER_QUESTION_TOOL_NAME);
   function guide(
     key: string,
     group: readonly RuntimeTool[],
@@ -261,33 +260,38 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
       });
     else if (!cue) sections.push(text);
   }
-  const workspace = tools.find(
-    (tool) =>
-      tool.ref.source === 'builtin' &&
-      tool.ref.capabilityId === 'run_workspace' &&
-      tool.approval !== 'deny',
-  );
-  if (workspace) {
-    const schema = workspace.inputSchema;
-    const fields =
-      schema && typeof schema === 'object' && 'properties' in schema
-        ? schema.properties
-        : undefined;
-    const mounted = fields && typeof fields === 'object' && 'workspace' in fields;
-    const standalone =
-      fields && typeof fields === 'object' && 'action' in fields && !('inputs' in fields);
-    const access =
-      mounted || standalone
-        ? 'Commands run as root inside Linux and can use the phone network, including reachable local servers. Downloads and system changes persist across chats and folder changes. Run downloads in /data/project and check existing tools before installing. ' +
-          (mounted
-            ? 'Read nested files and binary data by absolute path under /workspace, the current Cherry folder. Avoid exporting files or collecting IDs. Use workspace=write to work directly there and publish new or changed files as one version-checked batch on exit 0. Use published.files[].fileEntryId for subsequent tools or mini_app_pack. Never send user data to a service without authorization.'
-            : 'No Cherry folder is mounted. Ask to link one only for tasks that need project files.')
-        : '/data/project persists per folder. Run programs offline. Only npm and pip actions install packages online. Pass exact UTF-8 revisions as inputs under /workspace and use output for a requested saved file.';
+  const local = findExecutionTool(tools, 'local');
+  const remote = findExecutionTool(tools, 'remote');
+  const folder = findBuiltIn(LIST_WORKSPACE_TOOL_NAME);
+  if (local) {
+    const context = local.executionContext;
+    const project = context?.scope === 'project';
+    const route = project
+      ? `Default to \`${local.providerName}\` for this linked project. Run commands, tests and dependency checks on the phone in ${context.workingDirectory}.`
+      : `Use \`${local.providerName}\` for local Linux tasks including Node.js/npm and Python/pip. No Cherry folder is mounted.`;
+    const details =
+      'For dependency checks, directly require or import the package. Skip preliminary directory or version probes unless requested or needed to diagnose a failure. Do not repeat successful checks. Node.js/npm and Python/pip are optional under Plugins. The npm and pip actions may run package scripts. Never send user data to a service without authorization or replay an interrupted command automatically.';
+    const fullDetails = `${local.description} ${details}`;
+    sections.push(route);
     guide(
       'workspace:guidance',
-      [workspace],
-      `Use run_workspace for local Linux. ${access} Node.js/npm and Python/pip are optional under Plugins. If missing, ask the user to install them there. Never replay an interrupted command automatically.`,
-      'For local Linux, downloads, Node.js/npm or Python/pip, load `run_workspace` via `tool_search` if needed.',
+      [local],
+      project ? details : fullDetails,
+      'Load it via `tool_search` only if not already offered. Installing or verifying a named package alone needs no file listing.',
+      fullDetails,
+    );
+  } else if (folder && !delegated) {
+    sections.push(
+      'Local Linux execution is unavailable this turn. Use the available file tools for the linked folder.',
+    );
+  }
+  if (remote) {
+    sections.push(
+      `Use \`${remote.providerName}\` only for remote steps on the selected server. Keep linked project work local. Never switch environments after a failure without permission. Clarify ambiguous targets before acting.`,
+    );
+  } else if (findBuiltIn('ssh_list_connections')) {
+    sections.push(
+      'Look up SSH connections only for remote server tasks or SSH settings. Local work needs no server selection.',
     );
   }
   if (fileTools.length)
@@ -314,14 +318,10 @@ ${JSON.stringify(toolDiscoveryWarnings.slice(0, 20).map((warning) => warning.sli
     );
   }
   // Only a conversation with a workspace receives the workspace tools.
-  if (
-    tools.some(
-      (tool) => tool.ref.source === 'builtin' && tool.ref.capabilityId === LIST_WORKSPACE_TOOL_NAME,
-    )
-  ) {
+  if (folder) {
     sections.push(`## Workspace
 
-The user linked this conversation to a file-library folder; \`${LIST_WORKSPACE_TOOL_NAME}\` names it. Relative paths in file tools resolve inside it, and files you save or generate are stored there. When a request involves the workspace or its files, list or search it first instead of assuming what it contains.`);
+The user linked this conversation to a file-library folder. \`${LIST_WORKSPACE_TOOL_NAME}\` names it. Relative paths in file tools resolve inside it, and files you save or generate are stored there. If a task depends on unknown folder contents, list or search it first. Reuse current results.`);
   }
   if (
     tools.some(
@@ -426,7 +426,7 @@ Available on demand: ${onDemand.join(' ')}. When needed, call \`tool_search\` on
       ),
       `## Desktop Agent Delegation
 
-- Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only when work crosses mobile boundaries (editing a local repo, builds/tests, long coding tasks). Wait for the user to agree before dialing the desktop, discovering targets, or dispatching.
+- Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only when work requires desktop resources such as a desktop-only repository or toolchain. Wait for the user to agree before dialing the desktop, discovering targets, or dispatching.
 ${desktopExecution}`,
       buildDeferredDesktopCue(),
       desktopExecution,
@@ -651,7 +651,7 @@ ${buildMiniAppsExecutionSection()}`;
 function buildDeferredDesktopCue(): string {
   return `## Desktop Agent Delegation
 
-Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only for work beyond mobile (editing a local repo, builds/tests, long coding tasks), and wait for the user to agree before loading \`desktop_*\` via \`tool_search\`, dialing, or dispatching.`;
+Handle ordinary mobile tasks directly without suggesting a handoff unless asked. Suggest handing off to a paired desktop Agent only for work that requires desktop resources such as a desktop-only repository or toolchain, and wait for the user to agree before loading \`desktop_*\` via \`tool_search\`, dialing, or dispatching.`;
 }
 
 function buildDeferredManagedFilesSection(): string {

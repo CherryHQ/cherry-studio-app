@@ -29,10 +29,13 @@ iOS (JavaScriptCore) and Android (V8) start their workers on demand. Each can re
 successfully committed Linux kernel on its owning thread, sleeping between calls. File
 handles are reopened and verified for each command. Leaving a chat does not end the session.
 Switching storage generations releases it. After process death the next approved command
-boots from disk.
+can recover a matching installer snapshot or boot from the current disk.
 
-On iOS a memory warning releases the idle context or schedules its release after the current
-command. Android also checks system memory after each eligible command and on background
+On iOS a memory warning releases an idle context immediately. A warning during a command
+schedules release after the command. If enough memory remains at commit, the worker can
+wait up to three seconds for the normal idle checkpoint to start. Only this checkpoint can
+reuse the outgoing context. Another warning releases the waiting context immediately.
+Android also checks system memory after each eligible command and on background
 memory callbacks. Backgrounding alone does not force a reboot. Neither worker runs a guest
 timer loop between commands.
 
@@ -138,6 +141,6 @@ verified plugin extensions stay offline. The npm and pip shortcuts still choose 
 ## Before enabling a channel
 
 Verify distribution rights, signing, asset delivery, cancellation, storage pressure, crash
-recovery and physical-device memory. The project journal currently grows with changes.
-A project can only reopen against its original system digest. Project migration and journal
-compaction remain separate release work.
+recovery and physical-device memory. Include a kill between the library commit and disk
+confirmation, both with and without journal compaction. A project can only reopen against
+its original system digest. Migrating to a different disk recipe remains separate release work.

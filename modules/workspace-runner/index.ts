@@ -9,6 +9,10 @@ type NativeObject = {
 export type WorkspaceInstallation = {
   scope: string;
   key: string;
+  /** Transient headroom for commands and package installs. Only Android reports physical RAM. */
+  memory?: { availableMiB: number; totalMiB?: number; footprintMiB?: number };
+  /** Opaque hot block fingerprints for a fresh VM. Never part of the disk identity. */
+  hotspots?: string;
   systemDigest?: string;
   host: NativeObject;
   kernel: NativeObject;
@@ -19,27 +23,35 @@ export type WorkspaceInstallation = {
 
 /** Only native code sees sources. The guest can address immutable inputs by entry index. */
 export type WorkspaceMount = {
-  entries: ({ path: string; size: number; revision: number } | { path: string })[];
+  entries: { path: string; size?: number; revision?: number; mode?: number; target?: string }[];
   sources: string[];
-  writable: boolean;
+  /** Read-only attachments follow project entries in the same native handle table. */
+  attachmentStart?: number;
+  detached?: boolean;
+  deferCommit?: boolean;
+  volumes?: ('node_modules' | '.venv')[];
 };
 
 export type WorkspaceOperation = {
   project: string;
+  folderKey?: string;
+  /** The caller can finish a disk-only checkpoint without a file-library transaction. */
+  compact?: true;
 } & (
   | {
       kind: 'run';
       argv: string[];
-      files: { name: string; text: string }[];
       mount?: WorkspaceMount;
     }
   | { kind: 'extend' }
+  | { kind: 'snapshot'; manager?: 'npm' | 'pip' }
   | { kind: 'install'; manager: 'pip' | 'npm'; packages: string[]; registry: string }
 );
 
 export interface NativeWorkspaceRunner {
   /** Local build and channel metadata only. No engine load, network or storage mutation. */
   configuration(): unknown;
+  memoryInfo?(): NonNullable<WorkspaceInstallation['memory']> | null;
   /** Android exposes a seekable copy of a signed app asset at its digest. */
   restoreBundledAsset?(sha256: string): Promise<void>;
   prepare(id: string, installation: WorkspaceInstallation): Promise<void>;
@@ -49,10 +61,31 @@ export interface NativeWorkspaceRunner {
     installation: WorkspaceInstallation,
     operation: WorkspaceOperation & { environmentVersion?: 1 },
   ): Promise<{
+    hotspots?: string;
+    lifecycle?: {
+      kernel: 'started' | 'resumed' | 'restored';
+      needsSnapshot?: boolean;
+      restoreMs?: number;
+      saveMs?: number;
+      snapshotBytes?: number;
+      saveFailed?: boolean;
+      restart?: 'checkpoint' | 'memory' | 'explicit';
+      release?: 'exit' | 'baseline' | 'probe' | 'processes';
+      installer?: 'started' | 'reused' | 'cli';
+      readyMs?: number;
+    };
+    pendingLength?: number;
+    compaction?: { slot: number; length: number };
     exitCode: number | null;
     stdout: string;
     stderr: string;
-    changes?: ({ path: string } | { path: string; slot: number; size: number })[];
+    changes?: (
+      | { path: string }
+      | { path: string; slot: number; size: number }
+      | { op: 'move'; from: string; path: string }
+      | { op: 'trash'; path: string }
+      | { op: 'attributes'; path: string; mode: number; target?: string }
+    )[];
   }>;
   /** Must interrupt both pending and running work independently of the engine thread. */
   cancel(id: string): void;

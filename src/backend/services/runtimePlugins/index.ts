@@ -1,7 +1,10 @@
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { fileLibraryService } from '@/backend/data/services/fileLibrary';
+import { recoverWorkspacePublication } from '@/backend/services/file/workspace';
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
+import type { FileAttachmentFact } from '@/shared/contracts/fileAttachment';
 import {
   RuntimePluginError,
   type RuntimeSelection,
@@ -22,7 +25,7 @@ import {
 import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
 import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
 import { ensureProbed, publishInstallation, readInstallation } from './installation';
-import { runMountedProject } from './mount';
+import { executeProject, runMountedProject } from './mount';
 import { createProjectBindings, ProjectJob, type ProjectRunner } from './projects';
 import { selectRegistry } from './registries';
 import { describeRelease, pluginFailure } from './workflow';
@@ -98,14 +101,15 @@ export function createRuntimePluginsModule(options: {
     },
   };
   const projects: ProjectRunner = {
+    projectFiles: () => !stopped && device?.engine.projectFiles === true,
     sharedLinux: () => !stopped && device?.engine.sharedLinux === true,
     supported: () => module.availability().status === 'supported',
     async available(signal) {
       if (!runtime || stopped) return false;
       return !!(await module.selected(signal));
     },
-    execute: (folderId, job, signal) =>
-      call(signal, true, (owner) => owner.execute(folderId, job, signal)),
+    execute: (folderId, job, signal, attachments) =>
+      call(signal, true, (owner) => owner.execute(folderId, job, signal, attachments)),
   };
   return {
     projects,
@@ -139,6 +143,73 @@ export function createRuntimePlugins(
     plugins: [{ id: 'linux', version: options.bundle.version }],
   };
   const bindings = createProjectBindings(root, defaultBase);
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let preloading: { manager: 'npm' | 'pip'; controller: AbortController } | undefined;
+
+  // The writer covers the library transaction as well as the disk. Never ask
+  // the VM to seal an unpublished journal or keep an old job's project handles.
+  function scheduleSnapshot(tools: readonly { id: string }[] = []) {
+    if (!engine.snapshots || lifetime.signal.aborted) return;
+    clearTimeout(idle);
+    const [next, ...rest] = tools.filter(({ id }) => id === 'node' || id === 'python');
+    const manager = next ? (next.id === 'node' ? 'npm' : 'pip') : undefined;
+    idle = setTimeout(() => {
+      idle = undefined;
+      if (lifetime.signal.aborted) return;
+      if (pending.size) return scheduleSnapshot(tools);
+      const controller = new AbortController();
+      if (manager) preloading = { manager, controller };
+      void run(controller.signal, async (signal) => {
+        const release = await writer.acquire(signal);
+        try {
+          const binding = await bindings.resolve(null, true);
+          const { project, selection, pinned } = binding;
+          if (!pinned && !manager) return;
+          if (pinned) await recoverWorkspacePublication(root + '/projects/' + project);
+          const installation = await open(selection, signal, pinned ? 'execute' : 'unbound');
+          if (!pinned) {
+            // Avoid claiming an existing legacy disk during a speculative warm-up.
+            if (
+              (await FileSystem.getInfoAsync(root + '/projects')).exists &&
+              (await FileSystem.readDirectoryAsync(root + '/projects')).some((key) =>
+                /^[a-f0-9]{64}$/.test(key),
+              )
+            )
+              return;
+            await bindings.bind(
+              { ...binding, selection: { ...selection, catalog: installation.disk } },
+              signal,
+            );
+          }
+          signal.throwIfAborted();
+          const result = await engine.execute(
+            installation,
+            { kind: 'snapshot', project, manager },
+            signal,
+          );
+          // Give native a chance to reclaim the previous snapshot buffers before
+          // sampling the next installer's budget. A foreground job cancels this timer.
+          if (result.exitCode === 0 && rest.length && !signal.aborted) scheduleSnapshot(rest);
+        } finally {
+          release();
+        }
+      })
+        .catch(() => {
+          if (!controller.signal.aborted && !lifetime.signal.aborted)
+            loggerService.withContext('RuntimePlugins').warn('Linux cache preparation skipped');
+        })
+        .finally(() => {
+          if (preloading?.controller === controller) preloading = undefined;
+        });
+    }, 1500);
+  }
+
+  function foreground(manager?: 'npm' | 'pip') {
+    clearTimeout(idle);
+    // A matching install is already next in the writer queue. Let it inherit
+    // the unbound worker instead of killing it and loading every module again.
+    if (preloading && preloading.manager !== manager) preloading.controller.abort();
+  }
 
   function run<T>(signal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const linked = linkAbortSignals([signal, lifetime.signal]);
@@ -175,7 +246,7 @@ export function createRuntimePlugins(
     const requested = RuntimePluginPinSchema.array().parse(selection.plugins);
     // Choosing the same tools in a different order should reopen the same image.
     requested.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const { source, disk } = await catalog(digest, signal);
+    const { source, disk, recipe } = await catalog(digest, signal);
     const plan = planRuntimePlugins(source, requested, engine.target);
     const key = sha256HexOfText(
       JSON.stringify([
@@ -186,28 +257,82 @@ export function createRuntimePlugins(
         plan.releases.map(({ id, version }) => [id, version]),
       ]),
     );
-    return { ...plan, disk, key, directory: `${root}/installations/${key}` };
+    return { ...plan, disk, recipe, key, directory: `${root}/installations/${key}` };
   }
 
-  async function inputs(selection: RuntimeSelection, signal: AbortSignal) {
+  type Plan = Awaited<ReturnType<typeof resolve>>;
+  type ImageUse = 'unbound' | 'bound' | 'execute';
+  async function sharedDisk() {
+    if (!engine.sharedLinux) return null;
+    const binding = await bindings.resolve(null, true);
+    if (!binding.pinned) return null;
+    const applied = (await bindings.tools(binding.project)) ?? binding.selection;
+    return { ...binding, applied };
+  }
+
+  function includesAll(next: RuntimeSelection['plugins'], previous: RuntimeSelection['plugins']) {
+    return previous.every(({ id, version }) =>
+      next.some((tool) => tool.id === id && tool.version === version),
+    );
+  }
+
+  function compatibleDisk(catalog: string, plan: Plan) {
+    return (
+      catalog === plan.disk || catalog === plan.recipe || matchesOriginalDisk(catalog, plan.recipe)
+    );
+  }
+
+  function pendingTools(applied: RuntimeSelection, plan: Plan) {
+    return plan.releases
+      .filter((item) => item.kind === 'tool')
+      .filter((item) => !applied.plugins.some((tool) => tool.id === item.id));
+  }
+
+  function validateExtension(
+    binding: NonNullable<Awaited<ReturnType<typeof sharedDisk>>>,
+    plan: Plan,
+  ) {
+    if (!compatibleDisk(binding.selection.catalog, plan))
+      throw new RuntimePluginError('incompatible');
+    if (!includesAll(plan.releases, binding.applied.plugins))
+      throw new RuntimePluginError('conflict');
+    return pendingTools(binding.applied, plan);
+  }
+
+  // Preview and install target the disk that commands will actually open. Its original
+  // system image is immutable. An already-applied tool never needs its archive again.
+  async function inspect(
+    selection: RuntimeSelection,
+    signal: AbortSignal,
+    purpose: 'plugins' | ImageUse,
+  ) {
     const plan = await resolve(selection, signal);
-    const installed = await readInstallation(plan.directory, plan.key, signal);
-    // The published image already contains the Alpine packages. Missing archives should
-    // neither break an offline launch nor cause a repair prompt or unexpected download.
+    const binding = purpose === 'plugins' ? await sharedDisk() : null;
+    // Only a bound execution may delegate hashing. Catalogs, previews and downloads
+    // still authenticate locally, as do clients without the native handle checks.
+    const verifier = purpose === 'execute' && engine.verifiesImages ? 'native' : 'local';
+    const image = binding ? await resolve(binding.selection, signal) : plan;
+    const installed = await readInstallation(image.directory, image.key, signal, verifier);
+    if (binding && installed.status !== 'ready') throw new RuntimePluginError('not-ready');
+    const additions = binding ? validateExtension(binding, plan) : [];
+    const required = new Set(
+      additions.flatMap((tool) => tool.packages.map((asset) => asset.sha256)),
+    );
     const base = plan.releases[0];
+    if (base?.kind !== 'linux') throw new RuntimePluginError('invalid');
     const assets =
-      installed.status === 'ready' && base?.kind === 'linux'
-        ? [base.host, base.kernel, base.rootfs]
+      installed.status === 'ready'
+        ? [
+            base.host,
+            base.kernel,
+            base.rootfs,
+            ...plan.assets.filter((asset) => required.has(asset.sha256)),
+          ]
         : plan.assets;
-    return { plan, installed, assets };
-  }
-
-  async function inspect(selection: RuntimeSelection, signal: AbortSignal) {
-    const { plan, installed, assets } = await inputs(selection, signal);
     const objects = new Map<string, string>();
     let missingBytes = 0;
     for (const asset of assets) {
-      const uri = await downloads.inspect(asset, signal);
+      const uri = await downloads.inspect(asset, signal, verifier);
       if (uri) objects.set(asset.sha256, uri);
       else missingBytes += asset.bytes;
     }
@@ -217,7 +342,7 @@ export function createRuntimePlugins(
       !missingBytes &&
       selection.catalog === defaultBase.catalog &&
       plan.releases.length === 1;
-    return { plan, objects, installed, assets, missingBytes, builtIn };
+    return { plan, image, objects, installed, assets, missingBytes, builtIn, additions };
   }
 
   async function probe(installation: Installation, signal: AbortSignal) {
@@ -246,7 +371,15 @@ export function createRuntimePlugins(
       directory,
       installation.systemDigest,
       probeKey(installation.releases),
-      () => probe(installation, signal),
+      // Publication already required every tool check. Native authenticates this exact
+      // immutable image again on open. Only the new engine's Linux boot needs testing.
+      () =>
+        probe(
+          engine.sharedLinux && engine.verifiesImages
+            ? { ...installation, releases: installation.releases.slice(0, 1) }
+            : installation,
+          signal,
+        ),
       signal,
     );
     signal.throwIfAborted();
@@ -255,7 +388,7 @@ export function createRuntimePlugins(
 
   // Both explicit installation and first use of the bundled base run under the same writer.
   async function prepareImage(
-    plan: Awaited<ReturnType<typeof resolve>>,
+    plan: Plan,
     objects: Installation['objects'],
     signal: AbortSignal,
     progress?: (event: RuntimeInstallProgress) => void,
@@ -287,37 +420,70 @@ export function createRuntimePlugins(
     signal: AbortSignal,
     progress?: (event: RuntimeInstallProgress) => void,
   ) {
-    const { plan, assets, installed, objects, missingBytes } = await inspect(selection, signal);
-    // A mirror retry starts at zero for that archive. Keep one high-water mark for this install.
-    let completed = 0;
-    let reported = -1;
-    function reportBytes(receivedBytes: number) {
-      if (receivedBytes <= reported || receivedBytes >= missingBytes) return;
-      reported = receivedBytes;
+    const { plan, assets, installed, objects, missingBytes } = await inspect(
+      selection,
+      signal,
+      'plugins',
+    );
+    if (missingBytes) {
+      let receivedBytes = 0;
       progress?.({ status: 'downloading', receivedBytes, totalBytes: missingBytes });
+      const failed = new AbortController();
+      const batch = linkAbortSignals([signal, failed.signal]);
+      const transfers = assets
+        .filter((asset) => !objects.has(asset.sha256))
+        .map(async (asset) => {
+          // A retry starts at zero for just this archive. Count only new bytes across mirrors.
+          let credited = 0;
+          function credit(bytes: number) {
+            if (bytes <= credited || batch.signal.aborted) return;
+            receivedBytes += bytes - credited;
+            credited = bytes;
+            if (receivedBytes < missingBytes)
+              progress?.({ status: 'downloading', receivedBytes, totalBytes: missingBytes });
+          }
+          const uri = await downloads.acquire(asset, batch.signal, (event) => {
+            if (event.status === 'downloading') credit(event.receivedBytes);
+          });
+          objects.set(asset.sha256, uri);
+          credit(asset.bytes);
+        });
+      try {
+        await Promise.all(transfers);
+      } catch (error) {
+        failed.abort(error);
+        await Promise.allSettled(transfers);
+        throw error;
+      } finally {
+        batch.dispose();
+      }
+      progress?.({ status: 'verifying' });
     }
-    reportBytes(0);
-    for (const asset of assets) {
-      if (objects.has(asset.sha256)) continue;
-      const uri = await downloads.acquire(asset, signal, (event) => {
-        if (event.status === 'downloading') reportBytes(completed + event.receivedBytes);
-      });
-      objects.set(asset.sha256, uri);
-      completed += asset.bytes;
-      reportBytes(completed);
-    }
-    if (missingBytes) progress?.({ status: 'verifying' });
 
     const release = await writer.acquire(signal);
     try {
       const { directory, key, releases } = plan;
-      const activate = async () => {
-        await bindings.select(
-          { catalog: plan.disk, plugins: releases.map(({ id, version }) => ({ id, version })) },
-          signal,
-        );
-        return key;
+      const selected = {
+        catalog: plan.disk,
+        plugins: releases.map(({ id, version }) => ({ id, version })),
       };
+      // A first command can bind a disk during the download. Re-read only under the writer.
+      const binding = await sharedDisk();
+      if (binding) {
+        const { project, selection } = binding;
+        if (engine.projectFiles) await recoverWorkspacePublication(root + '/projects/' + project);
+        const installation = await open(selection, signal, 'bound');
+        const additions = validateExtension(binding, plan);
+        if (additions.length) {
+          progress?.({ status: 'preparing' });
+          await extend(project, installation, selected, additions, signal);
+        }
+        await bindings.select(selected, signal);
+        // A disk extension invalidates both workers. Warm the tool the user just
+        // added before rebuilding the previously installed ones.
+        scheduleSnapshot([...additions, ...binding.applied.plugins]);
+        return installation.key;
+      }
       const current = await readInstallation(directory, key, signal);
       signal.throwIfAborted();
       if (current.status === 'ready') {
@@ -326,22 +492,31 @@ export function createRuntimePlugins(
           { key, objects, releases, systemImage: current.path, systemDigest: current.sha256 },
           signal,
         );
-        return await activate();
+      } else {
+        if (installed.status === 'ready') throw new RuntimePluginError('not-ready');
+        await prepareImage(plan, objects, signal, progress);
       }
-      // Invalidation after preview requires a new plan, including all setup archives.
-      if (installed.status === 'ready') throw new RuntimePluginError('not-ready');
-      await prepareImage(plan, objects, signal, progress);
-      return await activate();
+      await bindings.select(selected, signal);
+      if (selected.plugins.length > 1) scheduleSnapshot(selected.plugins);
+      return key;
     } finally {
       release();
     }
   }
 
-  async function open(selection: RuntimeSelection, signal: AbortSignal, pinned = false) {
-    const { plan, objects, installed, missingBytes, builtIn } = await inspect(selection, signal);
+  async function open(
+    selection: RuntimeSelection,
+    signal: AbortSignal,
+    usage: ImageUse = 'unbound',
+  ) {
+    const { plan, objects, installed, missingBytes, builtIn } = await inspect(
+      selection,
+      signal,
+      usage,
+    );
     // Never generate a new ext4 image underneath an already-bound project.
     let current = installed;
-    if (builtIn && !pinned) {
+    if (builtIn && usage === 'unbound') {
       await prepareImage(plan, objects, signal);
       current = await readInstallation(plan.directory, plan.key, signal);
     }
@@ -369,49 +544,53 @@ export function createRuntimePlugins(
     const applied = (await bindings.tools(project)) ?? selection;
     const active = await bindings.current();
     const previous = applied.plugins;
-    if (
-      active.plugins.length <= previous.length ||
-      !previous.every(({ id, version }) =>
-        active.plugins.some((tool) => tool.id === id && tool.version === version),
-      )
-    )
+    if (active.plugins.length <= previous.length || !includesAll(active.plugins, previous))
       return previous;
-    const { source, recipe } = await catalog(active.catalog, signal);
-    if (
-      selection.catalog !== active.catalog &&
-      selection.catalog !== recipe &&
-      !matchesOriginalDisk(selection.catalog, recipe)
-    )
-      return previous;
-    const { releases } = planRuntimePlugins(source, active.plugins, engine.target);
-    const additions = releases.filter(
-      (item) => item.kind === 'linux' || !previous.some((tool) => tool.id === item.id),
-    );
+    const plan = await resolve(active, signal);
+    if (!compatibleDisk(selection.catalog, plan)) return previous;
+    const additions = pendingTools(applied, plan);
     // An older project remains usable if a cached archive was evicted. Only an explicit
     // plugin install may go online. Native verifies the exact handles again before use.
     for (const item of additions) {
-      if (item.kind !== 'tool') continue;
       for (const asset of item.packages) {
         if (!(await downloads.inspect(asset, signal))) return previous;
       }
     }
+    if (!additions.length) return previous;
+    await extend(project, installation, active, additions, signal);
+    return active.plugins;
+  }
+
+  async function extend(
+    project: string,
+    installation: Installation,
+    active: RuntimeSelection,
+    additions: Installation['releases'],
+    signal: AbortSignal,
+  ) {
+    const base = installation.releases[0]!;
     // Only the native installer may mount verified archives. Never put a different
     // ext4 system under a live project, or replay a user command to apply an upgrade.
-    const result = await engine.execute(
-      { ...installation, releases: additions },
+    const result = await executeProject(
+      engine,
+      root,
+      { ...installation, releases: [base, ...additions] },
       { kind: 'extend', project },
       signal,
     );
     if (result.exitCode !== 0) throw new RuntimePluginError('probe');
     await bindings.recordTools(project, active, signal);
-    return active.plugins;
   }
 
   return {
     busy: () => pending.size > 0,
     selected(signal: AbortSignal) {
       return run(signal, async (linked) => {
-        const result = await bindings.current();
+        const active = await bindings.current();
+        const disk = await sharedDisk();
+        // The tool receipt can survive an interruption just before active.json is replaced.
+        const result =
+          disk && !includesAll(active.plugins, disk.applied.plugins) ? disk.applied : active;
         linked.throwIfAborted();
         if (pins.some((pin) => pin.sha256 === result.catalog)) return result;
         const { pin, recipe } = await catalog(result.catalog, linked);
@@ -420,21 +599,24 @@ export function createRuntimePlugins(
           : result;
       });
     },
-    execute(folderId: string | null, input: ProjectJob, signal: AbortSignal) {
+    execute(
+      folderId: string | null,
+      input: ProjectJob,
+      signal: AbortSignal,
+      attachments: readonly FileAttachmentFact[] = [],
+    ) {
       return run(signal, async (linked) => {
         const parsed = ProjectJob.safeParse(input);
         if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
           throw new RuntimePluginError('invalid');
         const job = parsed.data;
-        if (!folderId && job.kind === 'run' && (job.files.length || job.workspace))
-          throw new RuntimePluginError('invalid');
-        if (job.kind === 'run' && job.workspace && !engine.sharedLinux)
-          throw new RuntimePluginError('unavailable');
+        foreground(job.kind === 'install' ? job.manager : undefined);
         const release = await writer.acquire(linked);
         try {
           const binding = await bindings.resolve(folderId, engine.sharedLinux === true);
           const { project, selection, pinned } = binding;
-          const installation = await open(selection, linked, pinned);
+          if (engine.projectFiles) await recoverWorkspacePublication(root + '/projects/' + project);
+          const installation = await open(selection, linked, pinned ? 'execute' : 'unbound');
           const tools = pinned
             ? await projectTools(project, selection, installation, linked)
             : installation.releases;
@@ -443,29 +625,48 @@ export function createRuntimePlugins(
             !tools.some((item) => item.id === (job.manager === 'npm' ? 'node' : 'python'))
           )
             throw new RuntimePluginError('missing');
+          const folderKey = folderId && engine.projectFiles ? sha256HexOfText(folderId) : undefined;
+          // A real node_modules wins at mount time. A private prefix would be invisible
+          // to imports and the shortcut has no authority to write into the linked folder.
+          if (
+            job.kind === 'install' &&
+            job.manager === 'npm' &&
+            folderId &&
+            folderKey &&
+            (await fileLibraryService.hasWorkspaceEntry(folderId, 'node_modules', linked))
+          )
+            throw new RuntimePluginError('project-dependencies');
           const operation =
             job.kind === 'install'
               ? {
                   ...job,
                   project,
+                  ...(folderKey ? { folderKey } : {}),
                   registry: await selectRegistry(job.manager, options.getRegion, linked),
                 }
               : { ...job, project };
           linked.throwIfAborted();
           if (!pinned) binding.selection = { ...selection, catalog: installation.disk };
           await bindings.bind(binding, linked);
-          if (job.kind === 'run' && job.workspace && folderId) {
-            return await runMountedProject({
-              engine,
-              installation,
-              root,
-              project,
-              folderId,
-              job,
-              signal: linked,
-            });
-          }
-          return await engine.execute(installation, operation, linked);
+          const result =
+            job.kind === 'run' &&
+            engine.sharedLinux &&
+            (folderId || (engine.projectFiles && attachments.length))
+              ? await runMountedProject({
+                  engine,
+                  installation,
+                  root,
+                  project,
+                  folderId,
+                  folderKey,
+                  attachments,
+                  tools: tools.map(({ id }) => id),
+                  job,
+                  signal: linked,
+                })
+              : await executeProject(engine, root, installation, operation, linked);
+          if (result.exitCode === 0 && engine.needsSnapshot) scheduleSnapshot();
+          return result;
         } finally {
           release();
         }
@@ -476,13 +677,18 @@ export function createRuntimePlugins(
     },
     preview(selection: RuntimeSelection, signal: AbortSignal) {
       return run(signal, async (linked) => {
-        const { plan, installed, missingBytes, builtIn } = await inspect(selection, linked);
+        const { plan, image, installed, missingBytes, builtIn, additions } = await inspect(
+          selection,
+          linked,
+          'plugins',
+        );
         return {
-          key: plan.key,
+          key: image.key,
+          ...(additions.length ? { pendingTools: additions.map((item) => item.id) } : {}),
           releases: plan.releases.map(({ id, version }) => ({ id, version })),
           status: builtIn
             ? ('ready' as const)
-            : missingBytes && installed.status === 'ready'
+            : (missingBytes || additions.length) && installed.status === 'ready'
               ? ('repair' as const)
               : installed.status,
           downloadBytes: missingBytes,
@@ -496,6 +702,7 @@ export function createRuntimePlugins(
       signal: AbortSignal,
       progress?: (event: RuntimeInstallProgress) => void,
     ) {
+      foreground();
       return run(signal, (linked) => install(selection, linked, progress));
     },
     /** Backend-only launch input. Opening never initiates repairs or network access. */
@@ -511,6 +718,7 @@ export function createRuntimePlugins(
     },
     async dispose() {
       lifetime.abort();
+      foreground();
       await downloads.dispose();
       await Promise.allSettled([...pending]);
       engine.releaseWorkspace?.();

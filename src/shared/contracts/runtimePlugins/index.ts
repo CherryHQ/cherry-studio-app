@@ -1,27 +1,3 @@
-/** Never remember explicit file imports or Cherry publication access. */
-export function canRememberWorkspaceApproval(input: unknown): input is {
-  action: 'run' | 'npm' | 'pip';
-  args: string[];
-  workspace?: 'read' | 'private';
-} {
-  if (
-    !input ||
-    typeof input !== 'object' ||
-    !('action' in input) ||
-    !('args' in input) ||
-    !Array.isArray(input.args) ||
-    !input.args.length ||
-    !input.args.every((arg) => typeof arg === 'string') ||
-    'output' in input ||
-    ('workspace' in input &&
-      (input.action !== 'run' || (input.workspace !== 'read' && input.workspace !== 'private'))) ||
-    ('inputs' in input && (!Array.isArray(input.inputs) || input.inputs.length))
-  )
-    return false;
-  const { action } = input;
-  return action === 'run' || action === 'npm' || action === 'pip';
-}
-
 export type RuntimePluginPin = { id: string; version: string };
 export type RuntimeSelection = { catalog: string; plugins: readonly RuntimePluginPin[] };
 
@@ -42,6 +18,8 @@ export type RuntimePreview = {
   key: string;
   releases: readonly RuntimePluginPin[];
   status: 'absent' | 'ready' | 'repair';
+  /** Selected tools still absent from the active shared disk. */
+  pendingTools?: readonly string[];
   downloadBytes: number;
   reusedBytes: number;
   extraDiskBytes: number | null;
@@ -54,6 +32,7 @@ export class RuntimePluginError extends Error {
       | 'busy'
       | 'untrusted-catalog'
       | 'conflict'
+      | 'project-dependencies'
       | 'incompatible'
       | 'missing'
       | 'invalid'

@@ -133,6 +133,7 @@ export async function writeInternalFile(
     | CreateInternalEntryInput
     | (AiContentWrite & {
         source: 'workspace';
+        id?: FileEntryId;
         name: string;
         uri: string;
         mediaType?: string;
@@ -140,7 +141,10 @@ export async function writeInternalFile(
       }),
   signal?: AbortSignal,
 ): Promise<WrittenInternalFile> {
-  const id = createOrderedUuid();
+  const id =
+    input.source === 'workspace' && input.id
+      ? FileEntryIdSchema.parse(input.id)
+      : createOrderedUuid();
   let filename: string;
   let mediaType: string;
   let write: (destination: File) => Promise<void>;
@@ -156,7 +160,12 @@ export async function writeInternalFile(
       resolveDocumentImportMediaType(filename, resolveMediaType(input.mediaType, source.type)),
     );
     mediaType = resolveAudioImportMediaType(filename, mediaType);
-    write = (destination) => source.copy(destination);
+    // A workspace slot belongs to this transaction and will be discarded after it.
+    // Only external imports need to retain their original.
+    write =
+      input.source === 'workspace'
+        ? (destination) => source.move(destination)
+        : (destination) => source.copy(destination);
   } else if (input.source === 'base64') {
     mediaType = resolveMediaType(input.mediaType);
     const ext = SafeExtSchema.parse(generatedImageExtension(mediaType));

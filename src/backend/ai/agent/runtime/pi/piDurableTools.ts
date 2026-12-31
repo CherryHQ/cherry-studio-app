@@ -148,11 +148,9 @@ const MODEL_ONLY_BUILTIN_TOOLS = new Set([
 function sessionScope(tool: RuntimeTool, input: RuntimeJsonValue) {
   if (tool.ref.source !== 'builtin' || tool.autoApprovalEligible === false) return undefined;
   const scope = tool.sessionApproval?.(input);
-  if (!scope) return undefined;
-  return {
-    key: JSON.stringify([tool.ref.capabilityId, tool.executionSettingsKey, scope.key]),
-    explicit: scope.explicit,
-  };
+  return scope
+    ? JSON.stringify([tool.ref.capabilityId, tool.executionSettingsKey, scope])
+    : undefined;
 }
 
 /**
@@ -180,15 +178,10 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
     const access =
       tool.ref.source === 'builtin' ? tool.checkTurnAccess?.(input, turnId) : undefined;
     if (access && access !== 'granted') return access;
-    const scope = sessionScope(tool, input);
-    const remembered = scope && options.hasSessionApproval?.(scope.key);
-    if (scope?.explicit && !remembered) return 'ask';
-    if (
-      tool.approval === 'ask' &&
-      !remembered &&
-      (access !== 'granted' || tool.autoApprovalEligible === false)
-    )
-      return 'ask';
+    if (tool.approval === 'ask' && (access !== 'granted' || tool.autoApprovalEligible === false)) {
+      const scope = sessionScope(tool, input);
+      if (!scope || !options.hasSessionApproval?.(scope)) return 'ask';
+    }
     return tool.requiresApproval?.(input) ? 'ask' : 'auto';
   }
 
@@ -1018,7 +1011,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
               }
               const scope = sessionScope(target, input);
               pending.items[id] = {
-                ...(scope ? { sessionApprovalKey: scope.key } : {}),
+                ...(scope ? { sessionApprovalKey: scope } : {}),
                 taskId: Number(api.taskId),
                 key,
                 toolCallId: call.id,

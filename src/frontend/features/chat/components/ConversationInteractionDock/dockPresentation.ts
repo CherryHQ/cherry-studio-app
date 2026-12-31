@@ -201,6 +201,25 @@ export function summarizeToolApproval(
 
   if (typeof approval.input === 'object') {
     const record = approval.input as Record<string, unknown>;
+    if (
+      approval.toolName === 'run_workspace' &&
+      Array.isArray(record.args) &&
+      record.args.every((arg) => typeof arg === 'string')
+    ) {
+      const name = record.action === 'run' ? [] : [record.action, 'install'];
+      return {
+        kind: 'code',
+        title,
+        hasDetails: true,
+        text: [...name, ...record.args]
+          .map((arg) =>
+            typeof arg === 'string' && /^[a-zA-Z0-9_@./:+-]+$/.test(arg)
+              ? arg
+              : JSON.stringify(arg),
+          )
+          .join(' '),
+      };
+    }
     if (typeof record.command === 'string' && record.command.trim()) {
       return {
         kind: 'code',
@@ -240,6 +259,16 @@ export function summarizeToolApproval(
   };
 }
 
+export function workspaceApprovalName(approval: PendingToolApproval) {
+  const input = approval.toolName === 'run_workspace' ? approval.input : null;
+  return input &&
+    typeof input === 'object' &&
+    'projectName' in input &&
+    typeof input.projectName === 'string'
+    ? input.projectName
+    : undefined;
+}
+
 /** Keep the target visible when the approval is collapsed to one line. */
 export function formatCollapsedToolApprovalTitle(
   approval: PendingToolApproval,
@@ -247,6 +276,8 @@ export function formatCollapsedToolApprovalTitle(
 ): string {
   const titleKey = getBuiltInToolTitleKey(approval.toolName ?? '');
   const title = titleKey ? t(titleKey) : approval.displayName;
+  const project = workspaceApprovalName(approval);
+  if (project) return `${project} · ${title}`;
   const presentation = parseLocalApprovalPresentation(approval);
   if (presentation.kind === 'browser') return `${presentation.site} · ${title}`;
   if (presentation.kind === 'libraryAuthorizeFile') {

@@ -359,11 +359,13 @@ it.each(['run', 'npm', 'pip'])(
 );
 
 it.each([
-  ['run', 'write', 'writeProjectHint'],
-  ['run', 'read', 'readProjectHint'],
-])(
-  'discloses %s %s shared Linux access and limits write consent',
-  async (action, workspace, hint) => {
+  ['run', true, 'writeProjectHint'],
+  ['run', false, null],
+  ['npm', false, 'installHint'],
+  ['pip', false, 'installHint'],
+] as const)(
+  'discloses %s access for the actual mount (%s) with session approval when offered',
+  async (action, mounted, hint) => {
     const test = fixture();
     test.update({
       ...test.snapshot,
@@ -374,18 +376,29 @@ it.each([
     test.read.mockResolvedValue({
       kind: 'json',
       complete: true,
-      value: { action, workspace, args: ['process'] },
+      value: {
+        action,
+        ...(mounted
+          ? { projectMounted: true, projectName: 'Game Assets', attachments: ['icon.png'] }
+          : {}),
+        args: ['process', 'main file'],
+      },
     });
     await renderHost(test);
-    expect(queryByTestID('tool-approval-session').length > 0).toBe(workspace === 'read');
+    expect(findByTestID('tool-approval-session')).toBeDefined();
     expect(findByTestID('tool-approval-approve').props.label).toBe('chat.tool.approval.once');
     const content = JSON.stringify(renderer.toJSON());
-    expect(content).toContain('chat.tool.approval.' + hint);
+    if (mounted) {
+      expect(content).toContain('Game Assets');
+      expect(content).toContain('icon.png');
+    }
+    if (hint) expect(content).toContain('chat.tool.approval.' + hint);
+    if (!mounted) expect(content).not.toContain('chat.tool.approval.writeProjectHint');
     expect(content).toContain('chat.tool.approval.linuxHint');
   },
 );
 
-it('keeps workspace file publication and other tools one-shot', async () => {
+it('does not offer session approval without a backend grant scope', async () => {
   const test = fixture();
   await renderHost(test);
   expect(queryByTestID('tool-approval-session')).toHaveLength(0);
@@ -401,7 +414,7 @@ it('keeps workspace file publication and other tools one-shot', async () => {
           value: {
             kind: 'json',
             complete: true,
-            value: { action: 'run', args: ['pwd'], output: { filename: 'out.txt' } },
+            value: { action: 'run', args: ['pwd'], projectMounted: true },
           },
         },
       },

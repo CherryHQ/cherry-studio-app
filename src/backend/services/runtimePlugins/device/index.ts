@@ -1,4 +1,6 @@
+import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
+import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 
@@ -20,6 +22,8 @@ import {
   type RuntimeTarget,
 } from '../catalog';
 
+const logger = loggerService.withContext('WorkspaceRunner');
+
 export type Installation = {
   key: string;
   systemImage: string;
@@ -36,9 +40,14 @@ export type RuntimePluginEngine = {
     signal: AbortSignal,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
   sharedLinux?: boolean;
+  projectFiles?: boolean;
+  /** Verifies all four immutable inputs on the open handles, including published probes. */
+  verifiesImages?: boolean;
+  snapshots?: boolean;
+  needsSnapshot?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
-  /** Bound to the OS, app, engine and capability probe revision. */
+  /** Native engine and OS identity. The plugin service also binds the signed host digest. */
   fingerprint: string;
   /** Write a self-contained system layer. Settle only after releasing all writable handles. */
   prepare(installation: Installation, signal: AbortSignal): Promise<void>;
@@ -50,6 +59,9 @@ const FileUri = z.string().regex(/^file:\/\/\/[^/?#][^?#]*$/);
 const Configuration = z.object({
   protocol: z.literal(1),
   environmentVersion: z.int().optional(),
+  projectProtocol: z.int().optional(),
+  verifiesImages: z.boolean().optional(),
+  snapshotVersion: z.int().optional(),
   host: z.enum(['ios-jsc', 'android-v8']),
   architecture: z.string().min(1),
   kernelAbi: z.int().positive(),
@@ -89,6 +101,19 @@ function toNative(
     packages: [...packages.values()].map((asset) => ({ ...reference(asset), name: asset.name })),
     checks: releases.flatMap((release) => release.checks),
   };
+}
+
+// Resolve the container on the phone. Preserve the active profile, storage and directory slots.
+function documentKeys(sources: string[]) {
+  const root = Paths.document.uri.replace(/\/+$/, '') + '/';
+  return sources.map((uri) => {
+    if (!uri) return '';
+    if (!uri.startsWith(root)) throw new RuntimePluginError('invalid');
+    const path = decodeURIComponent(uri.slice(root.length));
+    if (path.split('/').some((part) => !part || part === '.' || part === '..'))
+      throw new RuntimePluginError('invalid');
+    return path;
+  });
 }
 
 /** A client without an approved, compatible channel binding has no local runtime. */
@@ -132,26 +157,83 @@ export function getRuntimeDevice() {
   };
 
   const sharedLinux = parsed.data.environmentVersion === 1;
+  const projectProtocol = parsed.data.projectProtocol;
+
+  // A missing or evicted hot profile must never block boot or invalidate a checkpoint.
+  const profile = () => new File(Paths.cache, `workspace-jit-v1-${scope}`);
+  const bootInput = (installation: Installation, mode: 'prepare' | 'execute') => {
+    const input = toNative(scope, installation);
+    if (sharedLinux && (mode === 'execute' || input.packages.length > 0)) {
+      const memory = native.memoryInfo?.();
+      if (memory) input.memory = memory;
+    }
+    return input;
+  };
+
   const engine: RuntimePluginEngine = {
     sharedLinux,
+    verifiesImages: parsed.data.verifiesImages === true,
+    snapshots: sharedLinux && parsed.data.snapshotVersion === 1,
+    projectFiles: sharedLinux && (projectProtocol === 2 || projectProtocol === 3),
     target: { architecture, kernelAbi, protocol },
     fingerprint: JSON.stringify([host, fingerprint]),
     releaseWorkspace: () => native.releaseWorkspace?.(),
     execute: async (installation, operation, signal) => {
       if (operation.kind === 'run' && operation.mount && !sharedLinux)
         throw new RuntimePluginError('unavailable');
-      return invoke(signal, (id) =>
-        native.execute(
-          id,
-          toNative(scope, installation),
-          sharedLinux && operation.kind !== 'extend'
-            ? { ...operation, environmentVersion: 1 }
-            : operation,
-        ),
-      );
+      // Bundled hosts through build 392 expect an empty files array and the explicit
+      // mount bit. No file content or access mode comes from the caller.
+      const request =
+        operation.kind === 'run'
+          ? {
+              ...operation,
+              files: [],
+              ...(operation.mount && {
+                mount: {
+                  ...operation.mount,
+                  writable: true,
+                  sources:
+                    projectProtocol === 3
+                      ? documentKeys(operation.mount.sources)
+                      : operation.mount.sources,
+                },
+              }),
+            }
+          : operation;
+      const input = bootInput(installation, 'execute');
+      if (
+        request.kind === 'snapshot' &&
+        (!engine.snapshots || (input.memory?.availableMiB ?? 0) < 128)
+      ) {
+        return { exitCode: null, stdout: '', stderr: '' };
+      }
+      if (input.memory?.availableMiB) {
+        try {
+          const file = profile();
+          const bytes = file.size;
+          if (bytes > 0 && bytes <= 16 * 1024) input.hotspots = await file.text();
+        } catch {
+          // The OS can evict this file between stat and read.
+        }
+      }
+      const { hotspots, lifecycle, ...result } = await invoke(signal, (id) => {
+        if (!sharedLinux || request.kind === 'extend') return native.execute(id, input, request);
+        return native.execute(id, input, { ...request, environmentVersion: 1 });
+      });
+      engine.needsSnapshot = lifecycle?.needsSnapshot === true;
+      if (lifecycle)
+        logger.info('Linux workspace lifecycle', { ...lifecycle, operation: request.kind });
+      if (hotspots && result.exitCode === 0) {
+        try {
+          await profile().write(hotspots);
+        } catch {
+          // Storage pressure can drop the hint. The operation has already completed.
+        }
+      }
+      return result;
     },
     prepare: (installation, signal) =>
-      invoke(signal, (id) => native.prepare(id, toNative(scope, installation))),
+      invoke(signal, (id) => native.prepare(id, bootInput(installation, 'prepare'))),
     probe: (installation, signal) =>
       invoke(signal, (id) => native.probe(id, toNative(scope, installation))),
   };

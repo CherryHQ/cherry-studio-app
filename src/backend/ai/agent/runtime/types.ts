@@ -330,8 +330,8 @@ export type RuntimeTool = {
     input: RuntimeJsonValue,
     turnId: string,
   ) => 'granted' | { block: string } | undefined;
-  /** Live built-in opt-in. Explicit scopes require consent even under automatic approval. */
-  sessionApproval?: (input: RuntimeJsonValue) => { key: string; explicit: boolean } | undefined;
+  /** Optional scope for a user's decision to remember a manual approval in this session. */
+  sessionApproval?: (input: RuntimeJsonValue) => string | undefined;
   /** Escalate an auto-approved tool to a user decision for this exact input. */
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */
@@ -351,6 +351,10 @@ export type RuntimeTool = {
   autoApprovalEligible?: boolean;
   /** Refuse before approval until a trusted instruction section with this key is in context. */
   requiredInstructions?: { key: string; refusal: string };
+  /** Turn-local guidance for command tools. Does not grant access or control discovery. */
+  executionContext?:
+    | { location: 'local'; scope: 'project' | 'shared' | 'isolated'; workingDirectory: string }
+    | { location: 'remote'; scope: 'server' };
   /** Low-frequency tools are found through tool_search instead of sent with every request. */
   deferred?: boolean;
   /** Normalize and validate question arguments before parking; owned by the capability. */

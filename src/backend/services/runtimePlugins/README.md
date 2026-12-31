@@ -10,7 +10,8 @@ client supplies that module and trusted release pins, device creation returns `n
 1. The signed app supplies every approved catalog, host script, kernel and root filesystem.
    iOS reads its resource bundle directly. Android restores a seekable private copy from the
    APK when missing or corrupt. Both verify the pinned digests and byte counts locally.
-   Only optional tool archives use the regional GitCode and GitHub mirror order.
+   Node and Python archives use the regional Alpine mirror order. Up to three distinct archives
+   download at once across installs. Shared files count once and retries keep their byte progress.
 2. A project records the catalog digest and exact tool builds. The catalog fixes the Linux build
    each tool needs, including guest architecture, system library and kernel ABI. An installation
    preview resolves conflicts and counts shared files once. Unspecified expansion size stays unknown.
@@ -21,8 +22,10 @@ client supplies that module and trusted release pins, device creation returns `n
    and process death. An interrupted object starts over. The engine prepares a separate system image,
    closes its writers and boots it offline to run every declared check. Only then does the installer
    record the image hash and move the candidate into the installed directory.
-4. Opening uses the same pinned selection and rechecks local bytes. An engine fingerprint change
-   requires a fresh probe. Missing or damaged tools require explicit repair. A failed upgrade
+4. Opening uses the same pinned selection and rechecks local bytes. A new OS, runtime engine
+   or signed host triggers an offline boot check. On shared Linux, native verification of the
+   published system image preserves the tool checks from installation. Other clients rerun every
+   check. Missing or damaged tools require explicit repair. A failed upgrade
    leaves other build keys intact. A project must retain its former selection until it accepts a
    successfully installed replacement.
 
@@ -37,8 +40,9 @@ versions belong to the workspace operation.
 ## Native obligations
 
 The signed module owns channel eligibility, a private persistent root excluded from device backup,
-and a fingerprint covering the app, OS and engine. iOS uses the system JavaScriptCore engine. Android uses
-V8 in every distribution. The module must return no configuration on an unverified platform.
+and an engine fingerprint independent of the app build number. iOS uses the system JavaScriptCore
+engine and OS version. Android combines the Javet version with the OS build fingerprint.
+The module must return no configuration on an unverified platform.
 Reading configuration must leave engines unloaded.
 
 The service hashes profile and active storage identifiers into a scope. Under that scope, use
@@ -70,30 +74,49 @@ plugins from verified local archives without replacing that image. The tools rec
 only after installation, checks and sync. The original device catalog keeps its old disk key
 only when the complete disk recipe still matches the reviewed digest.
 
-The Agent can discover `run_workspace` before a folder is selected. Commands run as Linux root
-under ordinary tool approval. The disk is mutable, so a command name alone no longer proves an
-executable is trusted. Package installs keep their existing consent. Conversation grants are
-scoped by Agent, linked folder and operation. They do not travel with the disk. File publication
-and individual imports always require a fresh decision. Older binaries retain offline per-folder
-execution and the earlier tool schema until the native app is updated.
+The Agent receives `run_workspace` directly when the selected Cherry folder can be mounted.
+Preparing the tool starts no Linux process. Without a linked folder, shared Linux stays
+discoverable through `tool_search`. A selected SSH server handles remote steps only.
+Commands and npm/pip installs follow the Agent's existing approval policy. Manual session grants
+are scoped to the Agent, folder and action. They do not travel with the disk. Pre-shared clients
+retain offline per-folder execution without access to Cherry files.
 
-The working directory defaults to `/data/project`. Downloads there, system changes and installed
-dependencies are available to other chats and projects in the same profile. A folder supplies
-a new read-only `/workspace` view on each run. Only metadata is loaded at mount time. The guest
-reads byte ranges on demand. Use `workspace: "private"` to omit the folder or `workspace: "write"`
-to work in it and publish a successful batch. With no folder the tool offers Linux and the package
-shortcuts without file parameters. Installer shortcuts never mount Cherry files.
+The model supplies only an action and arguments. The backend supplies the selected folder
+and current message's validated attachments. A manual approval shows the captured folder name
+and literal arguments. The command runs as Linux root. With no folder it starts in
+`/data/project`. System changes and downloads there persist across chats and folders.
 
-The default mount is read-only. With `workspace: "write"`, a successful command publishes new
-directories and changed files after unmount. Scratch slots are cleared before use and discarded
-afterwards. The file service copies staged bytes into managed storage and commits folder creation,
-current version checks and new file entries in a single transaction. It reports managed file IDs
-and revisions. A conflict aborts the batch. The normal Linux journal commits independently,
-so inspect the latest state after an interruption or error and never replay automatically.
-Deleting or moving existing Cherry items remains a library operation.
+Clients with project protocol 2 or 3 mount this message's attachments read-only at `/attachments`
+during a run. A linked command starts in a fresh read-write `/workspace`. Cherry owns project
+files and versions. Linux owns package caches and dependencies. The npm and pip shortcuts
+use the regional registry and a directory keyed by the linked folder, or the shared directory
+when unlinked. Neither shortcut mounts Cherry files. Node resolves imports through a Linux
+bind mount at `/workspace/node_modules`. Python adds the project's pip target to its module
+search path and gets a bind mount at `/workspace/.venv`. Existing Cherry paths take precedence.
+Use a command in the mounted folder for a lockfile or an existing managed dependency tree.
+Older clients retain their original mount and installer contracts until upgraded.
 
-Each successful command syncs Linux and the block device before publishing the project's committed
-byte length. Uncommitted tails are discarded on the next open. A host fingerprint change requires
+Protocol 3 identifies each managed file relative to the app's document directory. The native
+reader chooses the current container, validates the managed path and opens the file by slot.
+Neither the document root nor the relative storage keys reach Linux. Directory slots stay in
+the same order as file slots, including when current-message attachments follow project files.
+
+The native reader resolves file lengths and ranges on demand. After a successful command,
+unmount and Linux sync, a batch of file edits leaves the disk cursor pending. The backend
+records a recovery receipt before moving any staged blobs. One SQLite transaction checks
+file versions, applies moves, trashes deletions, publishes new versions and Linux attributes,
+and records the receipt token. The writer then confirms the disk cursor. Before the next
+operation, including installs and tool extensions, the same writer checks for an unfinished
+receipt. A committed token finishes disk publication. Otherwise it drops unclaimed blobs
+and opens the previous cursor. Only a matching checkpoint can resume a warm kernel.
+Network effects cannot be rolled back. Never replay an interrupted command automatically.
+
+A clean sync reuses the previous cursor. A linked run can repack a journal of at least 16 MiB
+when live blocks use less than half its size. The host copies live ranges in batches of up to
+512 KiB and publishes the replacement through the same recovery receipt. A failed staging
+write leaves the append-only checkpoint usable. Unlinked runs and installers do not repack.
+
+A host fingerprint change requires
 a new offline probe against the existing image. A project rejects a different system image digest,
 including a rebuilt image with the same version. Moving such a project requires explicit migration.
 Install archives are optional at execution time. The catalog, authenticated host, kernel, root
