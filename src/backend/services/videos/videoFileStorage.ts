@@ -56,7 +56,7 @@ async function download(artifact: VideoArtifact, file: File, signal: AbortSignal
     const data = await artifact.read(MAX_PRIVATE_BYTES, signal);
     signal.throwIfAborted();
     if (!data.length || data.length > MAX_PRIVATE_BYTES) invalid('VIDEO_INVALID_MEDIA');
-    file.write(data);
+    await file.write(data);
   }
   signal.throwIfAborted();
   await checkVideo(file);
@@ -127,12 +127,10 @@ export const videoFileStorage: VideoStorage = {
   },
   async available(id) {
     const entry = await fileEntryService.findById(id);
-    return (
-      !!entry &&
-      entry.provenance === 'generated' &&
-      entry.mediaType === 'video/mp4' &&
-      !!getInternalFileUri(entry)
-    );
+    if (entry?.provenance !== 'generated' || entry.mediaType !== 'video/mp4' || !entry.size)
+      return false;
+    const uri = getInternalFileUri(entry);
+    return !!uri && new File(uri).size === entry.size;
   },
   async store(artifact, prompt, ordinal, reserve, signal) {
     const file = new File(Paths.cache, `video-${createOrderedUuid()}.mp4`);
@@ -159,7 +157,11 @@ export const videoFileStorage: VideoStorage = {
       );
       return entry.id;
     } finally {
-      if (file.exists) file.delete();
+      try {
+        if (file.exists) file.delete();
+      } catch {
+        // A private cache cleanup failure does not invalidate a committed library file.
+      }
     }
   },
 };
