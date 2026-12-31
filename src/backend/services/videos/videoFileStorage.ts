@@ -10,11 +10,12 @@ import {
   resolveFileEntry,
 } from '@/backend/services/file/storage';
 import { JobExecutionError } from '@/backend/services/jobs';
+import type { VideoReviewFile } from '@/shared/contracts/videos';
 import { readableFilename } from '@/shared/data/types/file';
-import { videoPrompt } from '@/shared/data/types/video';
+import { videoPrompt, type VideoRequest } from '@/shared/data/types/video';
 
 import type { VideoStorage } from './tasks/generate';
-import type { VideoArtifact } from './transport';
+import type { VideoArtifact, VideoSession } from './transport';
 
 const MIB = 1024 * 1024;
 // Inline base64 expands by 4/3 before JSON serialization. Keep headroom inside a 64 MiB
@@ -61,40 +62,64 @@ async function download(artifact: VideoArtifact, file: File, signal: AbortSignal
   await checkVideo(file);
 }
 
+async function inspectInputs(
+  request: VideoRequest,
+  signal: AbortSignal,
+  sourceSeconds?: VideoSession['sourceSeconds'],
+) {
+  if (!canInspectVideo) invalid('VIDEO_CLIENT_REQUIRED');
+  const sources: { file: File; summary: VideoReviewFile }[] = [];
+  let total = new TextEncoder().encode(videoPrompt(request)).length;
+  for (const { fileId, role } of request.inputs) {
+    signal.throwIfAborted();
+    const resolved = await resolveFileEntry(fileEntryService, fileId);
+    if (!resolved) invalid('VIDEO_INPUT_MISSING');
+    const file = new File(resolved.uri);
+    const size = file.size;
+    if (!size || size !== resolved.entry.size) invalid('VIDEO_INPUT_MISSING');
+    total += size;
+    if (total > MAX_INLINE_BYTES) invalid('VIDEO_INPUT_TOO_LARGE');
+    let seconds: number | undefined;
+    let mime = resolved.entry.mediaType;
+    if (role === 'sourceVideo') {
+      if (mime !== 'video/mp4') invalid('VIDEO_INVALID_MEDIA');
+      const info = await checkVideo(file);
+      seconds = info.duration;
+      if (sourceSeconds && (info.duration < sourceSeconds.min || info.duration > sourceSeconds.max))
+        invalid('VIDEO_SOURCE_DURATION');
+    } else if (role === 'referenceAudio') {
+      if (!['audio/mpeg', 'audio/wav', 'audio/x-wav'].includes(mime))
+        invalid('VIDEO_INVALID_MEDIA');
+      if (size >= 15 * MIB) invalid('VIDEO_INPUT_TOO_LARGE');
+      mime = mime === 'audio/mpeg' ? 'audio/mp3' : 'audio/wav';
+    } else {
+      const info = inspectImageFile(file.uri);
+      if (!info || !['jpeg', 'png', 'webp'].includes(info.format)) invalid('VIDEO_INVALID_MEDIA');
+      if (size >= 30 * MIB) invalid('VIDEO_INPUT_TOO_LARGE');
+      mime = `image/${info.format}`;
+    }
+    sources.push({ file, summary: { fileId, name: resolved.entry.filename, size, mime, seconds } });
+  }
+  signal.throwIfAborted();
+  return sources;
+}
+
+export async function reviewVideoInputs(
+  request: VideoRequest,
+  signal: AbortSignal,
+  sourceSeconds?: VideoSession['sourceSeconds'],
+) {
+  return (await inspectInputs(request, signal, sourceSeconds)).map((source) => source.summary);
+}
+
 export const videoFileStorage: VideoStorage = {
   async readInputs(request, signal, sourceSeconds) {
-    if (!canInspectVideo) invalid('VIDEO_CLIENT_REQUIRED');
     const media = new Map<string, string>();
-    let total = new TextEncoder().encode(videoPrompt(request)).length;
-    for (const { fileId, role } of request.inputs) {
+    for (const {
+      file,
+      summary: { fileId, mime },
+    } of await inspectInputs(request, signal, sourceSeconds)) {
       signal.throwIfAborted();
-      const resolved = await resolveFileEntry(fileEntryService, fileId);
-      if (!resolved) invalid('VIDEO_INPUT_MISSING');
-      const file = new File(resolved.uri);
-      const size = file.size;
-      if (!size || size !== resolved.entry.size) invalid('VIDEO_INPUT_MISSING');
-      total += size;
-      if (total > MAX_INLINE_BYTES) invalid('VIDEO_INPUT_TOO_LARGE');
-      let mime = resolved.entry.mediaType;
-      if (role === 'sourceVideo') {
-        if (mime !== 'video/mp4') invalid('VIDEO_INVALID_MEDIA');
-        const info = await checkVideo(file);
-        if (
-          sourceSeconds &&
-          (info.duration < sourceSeconds.min || info.duration > sourceSeconds.max)
-        )
-          invalid('VIDEO_SOURCE_DURATION');
-      } else if (role === 'referenceAudio') {
-        if (!['audio/mpeg', 'audio/wav', 'audio/x-wav'].includes(mime))
-          invalid('VIDEO_INVALID_MEDIA');
-        if (size >= 15 * MIB) invalid('VIDEO_INPUT_TOO_LARGE');
-        mime = mime === 'audio/mpeg' ? 'audio/mp3' : 'audio/wav';
-      } else {
-        const info = inspectImageFile(file.uri);
-        if (!info || !['jpeg', 'png', 'webp'].includes(info.format)) invalid('VIDEO_INVALID_MEDIA');
-        if (size >= 30 * MIB) invalid('VIDEO_INPUT_TOO_LARGE');
-        mime = `image/${info.format}`;
-      }
       if (!media.has(fileId)) media.set(fileId, `data:${mime};base64,${await file.base64()}`);
     }
     signal.throwIfAborted();

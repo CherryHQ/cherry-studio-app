@@ -48,9 +48,24 @@ export function readVideoTask(job: JobSnapshot) {
 
 export type VideoTask = NonNullable<ReturnType<typeof readVideoTask>>;
 
+export type VideoDestination = { provider: string; model: string; origin: string; account: string };
+export type VideoReviewFile = {
+  fileId: string;
+  name: string;
+  size: number;
+  mime: string;
+  seconds?: number;
+};
+
+export type VideoReview =
+  | { ok: true; token: string; destination: VideoDestination; files: VideoReviewFile[] }
+  | { ok: false; code: string };
+
 export interface VideosModule {
+  /** Local-only consent preview. Never posts, encodes, polls or starts a task. */
+  review(input: VideoIntent, signal: AbortSignal): Promise<VideoReview>;
   /** A new intent requires explicit submission. A duplicate tap joins the existing intent. */
-  start(input: VideoIntent): Promise<{ jobId: string }>;
+  start(input: VideoIntent, reviewToken: string): Promise<{ jobId: string }>;
   /** Continue a retained checkpoint. Callers cannot supply a remote id, account, or new prompt. */
   resume(jobId: string): Promise<{ jobId: string }>;
   /** Stops local work. None of these transports confirms cancellation on the provider. */

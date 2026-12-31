@@ -1,5 +1,6 @@
 import type { DbService } from '@/backend/data/db/DbService';
 import { createVideosModule } from '@/backend/services/videos';
+import { reviewVideoInputs } from '@/backend/services/videos/videoFileStorage';
 import { VIDEO_JOB_TYPE } from '@/shared/contracts/videos';
 
 import type { BackendServices } from '../../backendServices';
@@ -12,6 +13,7 @@ export function composeVideos(
 ) {
   return createVideosModule({
     ai: services.ai,
+    inspect: reviewVideoInputs,
     jobs: services.job,
     withWriteTx: (run) => trackStorageWrite(writes, db.withWriteTx(run)),
     enqueue: (tx, input, options) =>

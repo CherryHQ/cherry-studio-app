@@ -22,12 +22,14 @@ export function VideoEditor({
   nodes,
   onEdit,
   onChoose,
+  onReview,
   children,
 }: {
   node: BoardVideo;
   nodes: BoardNode[];
   onEdit(recipe: VideoRecipe, group: symbol): void;
   onChoose(role: BoardInput['role']): void;
+  onReview(): void;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -89,6 +91,9 @@ export function VideoEditor({
           <Button.Label>{t('painting.settings.reset')}</Button.Label>
         </Button>
       ) : null}
+      <Button disabled={!!issue || isLoading} testID="video-review-open" onPress={onReview}>
+        <Button.Label>{t('videoStudio.review')}</Button.Label>
+      </Button>
       {children}
     </FormPage>
   );

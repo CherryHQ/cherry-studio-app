@@ -14,10 +14,21 @@ import { useFileActions } from '@/frontend/appShell/sharing';
 import { FileEntryImage, useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
 import { useI18n } from '@/frontend/i18n';
+import type { Creation } from '@/shared/data/types/creation';
 
 import { assetKind, type StudioAsset } from '../../utils/assets';
 
-export function AssetDetail({ asset, children }: { asset: StudioAsset; children?: ReactNode }) {
+export function AssetDetail({
+  asset,
+  children,
+  onRemix,
+  unavailable,
+}: {
+  asset: StudioAsset;
+  onRemix?: (source: Creation) => void;
+  children?: ReactNode;
+  unavailable?: ReactNode;
+}) {
   const { t, format } = useI18n();
   const router = useRouter();
   const { data, isLoading, refetch } = useResolvedFile(asset.fileId);
@@ -30,10 +41,13 @@ export function AssetDetail({ asset, children }: { asset: StudioAsset; children?
   if (isLoading) return <ContentState.Loading title={t('fileViewer.loading')} />;
   if (!data || assetKind(data.entry.mediaType) !== asset.media)
     return (
-      <ContentState.Error
-        title={t('filePreview.unavailable')}
-        primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
-      />
+      <ScrollPage gap="group">
+        <ContentState.Error
+          title={t('filePreview.unavailable')}
+          primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
+        />
+        {unavailable}
+      </ScrollPage>
     );
   const open = () => router.push(destinations.file({ fileEntryId: asset.fileId }));
   return (
@@ -59,6 +73,11 @@ export function AssetDetail({ asset, children }: { asset: StudioAsset; children?
         {data.entry.filename}
       </Typography.Body>
       {children}
+      {onRemix && source?.kind === 'video' ? (
+        <Button variant="secondary" onPress={() => onRemix(source)}>
+          <Button.Label>{t('videoStudio.remix')}</Button.Label>
+        </Button>
+      ) : null}
       <Inline gap="compact" wrap>
         <Button variant="secondary" loading={isSharing} onPress={() => void share([data.entry.id])}>
           <Button.Label>{t('common.share')}</Button.Label>
@@ -79,6 +98,17 @@ export function AssetDetail({ asset, children }: { asset: StudioAsset; children?
             label={t('painting.focus.info.prompt')}
             description={<Typography.Body selectable>{source.prompt}</Typography.Body>}
           />
+          {onRemix
+            ? source.files.input.map((fileEntryId, i) => (
+                <Section.Item
+                  key={fileEntryId}
+                  label={[t('videoStudio.input'), format.number(i + 1)].join(' ')}
+                  description={fileEntryId}
+                  onPress={() => router.push(destinations.file({ fileEntryId }))}
+                  showChevron
+                />
+              ))
+            : null}
         </Section>
       ) : null}
     </ScrollPage>

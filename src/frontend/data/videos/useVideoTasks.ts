@@ -47,8 +47,8 @@ export function useVideoTasks() {
     void client.invalidateQueries({ queryKey: queryKeys.jobs.all() });
   }, [client]);
   const start = useCallback(
-    async (input: VideoIntent) => {
-      const result = await videos.start(input);
+    async (input: VideoIntent, token: string) => {
+      const result = await videos.start(input, token);
       wake();
       return result;
     },
@@ -82,8 +82,9 @@ export function useVideoTasks() {
 
 export function useBoardReceipts(ids: readonly string[]) {
   const api = useApiClient();
+  const distinct = [...new Set(ids)];
   const results = useQueries({
-    queries: [...new Set(ids)].map((id) => ({
+    queries: distinct.map((id) => ({
       queryKey: queryKeys.creations.detail(id),
       queryFn: ({ signal }) => api.get(`/creations/${id}`, { signal }),
       refetchOnMount: 'always' as const,
@@ -93,6 +94,7 @@ export function useBoardReceipts(ids: readonly string[]) {
   for (const { data } of results) if (data) receipts.set(data.id, data);
   return {
     receipts,
+    refresh: (id: string) => results[distinct.indexOf(id)]?.refetch(),
     isLoading: results.some((result) => result.isLoading),
     error: results.find((result) => result.error)?.error,
   };

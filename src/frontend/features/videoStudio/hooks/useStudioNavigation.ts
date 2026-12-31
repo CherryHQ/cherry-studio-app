@@ -8,8 +8,11 @@ import { useHideFloatingDock, useLocalEdgeBack } from '@/frontend/appShell/navig
 import type { BoardInput, VideoBoard } from '@/shared/data/types/videoBoard';
 
 import type { StudioAsset } from '../utils/assets';
-
+import type { Proposal } from '../utils/submission';
 export type StudioPage =
+  | { kind: 'tasks' }
+  | { kind: 'take'; intentId: string }
+  | { kind: 'review'; proposals: Proposal[] }
   | { kind: 'home' }
   | { kind: 'canvas' }
   | { kind: 'nodes' }

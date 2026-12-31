@@ -1,8 +1,9 @@
-import { Button, ContentState, Tabs, Typography } from '@cherrystudio/ui/components';
-import { PageContainer, ScrollPage } from '@cherrystudio/ui/layout';
+import { Button, ContentState, Tabs, useAlert } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 
-import { useBoardReceipts } from '@/frontend/data/videos';
+import { useBoardReceipts, useVideoTasks } from '@/frontend/data/videos';
 import { useI18n } from '@/frontend/i18n';
+import type { Creation } from '@/shared/data/types/creation';
 import { inputKind } from '@/shared/data/types/videoBoard';
 
 import { AssetBrowser } from './components/AssetBrowser';
@@ -11,26 +12,37 @@ import { BoardOverview } from './components/BoardOverview';
 import { BoardStage } from './components/BoardStage';
 import { NewNode } from './components/NewNode';
 import { NodeConnections } from './components/NodeConnections';
+import { ReviewSubmission } from './components/ReviewSubmission';
 import { StudioHeader } from './components/StudioHeader';
 import { StudioHome } from './components/StudioHome';
+import { TakeDetails } from './components/TakeDetails';
+import { TaskList } from './components/TaskList';
 import { TextNodeEditor } from './components/TextNodeEditor';
+import { VersionList } from './components/VersionList';
 import { VideoEditor } from './components/VideoEditor';
 import { useCanvasActions } from './hooks/useCanvasActions';
 import { useStudioDocument } from './hooks/useStudioDocument';
 import { useStudioNavigation } from './hooks/useStudioNavigation';
+import { useSubmission } from './hooks/useSubmission';
 import { replaceNode } from './utils/board';
 import { mediaForNode } from './utils/links';
+import { proposal, recipeFromReceipt, recipeFromTask, restoreTask } from './utils/submission';
+import { describeTask } from './utils/taskState';
 
 export function VideoStudioScreen() {
-  const { t } = useI18n();
+  const { t, format } = useI18n();
+  const { alert } = useAlert();
   const document = useStudioDocument();
   const { board, dispatch } = document;
-  const nav = useStudioNavigation(document);
+  const jobs = useVideoTasks();
+  const submission = useSubmission(document, jobs);
+  const nav = useStudioNavigation({ ...document, busy: document.busy || submission.busy });
   const { page } = nav;
   const ids = board.nodes.flatMap((node) =>
     node.kind === 'video' && node.run ? [node.run.intentId] : [],
   );
-  const { receipts } = useBoardReceipts(ids);
+  if (page.kind === 'take') ids.push(page.intentId);
+  const { receipts, isLoading: loading, refresh: refreshReceipt } = useBoardReceipts(ids);
   const actions = useCanvasActions(document, nav, receipts);
   const select = (id: string | null) => dispatch({ type: 'select', id });
   const onSave = (copy = false) =>
@@ -38,8 +50,74 @@ export function VideoStudioScreen() {
 
   const top = page.kind === 'home' || (page.kind === 'assets' && !page.target && !page.point);
 
+  function remix(receipt: Creation) {
+    const task = jobs.tasks.get(receipt.id);
+    if (task) return actions.editDraft(recipeFromTask(task));
+    const open = () => actions.editDraft(recipeFromReceipt(receipt));
+    if (!receipt.files.input.length) return open();
+    alert.confirm({
+      title: t('videoStudio.remix'),
+      description: t('videoStudio.rolesMissing'),
+      confirmLabel: t('videoStudio.remix'),
+      onConfirm: open,
+    });
+  }
+  function take(intentId: string, fromList = false) {
+    const task = jobs.tasks.get(intentId);
+    const item = board.nodes.find((n) => n.kind === 'video' && n.run?.intentId === intentId);
+    const node = item?.kind === 'video' ? item : undefined;
+    const locate = node
+      ? () => {
+          select(node.id);
+          nav.focus(node);
+        }
+      : task
+        ? () => actions.place(restoreTask(board, task, nav.center()))
+        : undefined;
+    return (
+      <TakeDetails
+        key={intentId}
+        intentId={intentId}
+        node={node}
+        receipts={receipts}
+        jobs={jobs}
+        loading={jobs.isLoading || loading}
+        onRefresh={() => {
+          void jobs.refresh();
+          void refreshReceipt(intentId);
+        }}
+        onLocate={fromList ? locate : undefined}
+        onCopy={
+          node
+            ? () => actions.branch(node)
+            : task
+              ? () => actions.editDraft(recipeFromTask(task))
+              : undefined
+        }
+        onPreview={(asset) => nav.push({ kind: 'preview', asset })}
+        siblings={node ? <VersionList board={board} node={node} onOpen={actions.open} /> : null}
+      />
+    );
+  }
   function content() {
     switch (page.kind) {
+      case 'review':
+        return (
+          <ReviewSubmission
+            proposals={page.proposals}
+            busy={submission.busy}
+            onConfirm={async (orders) => {
+              const next = await submission.submit(orders);
+              if (!next) return false;
+              nav.showBoard();
+              return true;
+            }}
+          />
+        );
+      case 'tasks':
+        return <TaskList jobs={jobs} onOpen={(intentId) => nav.push({ kind: 'take', intentId })} />;
+      case 'take':
+        return take(page.intentId, true);
       case 'home':
         return (
           <StudioHome
@@ -67,9 +145,23 @@ export function VideoStudioScreen() {
             onList={() => nav.push({ kind: 'nodes' })}
             undo={document.canUndo ? () => dispatch({ type: 'undo' }) : undefined}
             redo={document.canRedo ? () => dispatch({ type: 'redo' }) : undefined}
-            status={(node) =>
-              node.kind === 'video' && !node.run ? { detail: t('videoStudio.draft') } : {}
-            }
+            status={(node) => {
+              if (node.kind !== 'video') return {};
+              if (!node.run) return { detail: t('videoStudio.draft') };
+              const task = jobs.tasks.get(node.run.intentId);
+              const receipt = receipts.get(node.run.intentId);
+              if (receipt) return {};
+              if (!task && (jobs.isLoading || loading))
+                return { state: 'pending', detail: t('fileViewer.loading') };
+              return {
+                state: task?.active
+                  ? 'pending'
+                  : task?.job.status === 'completed'
+                    ? undefined
+                    : 'error',
+                detail: describeTask(t, format, task),
+              };
+            }}
           />
         );
       case 'nodes':
@@ -107,7 +199,7 @@ export function VideoStudioScreen() {
           (n) => mediaForNode(n, receipts)?.fileId === page.asset.fileId,
         );
         return (
-          <AssetDetail asset={page.asset}>
+          <AssetDetail asset={page.asset} onRemix={page.target ? undefined : remix}>
             <Button
               onPress={() => {
                 if (existing && !page.target) {
@@ -152,24 +244,13 @@ export function VideoStudioScreen() {
               onDone={nav.back}
             />
           );
-        if (node.run) {
-          const output = mediaForNode(node, receipts);
-          const copy = (
-            <Button onPress={() => actions.copy(node)}>
-              <Button.Label>{t('videoStudio.copyRun')}</Button.Label>
-            </Button>
-          );
-          return output ? (
-            <AssetDetail asset={output}>{copy}</AssetDetail>
-          ) : (
-            <ScrollPage gap="group">
-              <Typography.Body selectable>{node.recipe.prompt}</Typography.Body>
-              {copy}
-            </ScrollPage>
-          );
-        }
+        if (node.run) return take(node.run.intentId);
         return (
           <VideoEditor
+            onReview={() => {
+              const plan = proposal(node, board);
+              if (plan) nav.push({ kind: 'review', proposals: [plan] });
+            }}
             key={node.id}
             node={node}
             nodes={board.nodes}
@@ -179,6 +260,7 @@ export function VideoStudioScreen() {
             <Button variant="secondary" onPress={nav.back}>
               <Button.Label>{t('common.done')}</Button.Label>
             </Button>
+            <VersionList board={board} node={node} onOpen={actions.open} />
           </VideoEditor>
         );
       }
@@ -191,7 +273,12 @@ export function VideoStudioScreen() {
       surface="background"
       safeArea={page.kind === 'assets' ? 'sides' : 'sidesAndBottom'}
     >
-      <StudioHeader nav={nav} document={document} onSave={onSave} />
+      <StudioHeader
+        running={[...jobs.tasks.values()].filter((item) => item.active).length}
+        nav={nav}
+        document={document}
+        onSave={onSave}
+      />
       {content()}
       {top ? (
         <PageContainer>
