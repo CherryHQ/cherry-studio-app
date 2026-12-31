@@ -529,7 +529,7 @@ function QuestionDockView({
       {hasBody ? (
         <InteractionCard.Body layout="question">
           {field.description ? (
-            <Typography.Caption selectable>{field.description}</Typography.Caption>
+            <InteractionCard.Note selectable>{field.description}</InteractionCard.Note>
           ) : null}
           {previewNode}
           {globalNotices.map((notice, index) => (
@@ -810,8 +810,10 @@ function StructuredFieldRow({
     );
     return (
       <ContentStack gap="snug" testID={testID}>
-        <Typography.Compact emphasis="medium">{field.label}</Typography.Compact>
-        {field.description ? <Typography.Caption>{field.description}</Typography.Caption> : null}
+        <InteractionCard.FieldLabel>{field.label}</InteractionCard.FieldLabel>
+        {field.description ? (
+          <InteractionCard.Note>{field.description}</InteractionCard.Note>
+        ) : null}
         <ContentStack>
           {field.options.map((option, optIndex) => (
             <InteractionCard.Option

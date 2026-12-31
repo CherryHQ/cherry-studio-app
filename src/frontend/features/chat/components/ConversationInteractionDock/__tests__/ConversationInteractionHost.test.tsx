@@ -2182,3 +2182,64 @@ it('keeps ordinary web key setup to a single privacy line', async () => {
   expect(rendered).not.toContain('plugins.privacy');
   expect(rendered).not.toContain('plugins.catalog.amap.authMethods.api_key.summary');
 });
+
+it('renders LaTeX math in LocalQuestionDock title, description, and numbered options while submitting answers', async () => {
+  const test = fixture();
+  const mathQuestion = {
+    ...test.snapshot.interactions[0],
+    id: 'math-q',
+    kind: 'question' as const,
+    input: {
+      kind: 'inline' as const,
+      value: {
+        kind: 'user-question' as const,
+        question: {
+          questions: [
+            {
+              id: 'q1',
+              question: String.raw`求 $\frac{1}{2}$ 的值`,
+              description: String.raw`提示：$\cos(\alpha+\beta)$`,
+              selection: 'single' as const,
+              options: [
+                {
+                  id: 'a',
+                  label: String.raw`- $\frac{1}{2}$`,
+                  description: String.raw`$\sqrt{2}$`,
+                },
+                { id: 'b', label: '$1$' },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  };
+  test.update({ ...test.snapshot, interactions: [mathQuestion] });
+  await renderHost(test);
+
+  expect(findByTestID('user-question-dock')).toBeDefined();
+  expect(renderer.root.findByProps({ markdown: String.raw`求 $\frac{1}{2}$ 的值` })).toBeDefined();
+  expect(
+    renderer.root.findByProps({ markdown: String.raw`提示：$\cos(\alpha+\beta)$` }),
+  ).toBeDefined();
+
+  const optionRow = renderer.root.findByProps({ accessibilityLabel: String.raw`- $\frac{1}{2}$` });
+  expect(optionRow.props.accessibilityHint).toBe(String.raw`$\sqrt{2}$`);
+  expect(renderer.root.findByProps({ markdown: String.raw`\- $\frac{1}{2}$` })).toBeDefined();
+
+  act(() => optionRow.props.onPress());
+  await act(async () => findByTestID('user-question-action').props.onPress());
+  expect(test.respond).toHaveBeenCalledWith({
+    kind: 'user-answer',
+    answer: {
+      answers: [
+        {
+          questionId: 'q1',
+          selectedOptionIds: ['a'],
+          skipped: false,
+          text: '',
+        },
+      ],
+    },
+  });
+});

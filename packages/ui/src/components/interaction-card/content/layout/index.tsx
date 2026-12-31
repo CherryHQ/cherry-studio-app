@@ -1,9 +1,11 @@
 import { Accordion } from '@ui/components/accordion';
 import { ContentList } from '@ui/components/content-list';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { PageControls } from '@ui/components/page-controls';
 import { Typography } from '@ui/components/typography';
 import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
+import { prepareMathMarkdown } from '@ui/markdown/prepare-math-markdown';
 import type { PropsWithChildren, ReactNode } from 'react';
 
 export function Group({ children }: PropsWithChildren) {
@@ -42,14 +44,24 @@ export function Steps({ items }: { items: readonly string[] }) {
 
 export function Disclosure({ title, children }: { title: string; children: ReactNode }) {
   const preserve = useMessageListDisclosureToggle();
+  const triggerTitle =
+    prepareMathMarkdown(title) !== null ? (
+      <CardMathText fallback={title} interactive={false} role="descriptionMedium" text={title} />
+    ) : (
+      title
+    );
   return (
     <Accordion type="single" variant="inline" onValueChange={preserve}>
       <Accordion.Item value="details">
-        <Accordion.Trigger>{title}</Accordion.Trigger>
+        <Accordion.Trigger>{triggerTitle}</Accordion.Trigger>
         <Accordion.Content>
           <ContentStack gap="compact">
             {typeof children === 'string' ? (
-              <Typography.Body>{children}</Typography.Body>
+              <CardMathText
+                fallback={<Typography.Body>{children}</Typography.Body>}
+                role="body"
+                text={children}
+              />
             ) : (
               children
             )}

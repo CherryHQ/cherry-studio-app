@@ -2,6 +2,7 @@ import { Columns, Value } from '@ui/components/analytics/details';
 import { Badge, type BadgeProps } from '@ui/components/chip/badge';
 import { ContentList, type ContentListItemProps } from '@ui/components/content-list';
 import { NoticeLine } from '@ui/components/content-state/notice-line';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { ProgressBar } from '@ui/components/progress/progress-bar';
 import { Section } from '@ui/components/section';
 import { ValueRow } from '@ui/components/section/value-row';
@@ -17,15 +18,38 @@ type Tone = 'success' | 'neutral' | 'info' | 'warning' | 'error';
 type Copy = { children: string | number };
 
 export function Text({ children }: Copy) {
-  return <Typography.Body>{children}</Typography.Body>;
+  if (typeof children !== 'string') return <Typography.Body>{children}</Typography.Body>;
+  return (
+    <CardMathText
+      fallback={<Typography.Body>{children}</Typography.Body>}
+      role="body"
+      text={children}
+    />
+  );
 }
 
 export function Caption({ children }: Copy) {
-  return <Typography.Caption>{children}</Typography.Caption>;
+  if (typeof children !== 'string') return <Typography.Caption>{children}</Typography.Caption>;
+  return (
+    <CardMathText
+      fallback={<Typography.Caption>{children}</Typography.Caption>}
+      role="caption"
+      text={children}
+    />
+  );
 }
 
 export function Description({ children }: Copy) {
-  return <Typography.Description>{children}</Typography.Description>;
+  if (typeof children !== 'string') {
+    return <Typography.Description>{children}</Typography.Description>;
+  }
+  return (
+    <CardMathText
+      fallback={<Typography.Description>{children}</Typography.Description>}
+      role="description"
+      text={children}
+    />
+  );
 }
 
 export function Icon({ name, tone = 'neutral' }: { name: IconName; tone?: Tone }) {
@@ -72,9 +96,16 @@ export function ListItem({
 
 export function Heading({ children }: { children: string }) {
   return (
-    <Typography.Body accessibilityRole="header" emphasis="strong">
-      {children}
-    </Typography.Body>
+    <CardMathText
+      accessibilityRole="header"
+      fallback={
+        <Typography.Body accessibilityRole="header" emphasis="strong">
+          {children}
+        </Typography.Body>
+      }
+      role="bodyStrong"
+      text={children}
+    />
   );
 }
 

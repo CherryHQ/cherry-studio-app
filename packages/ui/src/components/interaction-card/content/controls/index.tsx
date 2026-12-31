@@ -2,6 +2,7 @@ import { Button } from '@ui/components/button';
 import { DateRangePicker, type DateRangePickerProps } from '@ui/components/date-range-picker';
 import { Input } from '@ui/components/input';
 import { NumberedOptionRow } from '@ui/components/interaction-card/fields';
+import { CardMathText } from '@ui/components/markdown-text/components/math-text';
 import { SelectField } from '@ui/components/select-field';
 import { Slider } from '@ui/components/slider';
 import { Stepper, type StepperProps } from '@ui/components/slider/stepper';
@@ -169,13 +170,30 @@ export function Choice(props: ChoiceProps) {
             setExpanded(!expanded);
           }}
         >
-          <SelectField.Label>{label}</SelectField.Label>
+          <CardMathText
+            fallback={<SelectField.Label>{label}</SelectField.Label>}
+            fit="remaining"
+            interactive={false}
+            role="body"
+            text={label}
+          />
           <SelectField.Value>
-            <SelectField.ValueText>{options[value] ?? ''}</SelectField.ValueText>
+            <CardMathText
+              align="right"
+              fallback={<SelectField.ValueText>{options[value] ?? ''}</SelectField.ValueText>}
+              fit="remaining"
+              interactive={false}
+              role="body"
+              text={options[value] ?? ''}
+            />
           </SelectField.Value>
         </SelectField>
       ) : (
-        <Typography.Body emphasis="medium">{label}</Typography.Body>
+        <CardMathText
+          fallback={<Typography.Body emphasis="medium">{label}</Typography.Body>}
+          role="bodyMedium"
+          text={label}
+        />
       )}
       {show && searchable ? (
         <Input
