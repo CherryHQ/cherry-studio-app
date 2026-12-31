@@ -78,6 +78,7 @@
     "ui:icons:generate": "tsx packages/ui/src/scripts/generate-icons.ts",
     "ui:icons:generate:webp": "tsx packages/ui/src/scripts/generate-icons.ts",
     "ui:icons:generate:general": "tsx packages/ui/src/scripts/generate-icons.ts --type=general",
+    "ui:icons:generate:launchpad": "tsx packages/ui/src/scripts/generate-icons.ts --type=launchpad",
     "ui:icons:generate:models": "tsx packages/ui/src/scripts/generate-icons.ts --type=models",
     "ui:provider-icons:generate": "tsx packages/ui/src/scripts/generate-icons.ts --type=providers",
     "analyze:webviews": "node scripts/analyzeWebviews.mjs",

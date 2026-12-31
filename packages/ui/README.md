@@ -2127,6 +2127,7 @@ Synced source SVGs live in this package under:
 
 ```txt
 packages/ui/icons/general
+packages/ui/icons/launchpad
 packages/ui/icons/providers/light
 packages/ui/icons/providers/dark
 packages/ui/icons/models/light
@@ -2139,6 +2140,8 @@ registries:
 ```txt
 packages/ui/src/icons-webp/general/light
 packages/ui/src/icons-webp/general/dark
+packages/ui/src/icons-webp/launchpad/light
+packages/ui/src/icons-webp/launchpad/dark
 packages/ui/src/icons-webp/models/light
 packages/ui/src/icons-webp/models/dark
 packages/ui/src/icons-webp/providers/light
@@ -2165,6 +2168,7 @@ Scoped generation is also available:
 
 ```sh
 pnpm ui:icons:generate:general
+pnpm ui:icons:generate:launchpad
 pnpm ui:provider-icons:generate
 pnpm ui:icons:generate:models
 ```

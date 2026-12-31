@@ -1,6 +1,7 @@
 import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { NavigationDock, type NavigationDockItem } from '@cherrystudio/ui/components';
+import { LAUNCHPAD_ICONS } from '@cherrystudio/ui/icons/launchpad';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { View } from 'react-native';
 import { fn } from 'storybook/test';
@@ -59,7 +60,7 @@ export const Wide: Story = {
 export const Actions: Story = {
   render: () => (
     <View className="h-64">
-      <NavigationDock.Badge tone="violet" renderIcon={items[0]!.renderIcon} />
+      <NavigationDock.Badge source={LAUNCHPAD_ICONS.drawings} />
       <NavigationDock.Menu
         target={{ id: 'second', x: 120, y: 150 }}
         closeLabel="Close"

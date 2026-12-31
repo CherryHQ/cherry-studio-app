@@ -1,6 +1,7 @@
 export {
   resolveGeneralIcon,
   resolveIcon,
+  resolveLaunchpadIcon,
   resolveModelIcon,
   resolveModelProviderIcon,
   resolveModelToProviderIcon,
@@ -11,6 +12,7 @@ export type {
   BrandIconSource,
   GeneralIconKey,
   IconSource,
+  LaunchpadIconKey,
   ModelIconKey,
   ProviderIconKey,
 } from './types';
