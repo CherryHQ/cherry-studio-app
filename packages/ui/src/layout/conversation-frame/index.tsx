@@ -13,6 +13,7 @@ import {
 } from '../../materials/conversation-photo';
 import { useFullScreenLayerProgress, useIsFullScreenLayerPresented } from '../full-screen-layer';
 import { ConversationReadingContext, NavigationReadingContext } from '../reading-dock';
+import { useVerticalBarRegion } from '../system-bar';
 
 /** By this point of a layer's growth, an in-app header has faded out under it. */
 const HEADER_FADE_END = 0.5;
@@ -21,12 +22,21 @@ const ConversationSurface = createContext<'default' | 'sheet' | 'inline'>('inlin
 
 function ConversationColumn({ children, overlay }: PropsWithChildren<{ overlay?: boolean }>) {
   const { left, right } = useSafeAreaInsets();
+  const bar = useVerticalBarRegion();
+  const avoidRail = use(ConversationSurface) === 'default' && bar;
+  // Absolutely positioned controls extend through parent padding. Inset their containing block.
+  const insets = avoidRail
+    ? {
+        marginLeft: Math.max(left, bar.side === 'left' ? bar.offset + bar.width : 0),
+        marginRight: Math.max(right, bar.side === 'right' ? bar.offset + bar.width : 0),
+      }
+    : { paddingLeft: left, paddingRight: right };
   return (
     <View
       className={overlay ? 'absolute inset-0' : 'flex-1'}
       collapsable={false}
       pointerEvents={overlay ? 'box-none' : undefined}
-      style={{ paddingLeft: left, paddingRight: right }}
+      style={insets}
     >
       {children}
     </View>

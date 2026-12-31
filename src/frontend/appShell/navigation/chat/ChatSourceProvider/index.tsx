@@ -302,8 +302,8 @@ export function useOptionalChatSource() {
 }
 
 /** Whether a chat fills the content region beside the sidebar. */
-export function useIsChatFocused(): boolean {
-  return use(ChatFocusContext);
+export function useIsChatFocused(enabled = true): boolean {
+  return enabled && use(ChatFocusContext);
 }
 
 export function useChatSource() {

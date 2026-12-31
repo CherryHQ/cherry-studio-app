@@ -25,7 +25,12 @@ import type { LanguageVarious } from '@/shared/data/preference';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import type { MobileAgentHost } from '../../host/MobileAgentHost';
-import { createCallErrorToolResult, RuntimeJsonValueSchema, type RuntimeTool } from '../../runtime';
+import {
+  createCallErrorToolResult,
+  RuntimeJsonValueSchema,
+  type RuntimeTool,
+  type RuntimeToolCall,
+} from '../../runtime';
 import { toolValidationError, toRuntimeInputSchema } from '../runtimeToolSchema';
 
 export type ApplicationToolServices = {
@@ -85,7 +90,11 @@ export function appTool<T>(
   name: BuiltInToolCapabilityId,
   description: string,
   schema: z.ZodType<T>,
-  run: (input: T, signal: AbortSignal) => Promise<object>,
+  run: (
+    input: T,
+    signal: AbortSignal,
+    approvedRange: RuntimeToolCall['approvedRange'],
+  ) => Promise<object>,
   options: {
     confirm?: (input: T) => boolean;
     preview?: (input: T) => Promise<object>;
@@ -118,14 +127,14 @@ export function appTool<T>(
           return null;
         }
       }),
-    async execute({ input, signal }) {
+    async execute({ input, signal, approvedRange }) {
       signal.throwIfAborted();
       if (getActiveProfile().id !== profile)
         return failure('profile_changed', 'Data profile changed.');
       const parsed = schema.safeParse(input);
       if (!parsed.success) return failure('invalid_input', toolValidationError(parsed.error));
       try {
-        const value = RuntimeJsonValueSchema.parse(await run(parsed.data, signal));
+        const value = RuntimeJsonValueSchema.parse(await run(parsed.data, signal, approvedRange));
         return { value, artifacts: [] };
       } catch (error) {
         signal.throwIfAborted();

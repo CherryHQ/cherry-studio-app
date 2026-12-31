@@ -200,8 +200,9 @@ test('updates permission mode directly for safe modes and requires confirmation 
   });
   const permissionPicker = renderer.root.findByProps({ testID: 'remote-agent-permission-picker' });
   expect(permissionPicker.props.open).toBe(true);
+  // Nested OptionPickerBottomSheet inherits SheetPresentationContext, so parent active stays true.
   expect(renderer.root.findByProps({ testID: 'remote-agent-detail-sheet' }).props.active).toBe(
-    false,
+    true,
   );
 
   await act(async () => {
@@ -548,5 +549,64 @@ test('resets open sub-sheet on close and leaves permission picker unselected whe
   );
   expect(renderer.root.findByProps({ testID: 'remote-agent-detail-sheet' }).props.active).toBe(
     true,
+  );
+});
+
+test('keeps editable select items and reset row mounted as disabled while saving controls', () => {
+  const detail: RemoteAgentDetail = {
+    id: 'agent-1',
+    agentType: 'local',
+    name: 'Claude Code',
+    modelDefaultKind: 'explicit',
+    model: { providerId: 'local-agent:claude', modelId: 'sonnet', name: 'Claude Sonnet' },
+    permission: {
+      status: 'available',
+      currentMode: 'default',
+      options: [
+        { value: 'default', mode: 'default', name: 'Ask' },
+        { value: 'auto', mode: 'auto', name: 'Auto' },
+      ],
+    },
+  };
+  jest.mocked(useRemoteAgentDetail).mockReturnValue({
+    detail,
+    supported: true,
+    canEdit: true,
+    isLoading: false,
+    isError: false,
+    isUpdating: true,
+    refetch: jest.fn(),
+    updateControls: jest.fn(),
+  });
+
+  act(() => {
+    renderer = create(<RemoteAgentDetailSheet agent={baseAgent} onClose={jest.fn()} open />);
+  });
+
+  const modelRow = renderer.root.find(
+    (node) =>
+      node.type === 'SectionSelectItem' && node.props.testID === 'remote-agent-detail-model',
+  );
+  const resetRow = renderer.root.find(
+    (node) =>
+      node.type === 'SectionItem' && node.props.testID === 'remote-agent-detail-reset-model',
+  );
+  const permissionRow = renderer.root.find(
+    (node) =>
+      node.type === 'SectionSelectItem' && node.props.testID === 'remote-agent-detail-permission',
+  );
+
+  expect(modelRow.props.disabled).toBe(true);
+  expect(resetRow.props.disabled).toBe(true);
+  expect(permissionRow.props.disabled).toBe(true);
+
+  // Opening a sub-sheet is blocked while an update is in flight.
+  act(() => {
+    modelRow.props.onPress();
+    permissionRow.props.onPress();
+  });
+  expect(renderer.root.findByType('RemoteModelPickerMock' as never).props.open).toBe(false);
+  expect(renderer.root.findByProps({ testID: 'remote-agent-permission-picker' }).props.open).toBe(
+    false,
   );
 });

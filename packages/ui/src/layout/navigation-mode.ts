@@ -14,13 +14,14 @@ type ShellModeInput = {
   insetLeft: number;
   insetRight: number;
   insetTop: number;
+  systemBarSide?: 'left' | 'right' | 'none';
   width: number;
   windowClass: WindowClass;
 };
 
 /**
  * Resolves the active navigation shell posture from window geometry and platform safe areas:
- * - `vertical-rail`: Foldable display whose OS bar runs down the trailing edge (e.g. iPhone Duo outer/landscape).
+ * - `vertical-rail`: Foldable display whose OS bar runs down either edge (e.g. iPhone Duo outer/landscape).
  * - `wide-rail`: Large tablet / landscape desktop-class width with permanent 60pt left icon rail.
  * - `compact-dock`: Phone / split-screen / narrow windows with bottom floating dock.
  */
@@ -30,6 +31,7 @@ export function resolveNavigationShellMode({
   insetLeft,
   insetRight,
   insetTop,
+  systemBarSide,
   width,
   windowClass,
 }: ShellModeInput): NavigationShellMode {
@@ -40,7 +42,12 @@ export function resolveNavigationShellMode({
     insetRight >= VERTICAL_SYSTEM_INSET_MIN &&
     insetTop <= VERTICAL_TOP_INSET_MAX;
 
-  if (hasTrailingSystemBar || (fold && !isAcross(fold) && windowClass === 'compact')) {
+  // Only legacy clients without a UIKit observation infer placement from geometry.
+  const vertical =
+    systemBarSide === undefined
+      ? hasTrailingSystemBar || (fold && !isAcross(fold) && windowClass === 'compact')
+      : systemBarSide !== 'none';
+  if (vertical) {
     return 'vertical-rail';
   }
 

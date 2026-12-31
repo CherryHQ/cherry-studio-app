@@ -222,6 +222,7 @@ type LiveSession = {
     string,
     {
       decision: 'approve' | 'deny';
+      rememberForSession?: true;
       delivered: Promise<boolean>;
     }
   >;
@@ -2268,6 +2269,7 @@ export class DurableAgentHost implements AgentProtocol {
                 ]),
               ],
               hasHistoryBeforeActiveTurn: plan.hasMessages,
+              ...(plan.modelSource ? { modelSource: plan.modelSource } : {}),
               parentMessageId: reserved.userMessage.parentId ?? null,
               userCreatedAt: reserved.userMessage.createdAt,
               ...(plan.autoRouting
@@ -2435,6 +2437,7 @@ export class DurableAgentHost implements AgentProtocol {
       mode: plan.agent.mode,
       delegated: plan.delegated,
       readOnly: plan.readOnlyTools,
+      canSelectWorkspace: plan.canSelectWorkspace,
       sharedFiles: plan.sharedFiles,
       appLanguage: this.ports.appLanguage(),
       tools: plan.tools,
@@ -3315,10 +3318,15 @@ export class DurableAgentHost implements AgentProtocol {
       (candidate) => candidate.durableApprovals.get(parsed.approvalId)?.turnId === parsed.turnId,
     );
     if (durable && this.conversations.respondApproval) {
-      const { approvalId, decision } = parsed;
+      const { approvalId, decision, rememberForSession } = parsed;
+      if (
+        rememberForSession &&
+        (decision !== 'approve' || !durable.durableApprovals.get(approvalId)?.canRemember)
+      )
+        fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
       const inFlight = durable.durableApprovalResponses.get(approvalId);
       if (inFlight) {
-        if (inFlight.decision !== decision)
+        if (inFlight.decision !== decision || inFlight.rememberForSession !== rememberForSession)
           fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
         if (!(await inFlight.delivered))
           fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
@@ -3333,7 +3341,12 @@ export class DurableAgentHost implements AgentProtocol {
       const respond = this.conversations.respondApproval.bind(this.conversations);
       const response = {
         decision,
-        delivered: Promise.resolve().then(() => respond(durable.lane, approvalId, decision)),
+        rememberForSession,
+        delivered: Promise.resolve().then(() =>
+          rememberForSession
+            ? respond(durable.lane, approvalId, decision, true)
+            : respond(durable.lane, approvalId, decision),
+        ),
       };
       durable.durableApprovalResponses.set(approvalId, response);
       let delivered = false;
@@ -3352,7 +3365,8 @@ export class DurableAgentHost implements AgentProtocol {
         candidate.approvals.get(parsed.approvalId)?.view.status === 'pending',
     );
     const pending = state?.approvals.get(parsed.approvalId);
-    if (!pending) fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
+    if (!pending || parsed.rememberForSession)
+      fail('APPROVAL_NOT_FOUND', 'The approval is no longer pending.');
     if (state?.active) {
       this.prepared.delete(executionKey(state.lane, state.active.identity.requestId));
     }
@@ -3562,20 +3576,25 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async writeInOrder<T>(
-    { scope, resources }: WriteTarget,
+    targets: WriteTarget[],
     signal: AbortSignal,
     write: () => Promise<T>,
   ) {
-    // A structural write waits for all active resources and becomes a barrier for future ones.
-    const keys = resources.length ? resources.map((resource) => scope + ':' + resource) : [scope];
-    const previous = Promise.all(
-      resources.length
-        ? [scope, ...keys].map((key) => this.workspaceWrites.get(key))
-        : [...this.workspaceWrites].flatMap(([key, tail]) =>
-            key === scope || key.startsWith(scope + ':') ? [tail] : [],
-          ),
-    );
-    const result = previous.then(() => {
+    // Reserve project and plugin writes together so neither queue can overtake the other.
+    const keys: string[] = [];
+    const previous = targets.flatMap(({ scope, resources }) => {
+      if (resources.length) {
+        const paths = resources.map((resource) => scope + ':' + resource);
+        keys.push(...paths);
+        return [scope, ...paths].map((key) => this.workspaceWrites.get(key));
+      }
+      // A structural write waits for all active resources and becomes a barrier for future ones.
+      keys.push(scope);
+      return [...this.workspaceWrites].flatMap(([key, tail]) =>
+        key === scope || key.startsWith(scope + ':') ? [tail] : [],
+      );
+    });
+    const result = Promise.all(previous).then(() => {
       signal.throwIfAborted();
       return write();
     });
@@ -3659,6 +3678,7 @@ export class DurableAgentHost implements AgentProtocol {
             through: question?.parentId ?? null,
             delegated,
             readOnlyTools: facts.readOnlyTools === true,
+            modelSource: facts.modelSource,
             liveSkills: admitted?.skills,
             approvedLibraryReads: admitted?.libraryReads,
             approvedOperationReads: admitted?.operationReads,
@@ -3751,8 +3771,12 @@ export class DurableAgentHost implements AgentProtocol {
         try {
           // Nested Code Mode calls acquire their own slot. Never hold a slot while waiting for them.
           const target = !call.run && resolveWriteTarget(plan, tool, call.input);
+          const connection = target && tool.connectionTarget?.(call.input);
+          const plugin = connection && resolveWriteTarget(plan, connection, call.input);
           const output = target
-            ? await this.writeInOrder(target, call.signal, () => tool.execute(call))
+            ? await this.writeInOrder(plugin ? [target, plugin] : [target], call.signal, () =>
+                tool.execute(call),
+              )
             : await tool.execute(call);
           if (span) {
             const diagnostic = toolResultDiagnostics(tool.ref, output);

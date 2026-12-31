@@ -374,12 +374,14 @@ export function createRemoteConversationSession(
       const action: ConversationAction<Input, void> = {
         availability,
         execute: async (input) => {
+          let acquired = false;
           try {
             assertCurrent();
             if (pending.has(key) || (requiresIdle && (checkBusy() || !latest?.current))) {
               return { state: 'rejected', failure: { code: 'conflict', retry: 'read-again' } };
             }
             pending.add(key);
+            acquired = true;
             if (!options?.keepEnabledWhilePending) publish();
             const result = await run(input);
             if (!disposed && options?.onSuccess) {
@@ -395,8 +397,10 @@ export function createRemoteConversationSession(
                   : remoteConversationFailure(error),
             };
           } finally {
-            pending.delete(key);
-            if (!disposed) publish();
+            if (acquired) {
+              pending.delete(key);
+              if (!disposed) publish();
+            }
           }
         },
       };
@@ -442,12 +446,6 @@ export function createRemoteConversationSession(
     expectedRevision: string;
     expectedExecutionId: string;
   }>();
-  const editFollowupAction = createSessionActionProjector<{
-    followupId: string;
-    expectedRevision: string;
-    text: string;
-    retainAttachmentIds?: readonly string[];
-  }>();
   const reorderFollowupsAction = createSessionActionProjector<{
     expectedOrder: readonly string[];
     order: readonly string[];
@@ -455,10 +453,6 @@ export function createRemoteConversationSession(
   const withdrawFollowupAction = createSessionActionProjector<{
     followupId: string;
     expectedRevision?: string;
-  }>();
-  const setFollowupsPausedAction = createSessionActionProjector<{
-    paused: boolean;
-    expectedQueueRevision?: string;
   }>();
   let cachedFollowupActions: RemoteFollowupActions | undefined;
   let cachedControls: RemoteSessionControls | undefined;
@@ -680,10 +674,8 @@ export function createRemoteConversationSession(
       Boolean(
         source.enqueueFollowup &&
         source.steerFollowup &&
-        source.editFollowup &&
         source.reorderFollowups &&
-        source.withdrawFollowup &&
-        source.setFollowupsPaused,
+        source.withdrawFollowup,
       );
     const enqueueFollowup = enqueueFollowupAction(
       'followup:enqueue',
@@ -700,44 +692,33 @@ export function createRemoteConversationSession(
         });
       },
     );
-    const steerFollowup = steerFollowupAction('followup:steer', supportsFollowups, false, (input) =>
-      source.steerFollowup!({ sessionId: ref.sessionId, ...input }),
-    );
-    const editFollowup = editFollowupAction('followup:edit', supportsFollowups, false, (input) =>
-      source.editFollowup!({ sessionId: ref.sessionId, ...input }),
+    // Serialize mutually exclusive queue item mutations (steer, reorder, withdraw) at the session
+    // layer so remounting the queue UI cannot admit overlapping mutations.
+    const steerFollowup = steerFollowupAction(
+      'followup:mutate',
+      supportsFollowups,
+      false,
+      (input) => source.steerFollowup!({ sessionId: ref.sessionId, ...input }),
     );
     const reorderFollowups = reorderFollowupsAction(
-      'followup:reorder',
+      'followup:mutate',
       supportsFollowups,
       false,
       (input) => source.reorderFollowups!({ sessionId: ref.sessionId, ...input }),
     );
     const withdrawFollowup = withdrawFollowupAction(
-      'followup:withdraw',
+      'followup:mutate',
       supportsFollowups,
       false,
       (input) => source.withdrawFollowup!({ sessionId: ref.sessionId, ...input }),
     );
-    const setFollowupsPaused = setFollowupsPausedAction(
-      'followup:setPaused',
-      supportsFollowups,
-      false,
-      (input) => source.setFollowupsPaused!({ sessionId: ref.sessionId, ...input }),
-    );
     const nextFollowups: RemoteFollowupActions | undefined =
-      enqueueFollowup &&
-      steerFollowup &&
-      editFollowup &&
-      reorderFollowups &&
-      withdrawFollowup &&
-      setFollowupsPaused
+      enqueueFollowup && steerFollowup && reorderFollowups && withdrawFollowup
         ? {
             enqueue: enqueueFollowup,
             steer: steerFollowup,
-            edit: editFollowup,
             reorder: reorderFollowups,
             withdraw: withdrawFollowup,
-            setPaused: setFollowupsPaused,
           }
         : undefined;
     if (!deepEqual(cachedFollowupActions, nextFollowups)) cachedFollowupActions = nextFollowups;

@@ -25,6 +25,7 @@ function makeSyncSource(overrides: Partial<RemoteConversationSource['catalog']> 
   const listAttention = jest.fn();
   const reconcileAttentionStatuses = jest.fn();
   const notifyCatalogChanged = jest.fn();
+  const setIncrementalSyncActive = jest.fn();
   const source = {
     ref: { kind: 'desktop' as const, connectionId: 'pc-1' },
     scope: 'scope-1',
@@ -36,6 +37,7 @@ function makeSyncSource(overrides: Partial<RemoteConversationSource['catalog']> 
       listAttention,
       reconcileAttentionStatuses,
       notifyCatalogChanged,
+      setIncrementalSyncActive,
       ...overrides,
     },
   } as unknown as RemoteConversationSource;
@@ -45,6 +47,7 @@ function makeSyncSource(overrides: Partial<RemoteConversationSource['catalog']> 
     listAttention,
     reconcileAttentionStatuses,
     notifyCatalogChanged,
+    setIncrementalSyncActive,
   };
 }
 
@@ -57,8 +60,8 @@ describe('useRemoteCatalogSync', () => {
     return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   }
 
-  function SyncHarness({ enabled }: { enabled: boolean }) {
-    useRemoteCatalogSync(enabled);
+  function SyncHarness({ enabled, syncAttention }: { enabled: boolean; syncAttention?: boolean }) {
+    useRemoteCatalogSync(enabled, syncAttention === undefined ? undefined : { syncAttention });
     return null;
   }
 
@@ -364,5 +367,187 @@ describe('useRemoteCatalogSync', () => {
     expect(harness.reconcileAttentionStatuses).toHaveBeenLastCalledWith([
       expect.objectContaining({ sessionId: 's2' }),
     ]);
+  });
+
+  it('skips listAttention for catalog-only subscribers, updates incrementalSyncActive, and catches up when an attention consumer joins', async () => {
+    const harness = makeSyncSource();
+    harness.syncCatalog.mockResolvedValue({
+      catalogEpoch: 'e1',
+      catalogRevision: '2',
+      attentionRevision: '7',
+      changed: false,
+      domains: [],
+      pendingInteractionCount: 1,
+      activeExecutionCount: 0,
+    });
+    harness.listAttention.mockResolvedValue({
+      items: [
+        {
+          kind: 'execution',
+          sessionId: 's1',
+          agentId: 'a1',
+          sessionTitle: 'S1',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+          executionId: 'e1',
+          status: 'running',
+        },
+      ],
+      catalogEpoch: 'e1',
+      catalogRevision: '2',
+      attentionRevision: '7',
+    });
+    mockSource = harness.source;
+
+    act(() => {
+      renderer = create(
+        <Wrapper>
+          <SyncHarness enabled syncAttention={false} />
+        </Wrapper>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(harness.syncCatalog).toHaveBeenCalledTimes(1);
+    expect(harness.setIncrementalSyncActive).toHaveBeenLastCalledWith(true);
+    expect(harness.listAttention).not.toHaveBeenCalled();
+
+    // Joining with an attention subscriber immediately reconciles attention statuses.
+    act(() => {
+      renderer.update(
+        <Wrapper>
+          <SyncHarness enabled syncAttention={false} />
+          <SyncHarness enabled syncAttention />
+        </Wrapper>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(harness.listAttention).toHaveBeenCalledTimes(1);
+    expect(harness.listAttention).toHaveBeenCalledWith(
+      { reconcile: false },
+      undefined,
+      expect.any(AbortSignal),
+    );
+    expect(harness.reconcileAttentionStatuses).toHaveBeenCalledWith([
+      expect.objectContaining({ sessionId: 's1' }),
+    ]);
+
+    act(() => {
+      renderer.update(<Wrapper />);
+    });
+    expect(harness.setIncrementalSyncActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it('restores fallback session polling on transient syncCatalog failures without flipping on listAttention-only failures', async () => {
+    const harness = makeSyncSource();
+    harness.syncCatalog
+      .mockResolvedValueOnce({
+        catalogEpoch: 'e1',
+        catalogRevision: '1',
+        attentionRevision: '2',
+        changed: false,
+        domains: [],
+        pendingInteractionCount: 1,
+        activeExecutionCount: 0,
+      })
+      .mockRejectedValueOnce(new Error('transient rpc error'))
+      .mockResolvedValueOnce({
+        catalogEpoch: 'e1',
+        catalogRevision: '2',
+        attentionRevision: '2',
+        changed: true,
+        domains: ['sessions'],
+        pendingInteractionCount: 0,
+        activeExecutionCount: 0,
+      });
+    harness.listAttention.mockRejectedValueOnce(new Error('attention timeout'));
+    mockSource = harness.source;
+
+    act(() => {
+      renderer = create(
+        <Wrapper>
+          <SyncHarness enabled />
+        </Wrapper>,
+      );
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    // syncCatalog succeeded even though listAttention failed -> incremental sync stays active.
+    expect(harness.setIncrementalSyncActive).toHaveBeenLastCalledWith(true);
+
+    // Next syncCatalog fails transiently -> restore 15s fallback polling.
+    await act(async () => {
+      jest.advanceTimersByTime(8_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(harness.setIncrementalSyncActive).toHaveBeenLastCalledWith(false);
+
+    // Next syncCatalog recovers -> suppress fallback polling again.
+    await act(async () => {
+      jest.advanceTimersByTime(8_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(harness.setIncrementalSyncActive).toHaveBeenLastCalledWith(true);
+  });
+
+  it('does not reconcile or advance attentionRevision when listAttention exceeds the page cap', async () => {
+    const harness = makeSyncSource();
+    harness.syncCatalog.mockResolvedValue({
+      catalogEpoch: 'e1',
+      catalogRevision: '1',
+      attentionRevision: '99',
+      changed: false,
+      domains: [],
+      pendingInteractionCount: 6,
+      activeExecutionCount: 0,
+    });
+    harness.listAttention.mockResolvedValue({
+      items: [
+        {
+          kind: 'execution',
+          sessionId: 's1',
+          agentId: 'a1',
+          sessionTitle: 'S1',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+          executionId: 'e1',
+          status: 'running',
+        },
+      ],
+      next: 'more-pages',
+      catalogEpoch: 'e1',
+      catalogRevision: '1',
+      attentionRevision: '99',
+    });
+    mockSource = harness.source;
+
+    act(() => {
+      renderer = create(
+        <Wrapper>
+          <SyncHarness enabled />
+        </Wrapper>,
+      );
+    });
+
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    });
+
+    expect(harness.listAttention).toHaveBeenCalledTimes(5);
+    expect(harness.reconcileAttentionStatuses).not.toHaveBeenCalled();
   });
 });

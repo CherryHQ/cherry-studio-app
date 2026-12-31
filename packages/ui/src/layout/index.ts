@@ -34,6 +34,7 @@ export {
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
 } from './dock-metrics';
+export { SystemBarProvider, useVerticalBarRegion } from './system-bar';
 export { StateRegion } from './state-region';
 export type { StateRegionProps } from './state-region';
 export { fileBrowserMetrics } from './file-browser-metrics';

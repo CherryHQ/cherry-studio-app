@@ -35,6 +35,7 @@ export type NativeHapticsMotorTier = 'linear' | 'rotor' | 'none';
  * here so each event payload stays typed.
  */
 export interface SystemIntegrationNativeModule {
+  readonly supportsSystemBarLayout?: boolean;
   addListener<EventName extends keyof NativeSystemEvents>(
     eventName: EventName,
     listener: NativeSystemEvents[EventName],

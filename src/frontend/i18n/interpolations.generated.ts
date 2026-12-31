@@ -92,6 +92,7 @@ export type Interpolations = {
   'chat.subagent.progress': 'completed' | 'count';
   'chat.subscription.switchNotice': 'plan';
   'chat.tool.approval.pendingCount': 'count';
+  'chat.tool.approval.sessionInstall': 'manager';
   'chat.toolActivity.editFile': 'target';
   'chat.toolActivity.readFile': 'target';
   'chat.toolActivity.searchWeb': 'target';
@@ -212,6 +213,8 @@ export type Interpolations = {
   'plugins.connectSuccess': 'name';
   'plugins.connectTitle': 'name';
   'plugins.disconnectTitle': 'name';
+  'plugins.runtime.confirm': 'size' | 'tools';
+  'plugins.runtime.downloading': 'received' | 'total';
   'recovery.diagnostics.uploaded': 'reportId';
   'remoteAgent.connected': 'name';
   'remoteAgent.downloading': 'progress';

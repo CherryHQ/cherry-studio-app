@@ -9,7 +9,7 @@ import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { useI18n } from '@/frontend/i18n';
 import type { RemoteFollowupItem, RemoteFollowupSummary } from '@/shared/contracts/remoteAgent';
 
-type BusyFollowupItem = { id: string; kind: 'submit' | 'remove' };
+type BusyFollowupItem = { id: string; kind: 'submit' | 'remove' | 'take-back' };
 type ScopedBusyFollowup = { sessionId?: string; item: BusyFollowupItem };
 
 export type RemoteQueueComposerSnapshot = {
@@ -68,14 +68,17 @@ export function useRemoteFollowupQueue({
 
   const visible = Boolean(sessionId && summary && summary.count > 0 && actions);
   const query = useRemoteFollowups(sessionId, summary?.revision, visible);
+  const isCompleteSnapshot =
+    query.isCompleteSnapshot ??
+    Boolean(!query.isPlaceholderData && !query.hasNextPage && query.items.length > 0);
   useAutoLoadNextPage({
-    needsMore: visible && Boolean(query.hasNextPage),
+    needsMore: visible && Boolean(query.hasNextPage) && !query.isPlaceholderData,
     hasNextPage: Boolean(query.hasNextPage),
-    isFetching: Boolean(query.isFetchingNextPage),
+    isFetching: Boolean(query.isFetching),
     hasError: Boolean(query.isError),
     progress: query.data,
     fetchNextPage: () => {
-      void query.fetchNextPage?.();
+      void query.fetchNextPage?.({ cancelRefetch: false });
     },
   });
   const items = query.items;
@@ -135,7 +138,10 @@ export function useRemoteFollowupQueue({
         return;
       }
       busyLocksRef.current.add(targetSessionId);
-      setBusyState({ sessionId: targetSessionId, item: { id: item.followupId, kind: 'remove' } });
+      setBusyState({
+        sessionId: targetSessionId,
+        item: { id: item.followupId, kind: takeBack ? 'take-back' : 'remove' },
+      });
       try {
         const result = await actions.withdraw.execute({
           followupId: item.followupId,
@@ -225,6 +231,7 @@ export function useRemoteFollowupQueue({
     ],
   );
 
+  const { fetchNextPage, hasNextPage, refetch } = query;
   const handlePromoteToTop = useCallback(
     async (fromIndex: number) => {
       const targetSessionId = sessionId;
@@ -232,6 +239,7 @@ export function useRemoteFollowupQueue({
         !actions ||
         !targetSessionId ||
         busyLocksRef.current.has(targetSessionId) ||
+        !isCompleteSnapshot ||
         fromIndex <= 0 ||
         fromIndex >= items.length
       ) {
@@ -247,13 +255,13 @@ export function useRemoteFollowupQueue({
       try {
         const result = await actions.reorder.execute({ expectedOrder, order: nextOrder });
         if (result.state !== 'applied') notifyFailure();
-        else void query.refetch();
+        else void refetch();
       } finally {
         busyLocksRef.current.delete(targetSessionId);
         setBusyState((current) => (current?.sessionId === targetSessionId ? null : current));
       }
     },
-    [actions, items, notifyFailure, query, sessionId],
+    [actions, isCompleteSnapshot, items, notifyFailure, refetch, sessionId],
   );
 
   const handleItemSubmit = useCallback(
@@ -267,30 +275,68 @@ export function useRemoteFollowupQueue({
   const toggleExpanded = useCallback(() => setExpanded((previous) => !previous), []);
   const openPreview = useCallback((id: string) => setPreviewState({ sessionId, id }), [sessionId]);
   const closePreview = useCallback(() => setPreviewState(null), []);
+  const retry = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+  const isLoadMoreError =
+    query.isLoadMoreError ?? Boolean(query.isFetchNextPageError && hasNextPage && items.length > 0);
+  const isRefreshError =
+    query.isRefreshError ??
+    Boolean(
+      items.length > 0 && (query.isRefetchError || (query.isError && !query.isFetchNextPageError)),
+    );
+  const retryInlineError = useCallback(() => {
+    if (isLoadMoreError) void fetchNextPage?.({ cancelRefetch: false });
+    else void refetch();
+  }, [fetchNextPage, isLoadMoreError, refetch]);
 
   const canTakeBackItem = useCallback(
     (item: RemoteFollowupItem) =>
       Boolean(onTakeBack && item.text.trim() && item.attachments.length === 0),
     [onTakeBack],
   );
+  const isSessionMutationBusy = Boolean(
+    (actions?.steer.availability.state === 'disabled' &&
+      actions.steer.availability.reason === 'busy') ||
+    (actions?.reorder.availability.state === 'disabled' &&
+      actions.reorder.availability.reason === 'busy') ||
+    (actions?.withdraw.availability.state === 'disabled' &&
+      actions.withdraw.availability.reason === 'busy'),
+  );
+  const isQueueBusy = Boolean(busyItem || isSessionMutationBusy);
+  const previewBusyItem =
+    previewItem && busyItem?.id === previewItem.followupId ? busyItem : undefined;
+  const previewLoadingAction: 'primary' | 'remove' | 'none' = previewBusyItem
+    ? previewBusyItem.kind === 'remove'
+      ? 'remove'
+      : 'primary'
+    : 'none';
 
   return {
     busyItem,
+    canPromote: isCompleteSnapshot,
     canSteer,
     canTakeBackItem,
     closePreview,
-    count: items.length || summary?.count || 0,
+    count: isCompleteSnapshot
+      ? items.length || summary?.count || 0
+      : Math.max(items.length, summary?.count ?? 0),
     expanded,
     handleItemSubmit,
     handleSteer,
     handleTakeBack,
     handleWithdraw,
+    hasInlineError: isLoadMoreError || isRefreshError,
+    isError: Boolean(query.isError && items.length === 0),
+    isLoading: Boolean(query.isLoading && items.length === 0),
+    isQueueBusy,
     items,
     openPreview,
-    previewBusy: Boolean(
-      isComposerSubmitting || (previewItem && busyItem?.id === previewItem.followupId),
-    ),
+    previewBusy: Boolean(isComposerSubmitting || isQueueBusy),
+    previewLoadingAction,
     previewItem,
+    retry,
+    retryInlineError,
     toggleExpanded,
     visible,
   };

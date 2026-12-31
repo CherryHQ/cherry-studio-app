@@ -10,6 +10,7 @@ import {
   WEB_SEARCH_TOOL_NAME,
 } from '@/shared/data/builtInTools/names';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { managedFileResolver, type TurnToolResources } from '../../resources/managedFileResolver';
 import type { RuntimeTool } from '../../runtime';
@@ -67,6 +68,7 @@ import { createSshFileTools } from '../ssh/files';
 import { createSshListConnectionsTool, createSshTool } from '../ssh/terminal';
 import { createTranscribeAudioTool } from '../transcribeAudio';
 import { createDownloadFileTool, createWebTools } from '../web';
+import { createWorkspaceTool } from '../workspace';
 import type { WorkspaceFileAccess } from '../workspaceFileAccess';
 
 const logger = loggerService.withContext('BuiltInToolRegistry');
@@ -82,7 +84,8 @@ export type BuiltInToolFactoryContext = {
   readonly agentId: string | undefined;
   readonly askUser: AskUserQuestion;
   readonly fileAccess: WorkspaceFileAccess;
-  readonly workspaceName: string | undefined;
+  readonly workspaceTargets?: ReadonlyMap<string, RuntimeTool>;
+  readonly workspaceFolder: FileFolder | null;
   readonly acceptsImages: boolean;
   readonly transcriptionEngine: VoiceEngineId | null;
   readonly readContent: ReturnType<typeof createReadFileContentReader>;
@@ -132,6 +135,33 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     id: 'skillInventory',
     capabilities: ['list_installed_skills'],
     create: (ctx) => [createSkillInventoryTool(ctx.deps.skillLibrary, ctx.agentId)],
+  },
+  {
+    id: 'workspaceRuntime',
+    capabilities: ['run_workspace'],
+    delegated: false,
+    async create({ fileAccess, services, workspaceFolder, agentId, resources, workspaceTargets }) {
+      const projects = services.projects;
+      if (!projects) return [];
+      if (fileAccess.folderId ? !workspaceFolder : !projects.sharedLinux?.()) return [];
+      try {
+        if (!(await projects.available(new AbortController().signal))) return [];
+      } catch {
+        logger.warn('Could not read the local workspace environment');
+        return [];
+      }
+      return [
+        createWorkspaceTool(
+          projects,
+          fileAccess,
+          agentId,
+          workspaceFolder?.name,
+          resources.inputFiles,
+          workspaceTargets,
+          services.github,
+        ),
+      ];
+    },
   },
   {
     id: 'editFile',
@@ -260,7 +290,7 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
         ctx.fileAccess,
         managedFileResolver,
         ctx.documentParserMode,
-        ctx.workspaceName,
+        ctx.workspaceFolder,
         ctx.acceptsImages,
         ctx.readContent,
       ),

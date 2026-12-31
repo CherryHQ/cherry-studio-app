@@ -67,6 +67,8 @@ export const githubPlugin: PluginDefinition = {
     add_issue_comment: 'write',
     create_pull_request: 'write',
     create_branch: 'write',
+    create_repository: 'write',
+    push_files: 'write',
     update_pull_request: 'write',
     update_pull_request_branch: 'write',
     merge_pull_request: 'write',

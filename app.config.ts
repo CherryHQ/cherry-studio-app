@@ -105,6 +105,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       '@preeternal/react-native-file-hash',
       '@siteed/sherpa-onnx.rn',
       './plugins/withDiagnostics',
+      './plugins/withWorkspaceRunner',
       './plugins/withCloudSigning',
       ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',
@@ -158,7 +159,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       ...extra,
       ...(cloudDistributionChannel && { cloudDistributionChannel }),
-      configServiceOrigin: process.env.CONFIG_SERVICE_ORIGIN,
+      // EAS merges its environment and the shell in opposite orders during submission and packaging.
+      configServiceOrigin:
+        process.env.CHERRY_TEST_CONFIG_SERVICE_ORIGIN || process.env.CONFIG_SERVICE_ORIGIN,
       // Packaged builds gate on the native `production-apk` channel; only development reads the flag.
       // Native APK installation capability is separately embedded by withAppUpdates.
       isApkUpdatesEnabled: profile === 'development' && apkUpdatesSetting === 'true',

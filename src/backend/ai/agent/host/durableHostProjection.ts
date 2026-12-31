@@ -29,6 +29,7 @@ export const DurableTurnMetadataSchema = z.object({
   userParts: AgentUserPartsSchema,
   retainedParts: z.array(AgentMessagePartSchema).optional(),
   inferenceSnapshot: AgentInferenceSnapshotV1Schema,
+  modelSource: z.enum(['turn', 'session', 'agent']).optional(),
   // Released turns predating workspace support remain unbound on recovery.
   workspaceFolderId: z.string().min(1).nullable().default(null),
   referencedFileEntryIds: z.array(z.string()),

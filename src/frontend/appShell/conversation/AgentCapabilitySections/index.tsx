@@ -30,7 +30,7 @@ function CapabilitySection({
             description={description}
             trailing={
               <Typography.Compact align="right" tone={item.enabled ? 'default' : 'muted'}>
-                {t(item.enabled ? 'teamAgent.enabled' : 'teamAgent.disabled')}
+                {t(item.enabled ? 'common.enabled' : 'common.disabled')}
               </Typography.Compact>
             }
           />

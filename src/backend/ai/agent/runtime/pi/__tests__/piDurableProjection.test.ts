@@ -155,6 +155,7 @@ test('submission storage validates tool schemas and strips live handlers while r
     approval: 'ask' as const,
     deferred: true,
     autoApprovalEligible: false,
+    executionContext: { location: 'remote', scope: 'server' } as const,
     execute: async () => ({ value: null, artifacts: [] }),
     transient: 'session only',
   };

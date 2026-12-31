@@ -13,6 +13,7 @@ import { createConversationState } from '../conversationState';
 import { retainLocalCatalogSubscription } from '../localCatalogSubscription';
 import {
   useConversationAgents,
+  useConversationPreview,
   useConversationSessionChildren,
   useConversationSessionPath,
   useConversationSessions,
@@ -949,5 +950,211 @@ describe('catalog consumer ownership', () => {
     });
     for (let i = 0; i < 20 && sessions.items.length !== 1; i++) await act(tick);
     expect(sessions.items.map((item) => item.ref.sessionId)).toEqual(['s2']);
+  });
+
+  it('pauses desktop 15s session polling while incremental catalog sync is active and resumes when inactive', async () => {
+    jest.useFakeTimers();
+    const incrementalSyncActive = createConversationState(false);
+    const read = jest.fn(async () => ({ items: [] as ConversationSummary[] }));
+    mockSource = {
+      ...mockSource,
+      catalog: { ...mockSource.catalog, listSessions: read, incrementalSyncActive },
+    };
+
+    try {
+      await act(async () => {
+        tree = create(
+          <QueryClientProvider client={query}>
+            <Sessions />
+          </QueryClientProvider>,
+        );
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        incrementalSyncActive.set(true);
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(30_000);
+      });
+      expect(read).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        incrementalSyncActive.set(false);
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15_000);
+      });
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => tree?.unmount());
+      query.clear();
+      jest.useRealTimers();
+    }
+  });
+
+  it('refetches desktop sessions after an in-flight pagination read settles when invalidated mid-flight', async () => {
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    const page2 = Promise.withResolvers<CatalogPage<ConversationSummary>>();
+    let listCalls = 0;
+    const read = jest.fn(async (_filter: unknown, cursor: unknown) => {
+      listCalls += 1;
+      if (listCalls === 1) {
+        return {
+          items: [{ ref: { source: mockSource.ref, sessionId: 's1' }, title: 'Old' }],
+          next: 'c2' as CatalogPage<ConversationSummary>['next'],
+        };
+      }
+      if (cursor === 'c2' && listCalls === 2) {
+        return page2.promise;
+      }
+      return {
+        items: [
+          { ref: { source: mockSource.ref, sessionId: 's-new' }, title: 'Created while paging' },
+          { ref: { source: mockSource.ref, sessionId: 's1' }, title: 'Old' },
+        ],
+      };
+    });
+    mockSource = {
+      ...mockSource,
+      catalog: {
+        ...mockSource.catalog,
+        listSessions: read,
+        incrementalSyncActive: createConversationState(true),
+        subscribe: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      },
+    };
+
+    await act(async () => {
+      tree = create(
+        <QueryClientProvider client={query}>
+          <Sessions />
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 20 && sessions.items.length !== 1; i++) await act(tick);
+    expect(sessions.items.map((item) => item.ref.sessionId)).toEqual(['s1']);
+
+    // Start page 2 fetch, then emit a desktop sessions invalidation while page 2 is still in flight.
+    void sessions.fetchNextPage();
+    for (let i = 0; i < 20 && read.mock.calls.length < 2; i++) await act(tick);
+
+    await act(async () => {
+      for (const listener of listeners) listener('sessions');
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+
+    // Settling page 2 (even with a stale-cursor error) triggers the deferred follow-up refetch so the new session is not lost.
+    await act(async () => {
+      page2.reject(new Error('stale cursor'));
+      await tick();
+    });
+    for (let i = 0; i < 20 && sessions.items[0]?.ref.sessionId !== 's-new'; i++) await act(tick);
+    expect(sessions.items.map((item) => item.ref.sessionId)).toEqual(['s-new', 's1']);
+  });
+
+  it('memoizes local preview subscriptions across unrelated re-renders and reacts to sessionActionsRevision', async () => {
+    const subscribe = jest.fn(() => () => {});
+    const previewSession = jest.fn(() => ({
+      status: {
+        getSnapshot: () => 'running' as const,
+        subscribe,
+      },
+    }));
+    const localRef = { source: { kind: 'local' as const }, sessionId: 'local-1' };
+    mockSource = {
+      ...mockSource,
+      ref: { kind: 'local' },
+      catalog: { ...mockSource.catalog, previewSession },
+    };
+
+    let latestPreview: ReturnType<typeof useConversationPreview> | undefined;
+    function PreviewConsumer({
+      refValue,
+      tick: _tick,
+    }: {
+      refValue: typeof localRef;
+      tick: number;
+    }) {
+      const current = useConversationPreview(refValue);
+      useEffect(() => {
+        latestPreview = current;
+      });
+      return null;
+    }
+
+    await act(async () => {
+      tree = create(<PreviewConsumer refValue={localRef} tick={0} />);
+    });
+    expect(latestPreview?.status).toBe('running');
+    expect(previewSession).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      tree.update(<PreviewConsumer refValue={localRef} tick={1} />);
+    });
+    await act(async () => {
+      tree.update(<PreviewConsumer refValue={localRef} tick={2} />);
+    });
+    expect(previewSession).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+
+    await act(async () => tree.unmount());
+
+    const sessionActionsRevision = createConversationState(0);
+    let canRename = false;
+    const desktopRef = {
+      source: { kind: 'desktop' as const, connectionId: 'pc' },
+      sessionId: 'remote-1',
+    };
+    const desktopPreviewSession = jest.fn(() =>
+      canRename
+        ? {
+            rename: {
+              availability: state.getSnapshot().availability,
+              execute: jest.fn(async () => ({ state: 'applied' as const, value: undefined })),
+            },
+          }
+        : {},
+    );
+    mockSource = {
+      ...mockSource,
+      ref: { kind: 'desktop', connectionId: 'pc' },
+      catalog: {
+        ...mockSource.catalog,
+        sessionActionsRevision,
+        previewSession: desktopPreviewSession,
+      },
+    };
+
+    function DesktopPreviewConsumer() {
+      const current = useConversationPreview(desktopRef);
+      useEffect(() => {
+        latestPreview = current;
+      });
+      return null;
+    }
+
+    await act(async () => {
+      tree = create(<DesktopPreviewConsumer />);
+    });
+    expect(latestPreview?.rename).toBeUndefined();
+
+    await act(async () => {
+      canRename = true;
+      sessionActionsRevision.set(1);
+    });
+    expect(latestPreview?.rename?.availability).toEqual({ state: 'enabled' });
+
+    await act(async () => {
+      state.set({ availability: { state: 'disabled', reason: 'offline' } });
+    });
+    expect(latestPreview?.rename?.availability).toEqual({ state: 'disabled', reason: 'offline' });
   });
 });

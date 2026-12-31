@@ -23,10 +23,13 @@ export function useRemoteHeaderController({
 }) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailState, setDetailState] = useState<'closed' | 'open' | 'closing'>('closed');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [isPreparingControls, setIsPreparingControls] = useState(false);
   const agentId = agent?.id;
+  if (!agent && detailState !== 'closed') {
+    setDetailState('closed');
+  }
 
   const handleNewChat = useCallback(() => {
     navigation?.startNewChat(agentId);
@@ -34,7 +37,7 @@ export function useRemoteHeaderController({
 
   const handleAgentPress = useCallback(() => {
     Keyboard.dismiss();
-    if (agent) setDetailOpen(true);
+    if (agent) setDetailState('open');
     else if (navigation) setPickerOpen(true);
   }, [agent, navigation]);
 
@@ -43,7 +46,14 @@ export function useRemoteHeaderController({
     setPickerOpen(true);
   }, []);
 
-  const closeDetail = useCallback(() => setDetailOpen(false), []);
+  const closeDetail = useCallback(
+    () => setDetailState((current) => (current === 'open' ? 'closing' : current)),
+    [],
+  );
+  const handleDetailClosed = useCallback(
+    () => setDetailState((current) => (current === 'closing' ? 'closed' : current)),
+    [],
+  );
   const closePicker = useCallback(() => setPickerOpen(false), []);
 
   const handlePrepareControls = useCallback(async () => {
@@ -62,9 +72,11 @@ export function useRemoteHeaderController({
   return {
     closeDetail,
     closePicker,
-    detailOpen,
+    detailMounted: detailState !== 'closed',
+    detailOpen: detailState === 'open',
     handleAgentPress,
     handleAgentSwitch,
+    handleDetailClosed,
     handleNewChat,
     handlePrepareControls,
     isPreparingControls,

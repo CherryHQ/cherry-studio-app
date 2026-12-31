@@ -22,6 +22,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useAutoLoadNextPage } from '@/frontend/data/hooks';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 import { useI18n } from '@/frontend/i18n';
+import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
 
 import { ExternalAgentDirectoryList } from '../ExternalAgentDirectoryList';
 
@@ -119,15 +120,15 @@ function RemoteAgentDirectoryBody({
   const isFocused = useIsFocused();
   const desktopConnections = useBackendModule('desktopConnections');
   const { availability } = useConversationSourceState();
-  useRemoteCatalogSync(isFocused && availability.state === 'enabled');
+  useRemoteCatalogSync(isFocused && availability.state === 'enabled', { syncAttention: false });
   const agents = useConversationAgents();
   useAutoLoadNextPage({
     needsMore: isFocused && agents.hasNextPage,
     hasNextPage: agents.hasNextPage,
-    isFetching: agents.isFetchingNextPage,
+    isFetching: agents.isFetching,
     hasError: agents.isError,
     progress: agents.data,
-    fetchNextPage: agents.fetchNextPage,
+    fetchNextPage: () => agents.fetchNextPage({ cancelRefetch: false }),
   });
   const [detailAgentId, setDetailAgentId] = useState<string>();
   const [detailOpen, setDetailOpen] = useState(false);
@@ -136,15 +137,18 @@ function RemoteAgentDirectoryBody({
     ? agents.items.find((agent) => agent.id === detailAgentId)
     : undefined;
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const keywords = useMemo(() => toSearchKeywords(query), [query]);
   const filteredAgents = useMemo(() => {
-    if (!normalizedQuery) return agents.items;
+    if (keywords.length === 0) return agents.items;
     return agents.items.filter((agent) =>
-      [agent.name, agent.modelName, agent.groupName, agent.presetId].some((field) =>
-        field?.toLowerCase().includes(normalizedQuery),
-      ),
+      matchesSearchKeywords(keywords, [
+        agent.name,
+        agent.modelName,
+        agent.groupName,
+        agent.presetId,
+      ]),
     );
-  }, [agents.items, normalizedQuery]);
+  }, [agents.items, keywords]);
 
   const handleOpenDetail = useCallback((agentId: string) => {
     setDetailAgentId(agentId);
@@ -190,7 +194,7 @@ function RemoteAgentDirectoryBody({
         ),
         description,
         detailAction: {
-          label: t('teamAgent.details'),
+          label: t('agent.details'),
           onPress: () => handleOpenDetail(item.id),
           testID: `remote-agent-detail-${item.id}`,
         },

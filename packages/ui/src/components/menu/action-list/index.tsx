@@ -1,5 +1,5 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode, Ref, RefObject } from 'react';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
 
 import { ContentStack, Inline } from '../../../layout/content-stack';
@@ -58,7 +58,7 @@ function Row({
   icon: ReactNode;
   label: string;
   onPress?: () => void;
-  ref?: RefObject<ViewInstance | null>;
+  ref?: Ref<ViewInstance>;
   testID?: string;
   value?: string;
 }) {
