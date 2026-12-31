@@ -17,6 +17,7 @@ jest.mock('../registries', () => ({ selectRegistry: jest.fn() }));
 jest.mock('../device', () => ({ getRuntimeDevice: jest.fn() }));
 jest.mock('expo-file-system/legacy', () => ({
   makeDirectoryAsync: jest.fn(async () => {}),
+  readDirectoryAsync: jest.fn(),
   deleteAsync: jest.fn(),
   moveAsync: jest.fn(),
   getInfoAsync: jest.fn(),
@@ -52,13 +53,21 @@ function setup(restore?: (hash: string) => Promise<void>) {
     ReturnType<RuntimePluginEngine['execute']>,
     Parameters<RuntimePluginEngine['execute']>
   >(async () => ({ exitCode: 0, stdout: 'ok', stderr: '' }));
-  const create = (fingerprint = 'engine-1') =>
+  const create = (fingerprint = 'engine-1', sharedLinux = true) =>
     createRuntimePlugins({
       directory,
       catalogs: [catalogPin],
       bundle: { ...bundle, restore },
       getRegion,
-      engine: { prepare, probe, execute, target, fingerprint, supportsProjectMount: true },
+      engine: {
+        prepare,
+        probe,
+        execute,
+        target,
+        fingerprint,
+        supportsProjectMount: true,
+        sharedLinux,
+      },
     });
   return { ...disk, getRegion, prepare, probe, execute, create, runtime: create() };
 }
@@ -671,7 +680,7 @@ test('an existing project gains installed tools offline without swapping out its
   const { runtime, execute, create, getRegion, requests } = setup();
   const first = await runtime.install(selection, signal);
   await runtime.execute('folder A', command, signal);
-  const second = await runtime.install({ catalog, plugins: [node, python] }, signal);
+  await runtime.install({ catalog, plugins: [node, python] }, signal);
   await runtime.dispose();
   getRegion.mockClear();
   requests.length = 0;
@@ -685,10 +694,10 @@ test('an existing project gains installed tools offline without swapping out its
     [first, 'extend'],
     [first, 'run'],
     [first, 'run'],
-    [second, 'run'],
+    [first, 'run'],
   ]);
   expect(execute.mock.calls[1]![0].releases.map(({ id }) => id)).toEqual(['linux', 'python']);
-  expect(new Set(execute.mock.calls.slice(0, 4).map(([, op]) => op.project)).size).toBe(1);
+  expect(new Set(execute.mock.calls.map(([, op]) => op.project)).size).toBe(1);
   expect(getRegion).not.toHaveBeenCalled();
   expect(requests).toEqual([]);
 });
@@ -723,15 +732,16 @@ test('failed extension never advances the tools or starts the requested command'
   expect(execute.mock.calls.map(([, op]) => op.kind)).toEqual(['run', 'extend', 'extend', 'run']);
 });
 
-test('existing folders reopen their pinned environment after a change of default and process restart', async () => {
-  const { runtime, execute, create, getRegion } = setup();
+test('older binaries retain per-folder bindings after a change of default and restart', async () => {
+  const { execute, create, getRegion } = setup();
+  const runtime = create('legacy', false);
   expect(await runtime.selected(signal)).toEqual({ catalog, plugins: [linux] });
   const first = await runtime.install(selection, signal);
   await runtime.execute('folder A', command, signal);
   const second = await runtime.install({ catalog, plugins: [python] }, signal);
   await runtime.dispose();
   getRegion.mockClear();
-  const reopened = create();
+  const reopened = create('legacy', false);
   await reopened.execute('folder A', command, signal);
   await reopened.execute('folder B', command, signal);
   expect(execute.mock.calls.map(([image]) => image.key)).toEqual([first, first, second]);
@@ -741,6 +751,66 @@ test('existing folders reopen their pinned environment after a change of default
   expect(c).not.toBe(a);
   expect(getRegion).not.toHaveBeenCalled();
   expect(selectRegistry).not.toHaveBeenCalled();
+});
+
+test('switching chats and folders reuses one disk and opens only the requested Cherry mount', async () => {
+  const { runtime, create, execute, contents } = setup();
+  const download = { kind: 'run' as const, argv: ['wget', 'https://example.org/tool'], files: [] };
+  const read = {
+    kind: 'run' as const,
+    argv: ['ls', '/workspace'],
+    files: [],
+    workspace: 'read' as const,
+  };
+  await runtime.execute(null, download, signal);
+  const folder = jest.mocked(openWorkspaceFiles);
+  folder.mockResolvedValue({ entries: [], sources: [], publish: jest.fn() });
+  execute.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '', changes: [] });
+  await runtime.execute('folder A', read, signal);
+  await runtime.dispose();
+  const reopened = create();
+  await reopened.execute('folder B', read, signal);
+  await reopened.execute(null, download, signal);
+  expect(folder.mock.calls.map(([id]) => id)).toEqual(['folder A', 'folder B']);
+  const disks = execute.mock.calls.map(([, op]) => op.project);
+  expect(new Set(disks).size).toBe(1);
+  expect(contents.get(directory + '/environment.json')?.text).toBe(JSON.stringify(disks[0]));
+  await expect(reopened.execute(null, read, signal)).rejects.toMatchObject({ code: 'invalid' });
+  await expect(reopened.execute(null, command, signal)).rejects.toMatchObject({ code: 'invalid' });
+  expect(execute).toHaveBeenCalledTimes(4);
+});
+
+test.each([true, false])(
+  'adopts an old disk once without merging or deleting independent disks (selected=%s)',
+  async (selected) => {
+    const { create, contents, execute } = setup();
+    const legacy = create('legacy', false);
+    await legacy.execute('A', command, signal);
+    const a = execute.mock.calls[0]![1].project;
+    if (selected) await legacy.execute('B', command, signal);
+    const expected = execute.mock.calls.at(-1)![1].project;
+    const root = directory + '/projects';
+    contents.set(root, { bytes: 0, digest: '' });
+    jest.mocked(FileSystem.readDirectoryAsync).mockResolvedValue(selected ? [a, expected] : [a]);
+    await legacy.dispose();
+    const modern = create();
+    await modern.execute(selected ? 'B' : null, { kind: 'run', argv: ['id'], files: [] }, signal);
+    await create().execute('A', command, signal);
+    expect(execute.mock.calls.slice(-2).map(([, op]) => op.project)).toEqual([expected, expected]);
+    for (const key of [a, expected])
+      expect(contents.has(root + '/' + key + '/selection.json')).toBe(true);
+    contents.delete(root + '/' + expected + '/selection.json');
+    await expect(create().execute('A', command, signal)).rejects.toMatchObject({
+      code: 'not-ready',
+    });
+  },
+);
+
+test('rejects a corrupt shared disk reference without creating a replacement', async () => {
+  const { runtime, contents, execute } = setup();
+  contents.set(directory + '/environment.json', { bytes: 9, digest: '', text: '"../other"' });
+  await expect(runtime.execute('A', command, signal)).rejects.toMatchObject({ code: 'invalid' });
+  expect(execute).not.toHaveBeenCalled();
 });
 
 test('a missing active file after interruption recovers the previous selection', async () => {

@@ -36,6 +36,7 @@ export type RuntimePluginEngine = {
     signal: AbortSignal,
   ): ReturnType<NativeWorkspaceRunner['execute']>;
   supportsProjectMount?: boolean;
+  sharedLinux?: boolean;
   releaseWorkspace?(): void;
   target: RuntimeTarget;
   /** Bound to the OS, app, engine and capability probe revision. */
