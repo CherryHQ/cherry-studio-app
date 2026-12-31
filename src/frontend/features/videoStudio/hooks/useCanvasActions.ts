@@ -105,7 +105,11 @@ export function useCanvasActions(
   function remove(node: BoardNode) {
     alert.confirm({
       title: t('videoStudio.remove'),
-      description: t('videoStudio.removeHint'),
+      description: t(
+        board.sequence.some((entry) => 'nodeId' in entry && entry.nodeId === node.id)
+          ? 'videoStudio.removeSceneHint'
+          : 'videoStudio.removeHint',
+      ),
       confirmLabel: t('videoStudio.remove'),
       role: 'destructive',
       onConfirm: () => edit(removeNode(board, node.id)),

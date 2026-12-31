@@ -10,6 +10,8 @@ export const BOARD_MEDIA_TYPE = 'application/vnd.cherrystudio.video-board+json';
 const point = { x: z.number(), y: z.number() };
 const position = { ...point, id: z.uuid() };
 export type BoardClip = VideoClip;
+const sequenceItem = z.union([VideoClipSchema, z.strictObject({ id: z.uuid(), nodeId: z.uuid() })]);
+export type BoardSequenceItem = z.infer<typeof sequenceItem>;
 
 const source = VideoInputSchema.extend({ nodeId: z.uuid().optional() });
 export type BoardInput = z.infer<typeof source>;
@@ -59,7 +61,7 @@ export const VideoBoardSchema = z
     focus: z.uuid().nullable(),
     viewport: z.strictObject({ ...point, zoom: z.number().positive() }).optional(),
     nodes: z.array(nodeSchema),
-    sequence: z.array(VideoClipSchema),
+    sequence: z.array(sequenceItem),
   })
   .superRefine((board, ctx) => {
     const nodes = new Map(board.nodes.map((node) => [node.id, node]));
@@ -68,6 +70,14 @@ export const VideoBoardSchema = z
     if (board.focus && !nodes.has(board.focus)) invalid('Unknown selection');
     if (new Set(board.sequence.map((clip) => clip.id)).size !== board.sequence.length)
       invalid('Duplicate clip');
+
+    const planned = new Set<string>();
+    for (const item of board.sequence) {
+      if (!('nodeId' in item)) continue;
+      if (nodes.get(item.nodeId)?.kind !== 'video' || planned.has(item.nodeId))
+        invalid('Invalid storyboard link');
+      planned.add(item.nodeId);
+    }
 
     const dependencies = new Map<string, Set<string>>();
     const children = new Map<string, string[]>();
