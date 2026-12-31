@@ -276,10 +276,14 @@ export function createBackend(
       }),
     });
   });
-  const paintingStorageWrites = new Set<Promise<unknown>>();
+  const creationStorageWrites = new Set<Promise<unknown>>();
+  const getVideos = deferModule(() => {
+    const { composeVideos }: typeof import('./videos') = require('./videos');
+    return composeVideos(services, infrastructure.dbService, creationStorageWrites);
+  });
   const getPaintings = deferModule(() => {
     const { composePaintings }: typeof import('./paintings') = require('./paintings');
-    return composePaintings(services, infrastructure, paintingStorageWrites);
+    return composePaintings(services, infrastructure, creationStorageWrites);
   });
   const getMcpServerMutations = deferModule(() => {
     const {
@@ -754,7 +758,7 @@ export function createBackend(
       id: 'painting',
       backup: {
         kind: 'tracked',
-        busy: () => paintingStorageWrites.size > 0,
+        busy: () => creationStorageWrites.size > 0,
       },
       dispose: { kind: 'none' },
     },
@@ -896,6 +900,7 @@ export function createBackend(
       miniApps: createLazyServicePort<Backend['miniApps']>(getMiniApps),
       models: createLazyServicePort<Backend['models']>(getModels),
       modelSetup: createLazyServicePort<Backend['modelSetup']>(getModelSetup),
+      videos: createLazyServicePort<Backend['videos']>(getVideos),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
       get plugins() {

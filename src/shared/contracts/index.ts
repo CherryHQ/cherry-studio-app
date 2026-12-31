@@ -30,6 +30,7 @@ import type { SystemEntryModule } from './systemEntry';
 import type { TeamAgentModule } from './teamAgent';
 import type { TranslationModule } from './translation';
 import type { UuRemoteModule } from './uuRemote';
+import type { VideosModule } from './videos';
 import type { VoiceModule } from './voice';
 import type { WebSearchModule } from './webSearch';
 
@@ -59,6 +60,7 @@ export interface Backend {
   readonly models: ModelsModule;
   readonly modelSetup: ModelSetupModule;
   readonly paintings: PaintingsModule;
+  readonly videos: VideosModule;
   readonly permissions: PermissionsModule;
   readonly plugins: PluginsModule;
   readonly profile: ProfileModule;

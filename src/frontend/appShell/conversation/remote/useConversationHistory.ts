@@ -11,6 +11,7 @@ import {
 
 import { useMessageRenderWindow } from '@/frontend/hooks/chat/useMessageRenderWindow';
 import { getOlderLoadAction } from '@/frontend/hooks/chat/utils/messageHistoryWindowStrategy';
+import { waitWithAbort } from '@/shared/utils/waitWithAbort';
 
 import type { ConversationHistoryView, ConversationMessage } from '../contracts';
 import { createConversationReferences, ConversationReadError } from '../conversationState';
@@ -23,7 +24,7 @@ import type {
   MessageRef,
   RemoteConversationSession,
 } from './remoteContracts';
-import { isVersionExpiredError, MAX_VERSION_EXPIRED_RETRIES, waitWithAbort } from './revisionRetry';
+import { isVersionExpiredError, MAX_VERSION_EXPIRED_RETRIES } from './revisionRetry';
 
 const RETIRED = new ConversationReadError({ code: 'retired', retry: 'none' });
 const MAX_PAGING_VERSION_RECOVERIES = 2;

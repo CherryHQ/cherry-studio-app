@@ -22,6 +22,18 @@ enum MediaRenderer {
   }
   enum Failure: Error { case invalid }
 
+  static func videoInfo(_ uri: String) async throws -> [String: Double] {
+    guard let source = URL(string: uri), source.isFileURL else { throw Failure.invalid }
+    let asset = AVURLAsset(url: source)
+    guard try await asset.load(.isPlayable),
+          let track = try await asset.loadTracks(withMediaType: .video).first else { throw Failure.invalid }
+    let duration = try await asset.load(.duration)
+    let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+    let displaySize = size.applying(transform)
+    return ["width": Double(abs(displaySize.width)), "height": Double(abs(displaySize.height)),
+            "duration": duration.seconds]
+  }
+
   private static func load(_ source: URL, _ job: Job) async throws -> UIImage {
     guard source.isFileURL else { throw Failure.invalid }
     if let seconds = job.seconds {

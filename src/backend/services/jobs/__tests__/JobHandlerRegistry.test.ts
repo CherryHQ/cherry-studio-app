@@ -3,7 +3,7 @@ import { JobHandlerRegistry } from '../registry';
 describe('JobHandlerRegistry', () => {
   it('assembles a deeply frozen production registry', () => {
     const registry = new JobHandlerRegistry(
-      { generateImage: jest.fn() } as never,
+      { generateImage: jest.fn(), openVideoSession: jest.fn() } as never,
       { startSession: jest.fn() } as never,
       {
         paintingPresenter: {
@@ -17,10 +17,14 @@ describe('JobHandlerRegistry', () => {
       { acquire: jest.fn() } as never,
     );
 
-    expect(registry.entries).toHaveLength(1);
+    expect(registry.entries.map(([type]) => type).sort()).toEqual([
+      'painting.generate',
+      'video.generate',
+    ]);
     expect(Object.isFrozen(registry.entries)).toBe(true);
-    expect(Object.isFrozen(registry.entries[0])).toBe(true);
-    expect(Object.isFrozen(registry.entries[0]?.[1])).toBe(true);
-    expect(registry.entries[0]?.[0]).toBe('painting.generate');
+    for (const entry of registry.entries) {
+      expect(Object.isFrozen(entry)).toBe(true);
+      expect(Object.isFrozen(entry[1])).toBe(true);
+    }
   });
 });

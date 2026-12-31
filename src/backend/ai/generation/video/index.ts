@@ -88,6 +88,14 @@ export function createVideoSession(
   );
   return {
     accountFingerprint,
+    sourceSeconds:
+      protocol !== 'xai'
+        ? undefined
+        : request.mode === 'extend'
+          ? { min: 2, max: 15 }
+          : request.mode === 'edit'
+            ? { min: 0, max: 8.7 }
+            : undefined,
     async submit(media, signal) {
       signal.throwIfAborted();
       return taskId(

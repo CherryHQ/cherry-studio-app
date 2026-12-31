@@ -139,6 +139,17 @@ export class JobService {
     return rowToSnapshot(created);
   }
 
+  /** A retained terminal row also owns a paid intent until the user submits a new one. */
+  async latestByIdempotencyKeyTx(tx: Database, key: string): Promise<JobSnapshot | null> {
+    const [row] = await tx
+      .select()
+      .from(jobTable)
+      .where(eq(jobTable.idempotencyKey, key))
+      .orderBy(desc(jobTable.createdAt), desc(jobTable.id))
+      .limit(1);
+    return row ? rowToSnapshot(row) : null;
+  }
+
   /** At most one non-terminal job per idempotency key (partial unique index). */
   async findActiveByIdempotencyKeyTx(tx: Database, key: string): Promise<JobSnapshot | null> {
     const [row] = await tx

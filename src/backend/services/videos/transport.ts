@@ -11,6 +11,7 @@ export type VideoPoll =
   | { state: 'ready'; artifacts: VideoArtifact[] };
 
 export interface VideoSession {
+  readonly sourceSeconds?: { min: number; max: number };
   readonly accountFingerprint: string;
   submit(media: ReadonlyMap<string, string>, signal: AbortSignal): Promise<string>;
   poll(taskId: string, signal: AbortSignal): Promise<VideoPoll>;
