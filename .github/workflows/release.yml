@@ -121,9 +121,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Prepare workspace runtime
+        id: workspace
+        if: hashFiles('modules/workspace-runner/package.json') != ''
+        uses: ./.github/actions/prepare-workspace
+        with:
+          inputs_sha256: ${{ vars.CHERRY_RUNTIME_RELEASE_INPUT_SHA256 }}
+
       - name: Build and verify native targets
         id: build
         env:
+          CHERRY_RUNTIME_CHANNEL: ${{ steps.workspace.outputs.channel }}
+          CHERRY_RUNTIME_ASSETS: ${{ steps.workspace.outputs.assets }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EXPO_PUBLIC_SENTRY_DSN: ${{ secrets.EXPO_PUBLIC_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
