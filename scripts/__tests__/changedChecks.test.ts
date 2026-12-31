@@ -126,6 +126,8 @@ describe('registered patch coverage', () => {
     ['expo-splash-screen', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'nativePlatformPatches.test.ts'],
     ['expo-widgets', 'patchReapplication.test.ts'],
+    ['expo-modules-core', 'expoIosMainThreadSync.test.ts'],
+    ['react-native', 'expoIosMainThreadSync.test.ts'],
   ])('selects the %s regression suite %s', (pkg, suite) => {
     const { app } = planChangedChecks([{ path: `patches/${pkg}@1.0.0.patch`, exists: true }]).tests;
     expect(app.explicitTests.map((file) => path.basename(file))).toContain(suite);

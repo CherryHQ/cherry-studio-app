@@ -992,6 +992,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   patchRule(
     ['react-native'],
     [
+      'scripts/__tests__/expoIosMainThreadSync.test.ts',
       'scripts/__tests__/reactNativeRendererShutdown.test.ts',
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/bootstrap/preboot/__tests__/abortSignal.test.ts',
@@ -1001,6 +1002,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
     ['expo-modules-core'],
     [
       'scripts/__tests__/expoFilePermissions.test.ts',
+      'scripts/__tests__/expoIosMainThreadSync.test.ts',
       'scripts/__tests__/expoModulesCoreSwiftCompatibility.test.ts',
     ],
   ),
@@ -1088,6 +1090,7 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
       'scripts/__tests__/publishUpdate.test.ts',
       'scripts/__tests__/releaseLocalBuild.test.ts',
       'scripts/__tests__/uploadIosSymbols.test.ts',
+      'scripts/__tests__/expoIosMainThreadSync.test.ts',
       'scripts/__tests__/reactNativeTextCache.test.ts',
       'src/backend/services/permissions/__tests__/androidPhotoPermissions.test.ts',
       'src/bootstrap/__tests__/voiceConfiguration.test.ts',
