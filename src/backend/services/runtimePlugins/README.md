@@ -23,8 +23,11 @@ client supplies that module and trusted release pins, device creation returns `n
    leaves other build keys intact. A project must retain its former selection until it accepts a
    successfully installed replacement.
 
-The catalog describes trusted runtime distributions. A project's npm, pip and Linux package manager
-resolve their own packages and registries inside the guest. Project dependencies never supply host
+The catalog describes trusted runtime distributions. For a new online package install, the backend
+orders its built-in npm or pip endpoints by the current network region and probes a fixed public
+package with a credential-free HEAD request. A failed probe can switch endpoints before launching
+the installer. Once started, the job is never automatically replayed. Neither the UI nor Agent
+chooses an endpoint. Existing offline projects do not probe package sources. Project dependencies never supply host
 code or mirror pins. Network authorization, package scripts, project layers and publishing file
 versions belong to the workspace operation.
 
