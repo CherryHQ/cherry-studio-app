@@ -2130,7 +2130,7 @@ new file mode 100644
 index 0000000..c88824a
 --- /dev/null
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/MarkdownHorizontalScrollView.kt
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,75 @@
 +package com.swmansion.enriched.markdown.segments
 +
 +import android.content.Context
@@ -2138,7 +2138,6 @@ index 0000000..c88824a
 +import android.view.ViewConfiguration
 +import android.view.ViewParent
 +import android.widget.HorizontalScrollView
-+import androidx.core.view.ancestors
 +import kotlin.math.abs
 +
 +internal class MarkdownHorizontalScrollView(
@@ -2158,7 +2157,7 @@ index 0000000..c88824a
 +      handedOff = false
 +      pendingPager =
 +        if (handled && (canScrollHorizontally(-1) || canScrollHorizontally(1))) {
-+          ancestors.firstOrNull { it is HorizontalScrollView }
++          generateSequence<ViewParent>(parent) { it.parent }.firstOrNull { it is HorizontalScrollView }
 +        } else {
 +          null
 +        }
