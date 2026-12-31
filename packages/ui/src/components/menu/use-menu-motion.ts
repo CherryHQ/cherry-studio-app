@@ -1,3 +1,4 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { useEffect, useState } from 'react';
 import {
   cancelAnimation,
@@ -7,7 +8,6 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { useLiveReducedMotion } from '../../motion-preferences';
 import { menuCloseMotion, menuOpenMotion } from './menu-motion';
 
 /** Closing disables rows immediately and retains the surface through its exit. */

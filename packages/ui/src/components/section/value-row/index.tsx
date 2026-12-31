@@ -1,8 +1,7 @@
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 export type ValueRowProps = {
   label: string;

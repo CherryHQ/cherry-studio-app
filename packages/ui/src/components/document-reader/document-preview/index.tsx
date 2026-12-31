@@ -1,11 +1,11 @@
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { useMessageListDisclosureToggle } from '../../../layout/message-list-disclosure';
-import { layoutSpacing } from '../../../layout/spacing';
-import { Typography } from '../../typography';
 import { type TextChunk, splitPreviewChunks } from '../split-preview-chunks';
 
 const PREVIEW_LINE_COUNT = 4;

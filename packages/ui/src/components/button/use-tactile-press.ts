@@ -1,3 +1,4 @@
+import { pressMotion } from '@ui/motion/tokens';
 import { useLayoutEffect, useRef } from 'react';
 import {
   ReduceMotion,
@@ -7,7 +8,6 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { pressMotion } from '../../motion/tokens';
 import { useButtonReducedMotion } from './use-button-reduced-motion';
 
 export type UseTactilePressOptions = {

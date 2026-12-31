@@ -5,16 +5,13 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
 import SidebarExpandIcon from '@cherrystudio/app-icons/icons/sidebar-expand';
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
+import { resolveFloatingDockBottomPadding } from '@ui/layout/dock-metrics';
+import { toolbarMetrics } from '@ui/layout/toolbar-metrics';
+import { ConversationPhoto, type ConversationPhotoSource } from '@ui/materials/conversation-photo';
 import { Platform, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { avatarMetrics } from '../../layout/avatar-metrics';
-import { resolveFloatingDockBottomPadding } from '../../layout/dock-metrics';
-import { toolbarMetrics } from '../../layout/toolbar-metrics';
-import {
-  ConversationPhoto,
-  type ConversationPhotoSource,
-} from '../../materials/conversation-photo';
 import { AvatarMirror } from '../avatar/avatar-mirror';
 import { IdentityAvatar } from '../avatar/identity-avatar';
 import { BackgroundPreview, PreviewCanvas } from '../background-preview';

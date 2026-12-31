@@ -1,3 +1,5 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { type StyleProp, Text, type TextStyle, View } from 'react-native';
 import Animated, {
@@ -8,9 +10,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { duration, easing, spring } from '../../motion/tokens';
 
 export type RollingNumberProps = {
   value: number | string;

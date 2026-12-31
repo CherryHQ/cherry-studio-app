@@ -1,8 +1,8 @@
+import { Typography } from '@ui/components/typography';
+import { Inline, ContentStack } from '@ui/layout/content-stack';
+import { toolbarMetrics } from '@ui/layout/toolbar-metrics';
 import { View } from 'react-native';
 
-import { Inline, ContentStack } from '../../../layout/content-stack';
-import { toolbarMetrics } from '../../../layout/toolbar-metrics';
-import { Typography } from '../../typography';
 import { InlineHeaderActionGroup } from '../action';
 import type { InlineToolbarProps } from '../toolbar.types';
 const NO_ACTIONS: InlineToolbarProps['leftActions'] = [];

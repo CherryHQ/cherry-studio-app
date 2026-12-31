@@ -2,6 +2,8 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import MaskedView from '@react-native-masked-view/masked-view';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -9,8 +11,6 @@ import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
-import { EdgeScrim } from '../../materials/edge-scrim';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { Image } from '../image';
 import { ImageGenerationLoader } from '../loading/image-generation-loader';
 import { Typography } from '../typography';

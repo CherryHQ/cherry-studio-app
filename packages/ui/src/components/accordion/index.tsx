@@ -1,11 +1,11 @@
+import { haptics } from '@ui/haptics';
+import { pressMotion } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { haptics } from '../../haptics';
-import { pressMotion } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
-import { pressSurface } from '../../utils/press-surface';
 import { useTactilePress } from '../button/use-tactile-press';
 import { DisclosureChevron } from '../disclosure/disclosure-chevron';
 import { DisclosureContent } from '../disclosure/disclosure-content';

@@ -4,9 +4,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { GalleryStrip } from '../strip';
 
 jest.mock('../header', () => ({ GalleryHeader: () => null }));
-jest.mock('../../image', () => ({ Image: 'Image' }));
-jest.mock('../../loading/spinner', () => ({ Spinner: () => null }));
-jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@ui/components/image', () => ({ Image: 'Image' }));
+jest.mock('@ui/components/loading/spinner', () => ({ Spinner: () => null }));
+jest.mock('@ui/components/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 jest.mock('@legendapp/list/react-native', () => ({ LegendList: 'LegendList' }));
 
 it.each([

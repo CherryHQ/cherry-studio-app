@@ -1,8 +1,8 @@
 import { Canvas, Group, Image as SkiaImage, useImage } from '@shopify/react-native-skia';
+import { Image } from '@ui/components/image';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Image } from '../../image';
 import type { ImageCropPreviewProps } from './image-crop-preview.types';
 
 const IDENTITY_MATRIX = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;

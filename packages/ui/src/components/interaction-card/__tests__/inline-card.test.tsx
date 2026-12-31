@@ -1,7 +1,7 @@
+import { CardContainer } from '@ui/layout/card-container';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { CardContainer } from '../../../layout/card-container';
 import { InlineCard } from '../frame';
 
 jest.mock('react-native', () => ({
@@ -12,11 +12,11 @@ jest.mock('react-native', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 40, bottom: 20 }),
 }));
-jest.mock('../../../layout/keyboard-spacer', () => ({}));
-jest.mock('../../../layout/sheet-geometry', () => ({}));
-jest.mock('../../background-press', () => ({}));
-jest.mock('../../skeleton', () => ({ Skeleton: 'Skeleton' }));
-jest.mock('../../typography', () => ({
+jest.mock('@ui/layout/keyboard-spacer', () => ({}));
+jest.mock('@ui/layout/sheet-geometry', () => ({}));
+jest.mock('@ui/components/background-press', () => ({}));
+jest.mock('@ui/components/skeleton', () => ({ Skeleton: 'Skeleton' }));
+jest.mock('@ui/components/typography', () => ({
   Typography: { Heading: 'Heading', Description: 'Description' },
 }));
 

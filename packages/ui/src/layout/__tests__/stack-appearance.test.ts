@@ -52,16 +52,16 @@ function renderAppearance({
     jest.doMock('uniwind', () => ({
       useUniwind: () => ({ theme: 'light' }),
     }));
-    jest.doMock('../../materials/glass-capability', () => ({
+    jest.doMock('@ui/materials/glass-capability', () => ({
       supportsLiquidGlass: () => glass,
     }));
-    jest.doMock('../../motion-preferences', () => ({
+    jest.doMock('@ui/motion-preferences', () => ({
       useLiveReducedMotion: () => reducedMotion,
     }));
-    jest.doMock('../../motion/tokens', () => ({
+    jest.doMock('@ui/motion/tokens', () => ({
       duration: { fast: 200, base: 250 },
     }));
-    jest.doMock('../../utils/use-theme-color', () => ({
+    jest.doMock('@ui/utils/use-theme-color', () => ({
       useThemeColor: () => ['#ffffff', '#111111', '#f5f5f5'],
     }));
 

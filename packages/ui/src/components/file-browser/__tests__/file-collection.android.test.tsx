@@ -1,3 +1,5 @@
+import type { MenuItem } from '@ui/components/menu/menu.types';
+import type { NativeCherryMenuRef } from '@ui/components/menu/use-native-menu';
 import type { ReactNode } from 'react';
 import {
   type AccessibilityActionEvent,
@@ -13,8 +15,6 @@ import type {
 } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { MenuItem } from '../../menu/menu.types';
-import type { NativeCherryMenuRef } from '../../menu/use-native-menu';
 import { FileCollection } from '../file-collection';
 
 const mockContextMenu = jest.fn(({ children }: { children?: ReactNode }) => children);
@@ -35,8 +35,8 @@ let mockLongPressGestures: { config: LongPressGestureConfig; handlerTag: number 
 let mockNextHandlerTag = 1;
 let mockNativeMenuMountCount = 0;
 
-jest.mock('../../menu', () => {
-  const actual = jest.requireActual('../../menu/context-menu/long-press-config-probe');
+jest.mock('@ui/components/menu', () => {
+  const actual = jest.requireActual('@ui/components/menu/context-menu/long-press-config-probe');
   return {
     ActionMenu: (props: { children?: ReactNode }) => mockActionMenu(props),
     AndroidLongPressConfigProbe: actual.AndroidLongPressConfigProbe,
@@ -44,11 +44,11 @@ jest.mock('../../menu', () => {
   };
 });
 
-jest.mock('../../menu/menu-content', () => ({
+jest.mock('@ui/components/menu/menu-content', () => ({
   MenuContent: (props: Record<string, unknown>) => mockMenuContent(props),
 }));
 
-jest.mock('../../menu/menu-focus', () => ({
+jest.mock('@ui/components/menu/menu-focus', () => ({
   focusMenuTarget: (target: ViewInstance | null) => mockFocusMenuTarget(target),
 }));
 

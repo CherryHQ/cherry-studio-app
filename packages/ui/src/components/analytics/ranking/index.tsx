@@ -1,12 +1,11 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { seriesColorAt } from '@ui/charts/shared/palette';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-
-import { seriesColorAt } from '../../../charts/shared/palette';
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type RankedItem = {
   id: string;

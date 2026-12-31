@@ -1,8 +1,7 @@
+import { ContentStack } from '@ui/layout/content-stack';
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View, type ViewProps } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { cn } from '../../../utils/cn';
 
 type ScannerProps = {
   variant?: 'setup' | 'standard';

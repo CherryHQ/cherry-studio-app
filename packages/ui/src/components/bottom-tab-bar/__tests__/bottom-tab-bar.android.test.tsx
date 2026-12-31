@@ -1,8 +1,8 @@
+import * as shaderModule from '@ui/materials/glass-lens/glass-lens-shader';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import * as shaderModule from '../../../materials/glass-lens/glass-lens-shader';
 import { BottomTabBar } from '../bottom-tab-bar.android';
 import { BOTTOM_TAB_BAR_PILL_WIDTH, type BottomTabBarItem } from '../bottom-tab-bar.types';
 
@@ -17,15 +17,15 @@ let mockPanHandlers: {
   onTouchesUp?: (event: { changedTouches: { id?: number; x: number; y: number }[] }) => void;
 } = {};
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => false,
 }));
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     selection: () => mockHapticsSelection(),
   },

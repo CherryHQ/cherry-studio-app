@@ -1,9 +1,9 @@
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { BottomSheet } from '@ui/components/bottom-sheet';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { IconPickerBottomSheet } from '..';
-import { BottomSheet } from '../../bottom-sheet';
 import type { IconPickerGridRowItem } from '../icon-picker-filter';
 
 const mockSelectionHaptic = jest.fn();
@@ -12,13 +12,13 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 20, left: 0, right: 0, top: 0 }),
 }));
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     selection: () => mockSelectionHaptic(),
   },
 }));
 
-jest.mock('../../button/use-tactile-press', () => ({
+jest.mock('@ui/components/button/use-tactile-press', () => ({
   useTactilePress: () => ({
     animatedStyle: {},
     handlePressIn: jest.fn(),
@@ -36,7 +36,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../content-state', () => {
+jest.mock('@ui/components/content-state', () => {
   const React = require('react');
   const { Text, View } = require('react-native');
   return {
@@ -61,7 +61,7 @@ jest.mock('../../content-state', () => {
   };
 });
 
-jest.mock('../../bottom-sheet', () => {
+jest.mock('@ui/components/bottom-sheet', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
@@ -83,7 +83,7 @@ jest.mock('../../bottom-sheet', () => {
   };
 });
 
-jest.mock('../../search-field', () => {
+jest.mock('@ui/components/search-field', () => {
   const React = require('react');
   const { TextInput } = require('react-native');
   return {

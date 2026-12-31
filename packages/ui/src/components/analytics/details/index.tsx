@@ -1,9 +1,8 @@
+import { Badge, type BadgeProps } from '@ui/components/chip/badge';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { Badge, type BadgeProps } from '../../chip/badge';
-import { Typography } from '../../typography';
 
 export function Figure({ children }: { children: string }) {
   return (

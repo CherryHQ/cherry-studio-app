@@ -3,19 +3,19 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MinusIcon from '@cherrystudio/app-icons/icons/minus';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { ScrollView, type ScrollViewInstance, View } from 'react-native';
-
-import { Inline, ContentStack } from '../../../layout/content-stack';
-import { Button } from '../../button';
-import { ScrollInteractionBoundary } from '../../scroll-interaction';
-import { Section } from '../../section';
+import { Button } from '@ui/components/button';
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction';
+import { Section } from '@ui/components/section';
 import {
   Sortable,
   type SortableAccessibilityLabels,
   useSortableScrollController,
-} from '../../sortable';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
+} from '@ui/components/sortable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline, ContentStack } from '@ui/layout/content-stack';
+import { ScrollView, type ScrollViewInstance, View } from 'react-native';
+
 import { MessageActions } from '../actions';
 
 const rowHeight = 52;

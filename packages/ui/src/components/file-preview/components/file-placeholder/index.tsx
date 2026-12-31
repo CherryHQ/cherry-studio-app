@@ -1,10 +1,9 @@
+import type { FilePreviewProps } from '@ui/components/file-preview/file-preview.types';
+import { resolvePreviewSize } from '@ui/components/file-preview/preview-size';
+import { Skeleton } from '@ui/components/skeleton';
+import { ContentStack } from '@ui/layout/content-stack';
+import { fileBrowserMetrics } from '@ui/layout/file-browser-metrics';
 import { View } from 'react-native';
-
-import { ContentStack } from '../../../../layout/content-stack';
-import { fileBrowserMetrics } from '../../../../layout/file-browser-metrics';
-import { Skeleton } from '../../../skeleton';
-import type { FilePreviewProps } from '../../file-preview.types';
-import { resolvePreviewSize } from '../../preview-size';
 
 export type FilePlaceholderProps = Pick<FilePreviewProps, 'variant' | 'size'>;
 export type FileAttachmentPlaceholderProps = { aspectRatio?: number };

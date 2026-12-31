@@ -1,4 +1,10 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { fadeFastEnter, rowLayoutTransition } from '@ui/motion/presets';
+import { ambientMotion, easing } from '@ui/motion/tokens';
 import { type ReactNode, useEffect } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated, {
@@ -9,12 +15,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { fadeFastEnter, rowLayoutTransition } from '../../../motion/presets';
-import { ambientMotion, easing } from '../../../motion/tokens';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 import { AgentCreationHero } from '../agent-creation-hero';
 
 const spinnerTiming = { duration: ambientMotion.pulseDuration, easing: easing.linear };

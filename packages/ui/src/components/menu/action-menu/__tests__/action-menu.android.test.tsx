@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ActionMenu } from '../action-menu.android';
 
-jest.mock('../../menu-content', () => {
+jest.mock('@ui/components/menu/menu-content', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {

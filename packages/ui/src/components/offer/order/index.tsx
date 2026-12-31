@@ -1,12 +1,12 @@
+import { BottomSheet } from '@ui/components/bottom-sheet';
+import type { ImageProps } from '@ui/components/image';
+import { Spinner } from '@ui/components/loading/spinner';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { BottomSheet } from '../../bottom-sheet';
-import type { ImageProps } from '../../image';
-import { Spinner } from '../../loading/spinner';
-import { Typography } from '../../typography';
 import { Usage } from '../usage';
 
 type SheetProps = {

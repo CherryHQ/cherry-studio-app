@@ -1,3 +1,8 @@
+import { haptics } from '@ui/haptics';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -9,11 +14,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../../haptics';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { spring } from '../../../motion/tokens';
-import { cn } from '../../../utils/cn';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import type { TabsItem, TabsProps } from '../tabs.types';
 
 const TRACK_INSET = 4;

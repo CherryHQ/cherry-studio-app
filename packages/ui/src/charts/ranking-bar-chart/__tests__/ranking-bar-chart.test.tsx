@@ -2,8 +2,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { RankingBarChart } from '..';
 
-jest.mock('../../../layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
-jest.mock('../../../components/typography', () => ({
+jest.mock('@ui/layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
+jest.mock('@ui/components/typography', () => ({
   Typography: { Caption: 'Caption', Compact: 'Compact' },
 }));
 

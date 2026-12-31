@@ -9,12 +9,12 @@ jest.mock('react-native-svg', () => ({
   Line: 'Line',
   Polyline: 'Polyline',
 }));
-jest.mock('../../../layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
+jest.mock('@ui/layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ fontSize: 13, lineHeight: 18 }) }));
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: (tokens: string[]) => tokens.map((t) => `${t}-color`),
 }));
-jest.mock('../../../components/typography', () => ({
+jest.mock('@ui/components/typography', () => ({
   Typography: {
     Caption: 'Caption',
     SectionTitle: 'SectionTitle',

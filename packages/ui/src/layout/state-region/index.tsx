@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import type { ComponentPropsWithRef } from 'react';
 import { View } from 'react-native';
 
-import { cn } from '../../utils/cn';
 import { layoutGaps, type LayoutGap } from '../content-stack';
 
 const spacing = {

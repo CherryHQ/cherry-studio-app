@@ -1,3 +1,5 @@
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { ViewInstance } from 'react-native';
 import {
@@ -7,8 +9,6 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 
-import { duration, easing } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
 import type { DockRect } from './types';
 
 const navChromeTimingConfig = {

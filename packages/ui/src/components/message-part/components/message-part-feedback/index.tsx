@@ -1,9 +1,8 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import type { MessagePartErrorProps } from '@ui/components/message-part/message-part.types';
 import { Pressable, Text, View } from 'react-native';
-
-import { BackgroundPressExclusion } from '../../../background-press';
-import type { MessagePartErrorProps } from '../../message-part.types';
 
 const errorClassName = 'gap-1.5 rounded-lg border border-error-border bg-error-subtle p-3';
 

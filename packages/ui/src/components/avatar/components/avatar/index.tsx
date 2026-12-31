@@ -1,16 +1,15 @@
-import { Children, isValidElement, type ReactNode, useMemo } from 'react';
-import { Text, View } from 'react-native';
-
-import { cn } from '../../../../utils/cn';
-import { Image } from '../../../image';
 import type {
   AvatarBadgePlacement,
   AvatarBadgeProps,
   AvatarFallbackProps,
   AvatarImageProps,
   AvatarProps,
-} from '../../avatar.types';
-import { AvatarContext, useAvatarContext } from '../../hooks/use-avatar-context';
+} from '@ui/components/avatar/avatar.types';
+import { AvatarContext, useAvatarContext } from '@ui/components/avatar/hooks/use-avatar-context';
+import { Image } from '@ui/components/image';
+import { cn } from '@ui/utils/cn';
+import { Children, isValidElement, type ReactNode, useMemo } from 'react';
+import { Text, View } from 'react-native';
 
 const DEFAULT_AVATAR_SIZE = 40;
 const DEFAULT_ROUNDED_RADIUS = 6;

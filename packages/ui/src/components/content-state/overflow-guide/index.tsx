@@ -1,9 +1,8 @@
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Typography } from '../../typography';
 
 const ARROW_WIDTH = 96;
 const ARROW_HEIGHT = 112;

@@ -1,3 +1,7 @@
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { dockMetrics } from '@ui/layout/dock-metrics';
+import { readingButtonSize, type ReadingDockProgress, readingLens } from '@ui/layout/reading-dock';
 import { type ReactNode } from 'react';
 import { I18nManager, StyleSheet, type ViewProps } from 'react-native';
 import Animated, {
@@ -8,14 +12,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { dockMetrics } from '../../../layout/dock-metrics';
-import {
-  readingButtonSize,
-  type ReadingDockProgress,
-  readingLens,
-} from '../../../layout/reading-dock';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
 import { BOTTOM_TAB_BAR_PILL_HEIGHT } from '../bottom-tab-bar.types';
 
 type ReadingButtonProps = {

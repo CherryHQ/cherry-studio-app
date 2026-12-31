@@ -1,9 +1,8 @@
+import { NavigationReadingContext } from '@ui/layout/reading-dock';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
 import { memo, use, useMemo } from 'react';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
-
-import { NavigationReadingContext } from '../../../layout/reading-dock';
-import { EdgeScrim } from '../../../materials/edge-scrim';
 
 const locations = [0, 0.38, 1] as const;
 const style = { bottom: 0, left: 0, position: 'absolute', right: 0, top: -18 } as const;

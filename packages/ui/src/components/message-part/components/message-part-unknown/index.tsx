@@ -1,7 +1,6 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import type { MessagePartUnknownProps } from '@ui/components/message-part/message-part.types';
 import { Text, View } from 'react-native';
-
-import type { MessagePartUnknownProps } from '../../message-part.types';
 
 export function MessagePartUnknown({ label, testID }: MessagePartUnknownProps) {
   return (

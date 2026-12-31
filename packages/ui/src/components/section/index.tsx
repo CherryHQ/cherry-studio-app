@@ -1,6 +1,9 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { haptics } from '@ui/haptics';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import {
   Children,
   cloneElement,
@@ -13,9 +16,6 @@ import {
 } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { haptics } from '../../haptics';
-import { cn } from '../../utils/cn';
-import { pressSurface } from '../../utils/press-surface';
 import { Image, type ImageProps } from '../image';
 import { useIsInLockedGroup, useLocked } from '../locked/locked-context';
 import { LockedMark } from '../locked/locked-mark';

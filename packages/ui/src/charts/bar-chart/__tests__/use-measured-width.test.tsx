@@ -1,8 +1,7 @@
+import { useMeasuredWidth } from '@ui/charts/shared/use-measured-width';
 import { type ReactElement } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-
-import { useMeasuredWidth } from '../../shared/use-measured-width';
 
 jest.mock('react-native', () => {
   const React = jest.requireActual('react');

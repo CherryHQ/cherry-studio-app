@@ -1,9 +1,9 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { use, useMemo } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
-import { useThemeColor } from '../../utils/use-theme-color';
 import { ConversationPhotoContext } from '../conversation-photo';
 import { EdgeScrim } from '../edge-scrim';
 import { useNativeLiquidGlass } from '../use-glass-capabilities';

@@ -1,8 +1,7 @@
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { ambientMotion } from '@ui/motion/tokens';
+import { useBreathingOpacity } from '@ui/motion/use-breathing-opacity';
 import Animated, { type CSSAnimationProperties, useAnimatedStyle } from 'react-native-reanimated';
-
-import { useAmbientMotion } from '../../../motion-preferences';
-import { ambientMotion } from '../../../motion/tokens';
-import { useBreathingOpacity } from '../../../motion/use-breathing-opacity';
 
 const PULSE_ANIMATION = {
   animationDuration: ambientMotion.pulseDuration,

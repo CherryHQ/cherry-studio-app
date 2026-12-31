@@ -1,11 +1,11 @@
+import { ValueRow } from '@ui/components/section/value-row';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 
-import { ValueRow } from '../../components/section/value-row';
-import { Typography } from '../../components/typography';
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { useLayoutWidth } from '../../layout/use-layout-width';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { ChartEmpty } from '../shared/chart-empty';
 import { CHART_BG_CLASSES, CHART_TOKENS, stableTokenAt } from '../shared/palette';
 

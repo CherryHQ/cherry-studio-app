@@ -1,13 +1,12 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { Spinner } from '@ui/components/loading/spinner';
+import { ShimmerText } from '@ui/components/shimmer-text';
+import { Skeleton } from '@ui/components/skeleton';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
+import { cn } from '@ui/utils/cn';
 import { View, Pressable } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
-import { cn } from '../../../utils/cn';
-import { Spinner } from '../../loading/spinner';
-import { ShimmerText } from '../../shimmer-text';
-import { Skeleton } from '../../skeleton';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 export type AnswerState = 'pending' | 'error';
 

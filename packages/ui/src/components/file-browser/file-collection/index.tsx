@@ -1,4 +1,12 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import { Button } from '@ui/components/button';
+import { Chip } from '@ui/components/chip';
+import { FilePlaceholder } from '@ui/components/file-preview/components/file-placeholder';
+import { ActionMenu, ContextMenu, type MenuItem } from '@ui/components/menu';
+import { useScrollInteraction } from '@ui/components/scroll-interaction/scroll-interaction-context';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { type ReactNode, use, useCallback, useMemo, useRef } from 'react';
 import {
   type AccessibilityActionEvent,
@@ -17,14 +25,6 @@ import {
 } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
-import { layoutSpacing } from '../../../layout/spacing';
-import { Button } from '../../button';
-import { Chip } from '../../chip';
-import { FilePlaceholder } from '../../file-preview/components/file-placeholder';
-import { ActionMenu, ContextMenu, type MenuItem } from '../../menu';
-import { useScrollInteraction } from '../../scroll-interaction/scroll-interaction-context';
 import {
   FileCollectionMenuContext,
   type FileCollectionMenuContextValue,

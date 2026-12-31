@@ -1,7 +1,7 @@
+import { layoutGaps, type LayoutGap } from '@ui/layout/content-stack';
 import { type ReactNode, useId } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
-import { layoutGaps, type LayoutGap } from '../../layout/content-stack';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
 import { ModalOverlay } from './modal-overlay';
 

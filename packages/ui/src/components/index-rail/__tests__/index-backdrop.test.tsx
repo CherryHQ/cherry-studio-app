@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { IndexBackdrop } from '../index-backdrop';
 
-jest.mock('../../surface', () => {
+jest.mock('@ui/components/surface', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
     Surface: ({ children, ...props }: { children?: ReactNode }) =>

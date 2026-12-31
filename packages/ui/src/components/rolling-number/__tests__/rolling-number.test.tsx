@@ -1,8 +1,8 @@
+import { duration, easing, spring } from '@ui/motion/tokens';
 import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { RollingNumber, type RollingNumberProps } from '..';
-import { duration, easing, spring } from '../../../motion/tokens';
 
 let mockReducedMotion = false;
 const mockWithSpring = jest.fn((target: number, _config: object) => target);
@@ -10,7 +10,7 @@ const mockWithTiming = jest.fn(
   (target: number, _config: object, _finish?: (finished: boolean) => void) => target,
 );
 
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,

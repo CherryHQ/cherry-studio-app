@@ -1,15 +1,14 @@
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import SquareIcon from '@cherrystudio/app-icons/icons/square';
+import { SheetContent } from '@ui/components/bottom-sheet/sheet-content';
+import { Button } from '@ui/components/button';
+import { Section } from '@ui/components/section';
+import { SectionCardSurface } from '@ui/components/section/section-surface';
+import { ContentStack } from '@ui/layout/content-stack';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { SheetContent } from '../../bottom-sheet/sheet-content';
-import { Button } from '../../button';
-import { Section } from '../../section';
-import { SectionCardSurface } from '../../section/section-surface';
 
 type AudioOption = {
   id: string;

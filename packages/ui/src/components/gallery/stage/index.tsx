@@ -1,4 +1,12 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
+import { Button } from '@ui/components/button';
+import { Image, type ImageProps } from '@ui/components/image';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import {
   type ReactNode,
   type Ref,
@@ -26,14 +34,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, spring } from '../../../motion/tokens';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
-import { Button } from '../../button';
-import { Image, type ImageProps } from '../../image';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 import type { GalleryOrigin } from '../strip';
 
 export type GalleryStageHandle = { back(): void };

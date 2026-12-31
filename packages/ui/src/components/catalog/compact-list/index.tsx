@@ -1,8 +1,8 @@
 import { LegendList, type LegendListProps } from '@legendapp/list/react-native';
+import { Sortable, type SortableItemProps } from '@ui/components/sortable';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { StyleSheet } from 'react-native';
 
-import { layoutSpacing } from '../../../layout/spacing';
-import { Sortable, type SortableItemProps } from '../../sortable';
 import { Actions, Empty, Filters, GroupLabel, Locked, Pane, Warning } from '../compact-chrome';
 import { CompactRow } from '../compact-row';
 import { OrderedRows, type Ordering } from '../ordered-rows';

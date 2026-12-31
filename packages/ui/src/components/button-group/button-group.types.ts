@@ -1,7 +1,6 @@
+import type { PressHapticIntent } from '@ui/haptics';
 import type { ReactElement, ReactNode, Ref } from 'react';
 import type { PressableProps, ViewInstance } from 'react-native';
-
-import type { PressHapticIntent } from '../../haptics';
 
 export type ButtonGroupShape = 'pill' | 'rounded';
 export type ButtonGroupSize = 'sm' | 'default' | 'lg';

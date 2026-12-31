@@ -1,5 +1,6 @@
-import { MODEL_ICONS } from '../../icons-webp/models';
-import { PROVIDER_ICONS } from '../../icons-webp/providers';
+import { MODEL_ICONS } from '@ui/icons-webp/models';
+import { PROVIDER_ICONS } from '@ui/icons-webp/providers';
+
 import {
   resolveIcon,
   resolveModelIcon,
@@ -82,20 +83,20 @@ describe('WebP icon registry', () => {
     jest.isolateModules(() => {
       let anthropicLoaded = 0;
       let openaiLoaded = 0;
-      jest.doMock('../../icons-webp/providers/light/anthropic.webp', () => {
+      jest.doMock('@ui/icons-webp/providers/light/anthropic.webp', () => {
         anthropicLoaded += 1;
         return { mocked: 'anthropic-light' };
       });
-      jest.doMock('../../icons-webp/providers/light/openai.webp', () => {
+      jest.doMock('@ui/icons-webp/providers/light/openai.webp', () => {
         openaiLoaded += 1;
         return { mocked: 'openai-light' };
       });
-      jest.doMock('../../icons-webp/providers/dark/openai.webp', () => ({
+      jest.doMock('@ui/icons-webp/providers/dark/openai.webp', () => ({
         mocked: 'openai-dark',
       }));
 
       const providers =
-        require('../../icons-webp/providers') as typeof import('../../icons-webp/providers');
+        require('@ui/icons-webp/providers') as typeof import('../../icons-webp/providers');
       expect(anthropicLoaded).toBe(0);
       expect(openaiLoaded).toBe(0);
       expect(Object.getOwnPropertyDescriptor(providers.PROVIDER_ICONS, 'openai')?.get).toEqual(

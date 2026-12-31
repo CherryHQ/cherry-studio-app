@@ -1,11 +1,10 @@
 import MinusIcon from '@cherrystudio/app-icons/icons/minus';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
+import { Typography } from '@ui/components/typography';
+import { haptics } from '@ui/haptics';
+import { Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Pressable } from 'react-native';
-
-import { haptics } from '../../../haptics';
-import { Inline } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
 
 export type StepperProps = {
   decreaseLabel: string;

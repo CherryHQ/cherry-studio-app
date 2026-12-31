@@ -1,6 +1,5 @@
+import { duration, easing } from '@ui/motion';
 import { ReduceMotion } from 'react-native-reanimated';
-
-import { duration, easing } from '../../motion';
 
 /**
  * Snap animation for release-after-drag and programmatic value changes.

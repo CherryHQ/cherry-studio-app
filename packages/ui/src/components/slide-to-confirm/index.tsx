@@ -1,6 +1,19 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { haptics } from '@ui/haptics';
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
+  useGlassLensSnapshot,
+} from '@ui/materials/glass-lens';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { glassMotion, spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager, Pressable, Text, View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -16,19 +29,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { haptics } from '../../haptics';
-import {
-  GLASS_LENS_BLEED_X,
-  GLASS_LENS_BLEED_Y,
-  GlassLens,
-  LENS_BLOOM_TIMING,
-  LENS_SETTLE_TIMING,
-  useGlassLensPhase,
-  useGlassLensSnapshot,
-} from '../../materials/glass-lens';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { glassMotion, spring } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 import { Spinner } from '../loading/spinner';
 import { MorphSlot } from '../morph-slot';
 

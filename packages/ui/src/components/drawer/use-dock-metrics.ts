@@ -1,6 +1,6 @@
+import { drawerMetrics } from '@ui/layout/drawer-metrics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { drawerMetrics } from '../../layout/drawer-metrics';
 import { getComposerActionCenterOffset } from '../composer/utils/composer-dock-layout';
 
 /**

@@ -1,14 +1,13 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
+import { BarChart, type BarChartProps } from '@ui/charts/bar-chart';
+import { barColors, type ChartSeries } from '@ui/charts/shared/palette';
+import { InfoPopover } from '@ui/components/info-popover';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { BarChart, type BarChartProps } from '../../../charts/bar-chart';
-import { barColors, type ChartSeries } from '../../../charts/shared/palette';
-import { Inline } from '../../../layout/content-stack';
-import { InfoPopover } from '../../info-popover';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type TrendProps = {
   title: string;

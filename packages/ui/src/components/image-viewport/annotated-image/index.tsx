@@ -1,3 +1,7 @@
+import { Image } from '@ui/components/image';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useImage, type ImageRef } from 'expo-image';
 import { use, useMemo, useState } from 'react';
 import { Dimensions, StyleSheet, Text, View } from 'react-native';
@@ -5,10 +9,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
-import { Image } from '../../image';
-import { Typography } from '../../typography';
 import { fitImage, fitImageViewport, screenPointToCanvasPoint } from '../image-coordinates';
 import { useImageZoom } from '../use-image-zoom';
 import { ImageViewportInsetContext } from '../viewport-inset';

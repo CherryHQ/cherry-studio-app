@@ -1,3 +1,19 @@
+import { haptics } from '@ui/haptics';
+import {
+  NavigationReadingContext,
+  type ReadingDockProgress,
+  readingTabExit,
+} from '@ui/layout/reading-dock';
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  getGlassLensEffect,
+  GlassLens,
+  useGlassLensSnapshot,
+} from '@ui/materials/glass-lens';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, glassMotion, pressMotion, spring } from '@ui/motion/tokens';
+import { useLiveReducedTransparency } from '@ui/transparency-preferences';
 import {
   memo,
   type ReactNode,
@@ -37,22 +53,6 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
-import { haptics } from '../../../haptics';
-import {
-  NavigationReadingContext,
-  type ReadingDockProgress,
-  readingTabExit,
-} from '../../../layout/reading-dock';
-import {
-  GLASS_LENS_BLEED_X,
-  GLASS_LENS_BLEED_Y,
-  getGlassLensEffect,
-  GlassLens,
-  useGlassLensSnapshot,
-} from '../../../materials/glass-lens';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, glassMotion, pressMotion, spring } from '../../../motion/tokens';
-import { useLiveReducedTransparency } from '../../../transparency-preferences';
 import {
   createTabBarNavigationCoordinator,
   type ScheduleNavigationOptions,

@@ -1,3 +1,6 @@
+import { ContentStack } from '@ui/layout/content-stack';
+import { createFrameLoop } from '@ui/utils/frame-loop';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import {
   createContext,
   type PropsWithChildren,
@@ -11,9 +14,6 @@ import {
 import { View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { createFrameLoop } from '../../../utils/frame-loop';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import type {
   TranscriptListHandle,
   TranscriptVisibleRow,

@@ -1,3 +1,6 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { ContentStack } from '@ui/layout/content-stack';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { type ReactNode, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type LayoutChangeEvent,
@@ -10,9 +13,6 @@ import {
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { BackgroundPressExclusion } from '../../background-press';
 import { AnswerCardSlot } from '../card';
 import { measureFrame, type ExpandAnswerRequest } from '../frame';
 import { AnswerDots } from '../indicator';

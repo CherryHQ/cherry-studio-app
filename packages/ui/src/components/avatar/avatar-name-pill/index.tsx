@@ -1,12 +1,11 @@
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { avatarMetrics } from '@ui/layout/avatar-metrics';
+import { pressMotion } from '@ui/motion/tokens';
 import { createContext, type ReactNode, use, useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-
-import { avatarMetrics } from '../../../layout/avatar-metrics';
-import { pressMotion } from '../../../motion/tokens';
-import { useTactilePress } from '../../button/use-tactile-press';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
 
 const NAME_PILL_HIT_SLOP = 6;
 

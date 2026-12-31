@@ -1,5 +1,7 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, spring } from '@ui/motion/tokens';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import Animated, {
   ReduceMotion,
@@ -8,9 +10,6 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, spring } from '../../../motion/tokens';
 
 const disclosureIconMotion = {
   duration: duration.fast,

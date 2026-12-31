@@ -1,14 +1,16 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
-
 import type {
   MessagePartSectionProps,
   MessagePartSectionTitleProps,
   MessagePartTextSectionProps,
   MessagePartValueSectionProps,
-} from '../../message-part.types';
-import { formatMessagePartValue, getMessagePartValueEntries } from '../../utils/message-part-value';
+} from '@ui/components/message-part/message-part.types';
+import {
+  formatMessagePartValue,
+  getMessagePartValueEntries,
+} from '@ui/components/message-part/utils/message-part-value';
+import type { ReactNode } from 'react';
+import { Text, View } from 'react-native';
 
 export function MessagePartValueSection({
   maxLength = 4000,

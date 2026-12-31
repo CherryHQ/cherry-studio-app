@@ -1,29 +1,28 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
-import { type ReactNode, type Ref, useMemo } from 'react';
-import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
-import { SafeAreaView } from 'react-native-screens/experimental';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { PageContainer } from '../../../layout/page-container';
-import { useReadingWidthConstrained } from '../../../layout/reading-frame';
-import { layoutSpacing } from '../../../layout/spacing';
-import { supportsLiquidGlass } from '../../../materials/glass-capability';
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
 import {
   ScrollInteractionBoundary,
   type ScrollInteractionHandlers,
-} from '../../scroll-interaction';
-import { SectionSeparator, SectionSlice } from '../../section/section-list';
-import { SelectionIndicator } from '../../selection-indicator';
+} from '@ui/components/scroll-interaction';
+import { SectionSeparator, SectionSlice } from '@ui/components/section/section-list';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
 import {
   Sortable,
   type SortableGroupProps,
   type SortableItemProps,
   useSortableScrollController,
-} from '../../sortable';
-import { Typography } from '../../typography';
+} from '@ui/components/sortable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { PageContainer } from '@ui/layout/page-container';
+import { useReadingWidthConstrained } from '@ui/layout/reading-frame';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { supportsLiquidGlass } from '@ui/materials/glass-capability';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
+import { type ReactNode, type Ref, useMemo } from 'react';
+import { Pressable, StyleSheet, View, type ViewProps } from 'react-native';
+import { SafeAreaView } from 'react-native-screens/experimental';
 
 // Virtualization, auto-scroll and the drag overlay must begin with the same estimate.
 const estimatedHeight = 65;

@@ -1,4 +1,8 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
+import { EdgeGuard } from '@ui/materials/edge-guard';
 import {
   type ReactNode,
   createContext,
@@ -11,10 +15,6 @@ import {
 } from 'react';
 import { Pressable, View, type ViewInstance } from 'react-native';
 
-import { Inline } from '../../../layout/content-stack';
-import { EdgeGuard } from '../../../materials/edge-guard';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 import { AnswerStatus, type AnswerState } from '../indicator';
 
 type AnswerCardBinding = Readonly<{

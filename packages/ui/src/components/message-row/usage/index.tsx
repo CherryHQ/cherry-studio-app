@@ -1,10 +1,9 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
+import { Button } from '@ui/components/button';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-
-import { Button } from '../../button';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 const USAGE_TEXT_HIT_SLOP = { bottom: 9, left: 4, right: 9, top: 9 } as const;
 

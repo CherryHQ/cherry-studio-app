@@ -1,4 +1,7 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { DisclosureContent } from '@ui/components/disclosure/disclosure-content';
+import { Image } from '@ui/components/image';
+import { Spinner } from '@ui/components/loading/spinner';
 import type { PropsWithChildren, ReactNode } from 'react';
 import {
   type GestureResponderEvent,
@@ -9,10 +12,6 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
-
-import { DisclosureContent } from '../../../disclosure/disclosure-content';
-import { Image } from '../../../image';
-import { Spinner } from '../../../loading/spinner';
 
 function Tray({ children }: PropsWithChildren) {
   return (

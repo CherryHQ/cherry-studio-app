@@ -1,10 +1,9 @@
+import { Inline } from '@ui/layout/content-stack';
+import { drawerMetrics } from '@ui/layout/drawer-metrics';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
-import { drawerMetrics } from '../../../layout/drawer-metrics';
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
 export const SIDEBAR_LEADING_SIZE = drawerMetrics.leadingSize;
 /** Shared row geometry used by the branch rail as well as ordinary row content. */
 export const SIDEBAR_ROW_INSET = 12;

@@ -1,9 +1,9 @@
+import { useModalSupportedOrientations } from '@ui/layout/screen-orientation';
 import { type ReactNode, useState } from 'react';
 import { Modal, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ScopedTheme } from 'uniwind';
 
-import { useModalSupportedOrientations } from '../../layout/screen-orientation';
 import { ProgressiveBlur } from '../progressive-blur';
 import { SurfaceStatusBar } from '../surface-status-bar';
 import { TactilePressable } from '../tactile-pressable';

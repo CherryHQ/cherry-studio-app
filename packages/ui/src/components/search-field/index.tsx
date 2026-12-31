@@ -1,11 +1,11 @@
 import CircleXIcon from '@cherrystudio/app-icons/icons/circle-x';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
+import { Presence } from '@ui/motion/presence';
+import { cn } from '@ui/utils/cn';
+import { useInputSelectionColors } from '@ui/utils/text-selection';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, type TextInputInstance, View } from 'react-native';
 
-import { Presence } from '../../motion/presence';
-import { cn } from '../../utils/cn';
-import { useInputSelectionColors } from '../../utils/text-selection';
 import { useAutoFocus } from '../input/use-auto-focus';
 import { useFieldText } from '../input/use-field-text';
 import { Surface } from '../surface';

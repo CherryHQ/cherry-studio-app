@@ -1,6 +1,5 @@
+import type { MessagePartTranslationProps } from '@ui/components/message-part/message-part.types';
 import { View } from 'react-native';
-
-import type { MessagePartTranslationProps } from '../../message-part.types';
 
 export function MessagePartTranslation({ children }: MessagePartTranslationProps) {
   return (

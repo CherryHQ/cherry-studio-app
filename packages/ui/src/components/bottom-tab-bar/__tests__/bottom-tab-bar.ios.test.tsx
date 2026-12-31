@@ -1,13 +1,10 @@
+import { ReadingProvider } from '@ui/components/navigation-dock/reading-provider';
+import { NavigationReadingContext } from '@ui/layout/reading-dock';
+import { GLASS_LENS_BLEED_X, GLASS_LENS_BLEED_Y } from '@ui/materials/glass-lens/glass-lens-shader';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { NavigationReadingContext } from '../../../layout/reading-dock';
-import {
-  GLASS_LENS_BLEED_X,
-  GLASS_LENS_BLEED_Y,
-} from '../../../materials/glass-lens/glass-lens-shader';
-import { ReadingProvider } from '../../navigation-dock/reading-provider';
 import { BottomTabBar } from '../bottom-tab-bar.ios';
 import {
   BOTTOM_TAB_BAR_PILL_HEIGHT,
@@ -29,10 +26,10 @@ let mockReducedTransparency = false;
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
 }));
-jest.mock('../../surface', () => ({ Surface: 'Surface' }));
-jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@ui/components/surface', () => ({ Surface: 'Surface' }));
+jest.mock('@ui/components/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     selection: (...args: unknown[]) => mockHapticsSelection(...args),
   },
@@ -136,11 +133,11 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 

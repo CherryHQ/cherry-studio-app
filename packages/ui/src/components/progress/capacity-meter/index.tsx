@@ -1,10 +1,9 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-
-import { Inline } from '../../../layout/content-stack';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { Typography } from '../../typography';
 
 export type CapacityArcProps = { ratio?: number; severity?: 'primary' | 'warning' | 'error' };
 export type CapacityMeterProps = CapacityArcProps & {

@@ -6,8 +6,8 @@ import { AudioOptions } from '../audio-options';
 jest.mock('@cherrystudio/app-icons/icons/play', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/square', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
-jest.mock('../../../utils/use-theme-color', () => ({ useThemeColor: () => '#000' }));
-jest.mock('../../bottom-sheet/sheet-content', () => {
+jest.mock('@ui/utils/use-theme-color', () => ({ useThemeColor: () => '#000' }));
+jest.mock('@ui/components/bottom-sheet/sheet-content', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
   return {
@@ -15,7 +15,7 @@ jest.mock('../../bottom-sheet/sheet-content', () => {
       React.createElement(MockView, null, children),
   };
 });
-jest.mock('../../button', () => {
+jest.mock('@ui/components/button', () => {
   const React = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
   return {

@@ -1,12 +1,11 @@
+import { drawerMetrics } from '@ui/layout/drawer-metrics';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ComponentProps, ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import { useResolveClassNames } from 'uniwind';
-
-import { drawerMetrics } from '../../../layout/drawer-metrics';
-import { layoutSpacing } from '../../../layout/spacing';
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
 
 const { dockHeight, headerRowHeight } = drawerMetrics;
 const variants = {

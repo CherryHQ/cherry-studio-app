@@ -46,20 +46,20 @@ jest.mock('@shopify/flash-list', () => ({
 }));
 jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => () => null);
 
-jest.mock('../../../layout/selection-footer', () => ({ SelectionFooter: 'SelectionFooter' }));
-jest.mock('../../../layout/use-layout-width', () => ({
+jest.mock('@ui/layout/selection-footer', () => ({ SelectionFooter: 'SelectionFooter' }));
+jest.mock('@ui/layout/use-layout-width', () => ({
   useLayoutWidth: () => ({ width: 390, onLayout: jest.fn() }),
 }));
-jest.mock('../../../utils/use-theme-color', () => ({ useThemeColor: () => 'white' }));
-jest.mock('../../../haptics', () => ({ haptics: { light: () => mockLightHaptic() } }));
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({ useThemeColor: () => 'white' }));
+jest.mock('@ui/haptics', () => ({ haptics: { light: () => mockLightHaptic() } }));
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: 'BackgroundPressExclusion',
 }));
-jest.mock('../../button', () => ({ Button: 'Button' }));
-jest.mock('../../menu', () => ({ ActionMenu: 'ActionMenu' }));
-jest.mock('../../content-state', () => ({ ContentState: { Loading: 'Loading' } }));
-jest.mock('../../loading/spinner', () => ({ Spinner: 'Spinner' }));
-jest.mock('../../progressive-blur', () => {
+jest.mock('@ui/components/button', () => ({ Button: 'Button' }));
+jest.mock('@ui/components/menu', () => ({ ActionMenu: 'ActionMenu' }));
+jest.mock('@ui/components/content-state', () => ({ ContentState: { Loading: 'Loading' } }));
+jest.mock('@ui/components/loading/spinner', () => ({ Spinner: 'Spinner' }));
+jest.mock('@ui/components/progressive-blur', () => {
   const { createElement } = jest.requireActual('react');
   return {
     ProgressiveBlur: {
@@ -68,7 +68,9 @@ jest.mock('../../progressive-blur', () => {
     },
   };
 });
-jest.mock('../../selection-indicator', () => ({ SelectionIndicator: 'SelectionIndicator' }));
+jest.mock('@ui/components/selection-indicator', () => ({
+  SelectionIndicator: 'SelectionIndicator',
+}));
 jest.mock('../header', () => ({ GalleryHeader: 'GallerySectionHeader' }));
 jest.mock('../mosaic', () => ({ Mosaic: 'Mosaic' }));
 const mockSelect = jest.fn();

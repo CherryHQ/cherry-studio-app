@@ -1,4 +1,8 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
+import { ActionMenu, type MenuItem } from '@ui/components/menu';
+import { Inline } from '@ui/layout/content-stack';
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { easing } from '@ui/motion/tokens';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
@@ -9,11 +13,6 @@ import Animated, {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-
-import { Inline } from '../../../layout/content-stack';
-import { useAmbientMotion } from '../../../motion-preferences';
-import { easing } from '../../../motion/tokens';
-import { ActionMenu, type MenuItem } from '../../menu';
 
 const baseFontSize = 24;
 const minFontSize = 18;

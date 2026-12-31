@@ -1,1 +1,1 @@
-export { DisclosureContent as ComposerCollapsible } from '../../../disclosure/disclosure-content';
+export { DisclosureContent as ComposerCollapsible } from '@ui/components/disclosure/disclosure-content';

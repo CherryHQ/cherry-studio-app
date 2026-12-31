@@ -52,7 +52,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../text-field/text-field-context', () => ({
+jest.mock('@ui/components/text-field/text-field-context', () => ({
   useTextFieldState: () => mockTextFieldState,
 }));
 

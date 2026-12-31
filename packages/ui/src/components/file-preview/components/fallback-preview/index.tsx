@@ -1,6 +1,5 @@
+import type { FilePreviewFile } from '@ui/components/file-preview/file-preview.types';
 import { Text, View } from 'react-native';
-
-import type { FilePreviewFile } from '../../file-preview.types';
 
 export function FallbackPreview({ file, size }: { file: FilePreviewFile; size: number }) {
   const showFilename = size >= 96;

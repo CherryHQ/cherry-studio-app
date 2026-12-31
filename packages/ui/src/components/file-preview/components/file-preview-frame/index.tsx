@@ -1,10 +1,12 @@
+import type {
+  FilePreviewVariant,
+  FilePreviewTransfer,
+} from '@ui/components/file-preview/file-preview.types';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import Svg, { Rect } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
-
-import type { FilePreviewVariant, FilePreviewTransfer } from '../../file-preview.types';
 
 function FilePreviewTransferOverlay({
   size,

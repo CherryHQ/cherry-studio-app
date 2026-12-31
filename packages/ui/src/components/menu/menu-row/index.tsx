@@ -1,3 +1,5 @@
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import { type ReactNode, useCallback } from 'react';
 import {
   type AccessibilityRole,
@@ -10,8 +12,6 @@ import {
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
 import { useMenuInteraction } from '../menu-interaction';
 
 const ROW_CLASS_NAMES = {

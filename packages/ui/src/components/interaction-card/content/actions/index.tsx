@@ -1,10 +1,10 @@
+import { TableActionContext } from '@ui/components/analytics/table/action-context';
+import { Button } from '@ui/components/button';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack } from '@ui/layout/content-stack';
 import { use } from 'react';
 
-import { ContentStack } from '../../../../layout/content-stack';
-import { TableActionContext } from '../../../analytics/table/action-context';
-import { Button } from '../../../button';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
 import { icons, type IconName } from '../icons';
 
 export function Action({

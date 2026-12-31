@@ -959,7 +959,7 @@ module.exports = {
         const relative = toPosix(path.relative(basePath, context.filename));
         const resolve = fileResolver(context.filename, basePath, resolveRoot);
         return createModuleLoadVisitors((node, specifier) => {
-          if (!/^(?:\.{1,2}(?:\/|$)|@\/)/.test(specifier)) return;
+          if (!/^(?:\.{1,2}(?:\/|$)|@(?:ui)?\/)/.test(specifier)) return;
           const match = resolve(specifier);
           if (!match || !/^index\.tsx?$/.test(path.basename(match.resolvedPath))) return;
           const target = resolveRelativeToRoot(match.resolvedPath, basePath, resolveRoot);
@@ -1028,7 +1028,10 @@ module.exports = {
             return;
           }
           if (assetsOnly) {
-            const isLocal = specifier.startsWith('.') || specifier.startsWith('@/');
+            const isLocal =
+              specifier.startsWith('.') ||
+              specifier.startsWith('@/') ||
+              specifier.startsWith('@ui/');
             if (!isLocal || !STATIC_ASSET_EXT_RE.test(specifier)) return;
           }
           const match = resolveWithRoot(specifier);
@@ -1096,6 +1099,7 @@ module.exports = {
             specifier.startsWith('.') ||
             specifier.startsWith('@/') ||
             specifier.startsWith('@shared/') ||
+            specifier.startsWith('@ui/') ||
             specifier === '@logger' ||
             specifier.startsWith('@cherrystudio/');
           if (!isPathLike) return undefined;

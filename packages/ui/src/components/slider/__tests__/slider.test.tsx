@@ -1,13 +1,13 @@
+import { haptics } from '@ui/haptics';
+import { drawerMetrics } from '@ui/layout/drawer-metrics';
 import type { ReactNode } from 'react';
 import { Platform, Text } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Slider } from '..';
-import { haptics } from '../../../haptics';
-import { drawerMetrics } from '../../../layout/drawer-metrics';
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { selection: jest.fn() },
 }));
 
@@ -21,7 +21,7 @@ jest.mock('../slider-control', () => {
   };
 });
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => false,
 }));
 

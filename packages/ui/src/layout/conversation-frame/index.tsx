@@ -1,16 +1,16 @@
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { ConversationEdgeContext, useConversationEdge } from '@ui/materials/conversation-edge';
+import {
+  ConversationPhoto,
+  ConversationPhotoContext,
+  type ConversationPhotoSource,
+} from '@ui/materials/conversation-photo';
 import { createContext, type PropsWithChildren, type ReactNode, use } from 'react';
 import { Platform, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ProgressiveBlur } from '../../components/progressive-blur';
-import { ConversationEdgeContext, useConversationEdge } from '../../materials/conversation-edge';
-import {
-  ConversationPhoto,
-  ConversationPhotoContext,
-  type ConversationPhotoSource,
-} from '../../materials/conversation-photo';
 import { useFullScreenLayerProgress, useIsFullScreenLayerPresented } from '../full-screen-layer';
 import { ConversationReadingContext, NavigationReadingContext } from '../reading-dock';
 import { useVerticalBarRegion } from '../system-bar';

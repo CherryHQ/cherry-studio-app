@@ -1,12 +1,12 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { haptics } from '@ui/haptics';
+import { dockMetrics } from '@ui/layout/dock-metrics';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { haptics } from '../../../haptics';
-import { dockMetrics } from '../../../layout/dock-metrics';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { TactilePressable } from '../../tactile-pressable';
 import type { NavigationDockItem } from '../types';
 
 type WideDockProps<Id extends string> = {

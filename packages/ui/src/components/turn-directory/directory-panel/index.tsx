@@ -1,16 +1,15 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Button } from '@ui/components/button';
+import { Spinner } from '@ui/components/loading/spinner';
+import { Surface } from '@ui/components/surface';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
-import { BackgroundPressExclusion } from '../../background-press';
-import { Button } from '../../button';
-import { Spinner } from '../../loading/spinner';
-import { Surface } from '../../surface';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 const SURFACE_SHRINK_STYLE = { flexShrink: 1 } as const;
 

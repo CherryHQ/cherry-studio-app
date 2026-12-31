@@ -11,14 +11,14 @@ jest.mock('react-native-svg', () => {
     G: (props: object) => React.createElement('G', props),
   };
 });
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: (tokens: string[]) => tokens.map((token) => `${token}-test`),
 }));
-jest.mock('../../../layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
-jest.mock('../../../components/typography', () => ({
+jest.mock('@ui/layout/content-stack', () => ({ ContentStack: 'Stack', Inline: 'Inline' }));
+jest.mock('@ui/components/typography', () => ({
   Typography: { Caption: 'Caption', Compact: 'Compact', SectionTitle: 'SectionTitle' },
 }));
-jest.mock('../../../components/section/value-row', () => ({
+jest.mock('@ui/components/section/value-row', () => ({
   ValueRow: 'ValueRow',
 }));
 

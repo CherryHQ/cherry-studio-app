@@ -1,9 +1,8 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { InfoPopover } from '@ui/components/info-popover';
+import { Inline } from '@ui/layout/content-stack';
 import { type ReactNode, useState } from 'react';
 import { Text, View } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
-import { BackgroundPressExclusion } from '../../background-press';
-import { InfoPopover } from '../../info-popover';
 
 // Keeps the model icon on the line of the name's last character.
 const WORD_JOINER = '\u2060';

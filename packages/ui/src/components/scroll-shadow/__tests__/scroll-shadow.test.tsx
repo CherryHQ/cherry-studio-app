@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ScrollShadow } from '..';
 
-jest.mock('../../../materials/edge-scrim', () => ({
+jest.mock('@ui/materials/edge-scrim', () => ({
   EdgeScrim: ({ children, ...props }: { children?: ReactNode }) =>
     jest.requireActual('react').createElement('EdgeScrim', props, children),
 }));

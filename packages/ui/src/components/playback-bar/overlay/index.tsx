@@ -1,12 +1,11 @@
+import { useSetPlaybackInset } from '@ui/layout/playback-inset';
+import { toolbarMetrics } from '@ui/layout/toolbar-metrics';
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { type PropsWithChildren, useCallback, useEffect } from 'react';
 import type { LayoutChangeEvent } from 'react-native';
 import Animated, { type EntryExitAnimationFunction, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { useSetPlaybackInset } from '../../../layout/playback-inset';
-import { toolbarMetrics } from '../../../layout/toolbar-metrics';
-import { duration, easing } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
 
 const CAPSULE_TOP_GAP = 6;
 const capsuleTiming = { duration: duration.fast, easing: easing.sheet };

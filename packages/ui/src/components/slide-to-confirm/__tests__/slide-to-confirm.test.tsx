@@ -1,10 +1,10 @@
+import { spring } from '@ui/motion/tokens';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SlideToConfirm } from '..';
-import { spring } from '../../../motion/tokens';
 
 type Pan = {
   enabled: boolean;
@@ -36,7 +36,7 @@ jest.mock('@cherrystudio/app-icons/icons/circle-alert', () => {
   return (props: object) =>
     React.createElement(NativeView, { ...props, testID: 'slide-alert-icon' });
 });
-jest.mock('../../loading/spinner', () => {
+jest.mock('@ui/components/loading/spinner', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
   return {
@@ -44,7 +44,7 @@ jest.mock('../../loading/spinner', () => {
       React.createElement(NativeView, { ...props, testID: 'slide-spinner' }),
   };
 });
-jest.mock('../../../haptics', () => ({ haptics: { medium: () => mockMedium() } }));
+jest.mock('@ui/haptics', () => ({ haptics: { medium: () => mockMedium() } }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock('react-native-gesture-handler', () => ({
   GestureDetector: ({ children }: { children: ReactNode }) => children,

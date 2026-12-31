@@ -1,10 +1,10 @@
 import type { LucideIconProps } from '@cherrystudio/app-icons';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ComponentType } from 'react';
 import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
 import { DrawerPressable } from '../pressable';
 
 type DrawerNavigationProps = {

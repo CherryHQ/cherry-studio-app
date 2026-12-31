@@ -1,15 +1,14 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { Button } from '@ui/components/button';
+import { Surface } from '@ui/components/surface';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { BackgroundPressExclusion } from '../../background-press';
-import { Button } from '../../button';
-import { Surface } from '../../surface';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 type Step = {
   label?: string;

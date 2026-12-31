@@ -1,4 +1,7 @@
-import type { FilePreviewFile, FilePreviewLabels } from '../../file-preview.types';
+import type {
+  FilePreviewFile,
+  FilePreviewLabels,
+} from '@ui/components/file-preview/file-preview.types';
 
 export type OpenFilePreviewInput = {
   file: FilePreviewFile;

@@ -1,7 +1,6 @@
+import { Inline } from '@ui/layout/content-stack';
 import { type PropsWithChildren } from 'react';
 import { Pressable, View, Text } from 'react-native';
-
-import { Inline } from '../../../layout/content-stack';
 
 export function SourceDivider({
   accessibilityLabel,

@@ -33,10 +33,17 @@ export function checkValueCycles(files: ReadonlySet<string>, read: (file: string
     }
     active.add(file);
     for (const specifier of valueImports(file, read(file))) {
-      if (!specifier.startsWith('.') && !specifier.startsWith('@/')) continue;
+      if (
+        !specifier.startsWith('.') &&
+        !specifier.startsWith('@/') &&
+        !specifier.startsWith('@ui/')
+      )
+        continue;
       const path = specifier.startsWith('@/')
         ? posix.join('src', specifier.slice(2))
-        : posix.join(posix.dirname(file), specifier);
+        : specifier.startsWith('@ui/')
+          ? posix.join('packages/ui/src', specifier.slice(4))
+          : posix.join(posix.dirname(file), specifier);
       const stem = path.replace(/\.[jt]sx?$/, '');
       const target = [
         path,

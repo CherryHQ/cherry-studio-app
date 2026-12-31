@@ -1,17 +1,17 @@
+import { SelectionExcerpt } from '@ui/components/selection-excerpt';
 import type { PropsWithChildren } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SelectionExcerpt } from '../../selection-excerpt';
 import { TranscriptSelection } from '../selection';
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressArea: ({ children }: PropsWithChildren) => children,
   BackgroundPressExclusion: ({ children }: PropsWithChildren) => children,
 }));
-jest.mock('../../selection-indicator', () => ({ SelectionIndicator: () => null }));
-jest.mock('../../selection-excerpt', () => ({ SelectionExcerpt: () => null }));
-jest.mock('../../button', () => ({ Button: () => null }));
+jest.mock('@ui/components/selection-indicator', () => ({ SelectionIndicator: () => null }));
+jest.mock('@ui/components/selection-excerpt', () => ({ SelectionExcerpt: () => null }));
+jest.mock('@ui/components/button', () => ({ Button: () => null }));
 
 test.each([
   ['user', false],

@@ -1,10 +1,10 @@
+import { easing } from '@ui/motion';
+import { GestureTouchBarrier } from '@ui/utils/gesture-touch-barrier';
+import { pressSurface } from '@ui/utils/press-surface';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { easing } from '../../../motion';
-import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
-import { pressSurface } from '../../../utils/press-surface';
 import { popoverCloseMotion, popoverOpenMotion } from '../menu-motion';
 import { PopoverMenu } from '../popover-menu';
 
@@ -33,11 +33,11 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 
-jest.mock('../../../materials/glass-capability', () => ({
+jest.mock('@ui/materials/glass-capability', () => ({
   supportsLiquidGlass: () => mockSupportsLiquidGlass,
 }));
 
-jest.mock('../../../transparency-preferences', () => ({
+jest.mock('@ui/transparency-preferences', () => ({
   useLiveReducedTransparency: () => mockReducedTransparency,
 }));
 

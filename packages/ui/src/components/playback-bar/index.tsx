@@ -2,10 +2,10 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Inline } from '@ui/layout/content-stack';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { Pressable, View } from 'react-native';
 
-import { Inline } from '../../layout/content-stack';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { Button } from '../button';
 import { Spinner } from '../loading/spinner';
 import { ActionMenu, type MenuItem } from '../menu';

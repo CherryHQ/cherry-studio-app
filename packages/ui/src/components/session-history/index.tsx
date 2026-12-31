@@ -1,12 +1,12 @@
 import ClockIcon from '@cherrystudio/app-icons/icons/clock';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { layoutSpacing } from '../../layout/spacing';
-import { cn } from '../../utils/cn';
-import { pressSurface } from '../../utils/press-surface';
 import { DisclosureChevron, DisclosureContent } from '../disclosure';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { TactilePressable, type TactilePressableProps } from '../tactile-pressable';

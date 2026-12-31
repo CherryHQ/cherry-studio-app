@@ -1,6 +1,6 @@
+import { haptics } from '@ui/haptics';
 import { Pressable, type GestureResponderEvent } from 'react-native';
 
-import { haptics } from '../../haptics';
 import { useLocked } from '../locked/locked-context';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { SwitchIndicator } from './switch-indicator';

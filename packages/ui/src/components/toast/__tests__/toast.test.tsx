@@ -1,11 +1,11 @@
+import { Portal } from '@ui/components/portal';
 import { type ReactNode, useLayoutEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Toast, useToast } from '..';
-import { Portal } from '../../portal';
 
-jest.mock('../../button', () => ({
+jest.mock('@ui/components/button', () => ({
   Button: (props: object) => jest.requireActual('react').createElement('Action', props),
 }));
 jest.mock('react-native-keyboard-controller', () => ({
@@ -14,7 +14,7 @@ jest.mock('react-native-keyboard-controller', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 16, top: 24 }),
 }));
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => true }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: () => true }));
 
 let toast: ReturnType<typeof useToast>['toast'];
 

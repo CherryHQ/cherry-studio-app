@@ -1,9 +1,9 @@
 import { LegendList } from '@legendapp/list/react-native';
+import { Typography } from '@ui/components/typography';
 import { useState, type ReactNode } from 'react';
 import { PixelRatio, View } from 'react-native';
 import { withUniwind } from 'uniwind';
 
-import { Typography } from '../../typography';
 import { ZoomableImage } from '../zoomable-image';
 
 export type ImagePage = { uri: string; width: number; height: number; label: string };

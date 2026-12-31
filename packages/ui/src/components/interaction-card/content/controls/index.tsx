@@ -1,17 +1,16 @@
+import { Button } from '@ui/components/button';
+import { DateRangePicker, type DateRangePickerProps } from '@ui/components/date-range-picker';
+import { Input } from '@ui/components/input';
+import { NumberedOptionRow } from '@ui/components/interaction-card/fields';
+import { SelectField } from '@ui/components/select-field';
+import { Slider } from '@ui/components/slider';
+import { Stepper, type StepperProps } from '@ui/components/slider/stepper';
+import { Switch } from '@ui/components/switch';
+import { Tabs } from '@ui/components/tabs';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
 import { useState } from 'react';
-
-import { ContentStack, Inline } from '../../../../layout/content-stack';
-import { useMessageListDisclosureToggle } from '../../../../layout/message-list-disclosure';
-import { Button } from '../../../button';
-import { DateRangePicker, type DateRangePickerProps } from '../../../date-range-picker';
-import { Input } from '../../../input';
-import { SelectField } from '../../../select-field';
-import { Slider } from '../../../slider';
-import { Stepper, type StepperProps } from '../../../slider/stepper';
-import { Switch } from '../../../switch';
-import { Tabs } from '../../../tabs';
-import { Typography } from '../../../typography';
-import { NumberedOptionRow } from '../../fields';
 
 type FieldProps<T> = {
   label: string;

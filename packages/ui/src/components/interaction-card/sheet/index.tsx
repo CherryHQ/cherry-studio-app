@@ -1,13 +1,12 @@
+import { Input } from '@ui/components/input';
+import type { InputTextProps } from '@ui/components/input/input.types';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import type { PropsWithChildren } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { Input } from '../../input';
-import type { InputTextProps } from '../../input/input.types';
-import { SelectionIndicator } from '../../selection-indicator';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 export function SheetBody({
   children,

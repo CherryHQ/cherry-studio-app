@@ -1,15 +1,15 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { Keyboard } from 'react-native';
-
 import type {
   AlertConfirmOptions,
   AlertController,
   AlertPromptOptions,
   AlertProviderProps,
   AlertShowOptions,
-} from '../../alert-controller.types';
-import type { AlertInput, DialogAction } from '../../alert.types';
-import { AlertContext } from '../../hooks/use-alert';
+} from '@ui/components/alert/alert-controller.types';
+import type { AlertInput, DialogAction } from '@ui/components/alert/alert.types';
+import { AlertContext } from '@ui/components/alert/hooks/use-alert';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Keyboard } from 'react-native';
+
 import { Alert as AlertPrimitive } from '../alert';
 
 type QueuedAlert = {

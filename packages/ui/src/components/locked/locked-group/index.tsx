@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../utils/cn';
 import { LockedGroupNesting, LockedScope, useLockedAppearance } from '../locked-context';
 import { LockedMark } from '../locked-mark';
 

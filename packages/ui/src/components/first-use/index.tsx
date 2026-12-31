@@ -1,3 +1,9 @@
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { PageContainer } from '@ui/layout/page-container';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { fadeFastEnter } from '@ui/motion/presets';
+import { duration, easing } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, Text, View, type ViewInstance } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
@@ -11,12 +17,6 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { G, Path } from 'react-native-svg';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
-import { PageContainer } from '../../layout/page-container';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { fadeFastEnter } from '../../motion/presets';
-import { duration, easing } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 import { Button } from '../button';
 import { Typography } from '../typography';
 import {

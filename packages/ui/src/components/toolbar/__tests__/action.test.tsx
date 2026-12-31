@@ -2,11 +2,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { InlineHeaderActionGroup } from '../action';
 
-jest.mock('../../tactile-pressable', () => ({
+jest.mock('@ui/components/tactile-pressable', () => ({
   TactilePressable: jest.requireActual('react-native').Pressable,
 }));
-jest.mock('../../menu', () => ({ ActionMenu: () => null }));
-jest.mock('../../surface', () => ({ Surface: 'Surface' }));
+jest.mock('@ui/components/menu', () => ({ ActionMenu: () => null }));
+jest.mock('@ui/components/surface', () => ({ Surface: 'Surface' }));
 
 describe('InlineHeaderActionGroup', () => {
   let renderer: ReactTestRenderer | undefined;

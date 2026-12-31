@@ -1,8 +1,8 @@
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { EdgeScrim } from '../../../materials/edge-scrim';
-import { useThemeColor } from '../../../utils/use-theme-color';
 import type { EffortBackdropProps } from '../effort-backdrop/effort-backdrop.types';
 
 const FADE_LOCATIONS = [0, 0.32, 0.68, 1] as const;

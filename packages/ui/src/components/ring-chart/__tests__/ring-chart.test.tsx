@@ -13,11 +13,11 @@ jest.mock('react-native-svg', () => {
     G: (props: object) => React.createElement('G', props),
   };
 });
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useAmbientMotion: () => false,
   useLiveReducedMotion: () => true,
 }));
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: (tokens: string[]) => tokens.map((token) => `${token}-test`),
 }));
 

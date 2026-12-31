@@ -44,8 +44,8 @@ endpoints.
 
 ```tsx
 // Package-internal material composition inside packages/ui/src/
-import { BlurBackdrop, BlurTargetView } from '../../materials/blur-backdrop';
-import { EdgeScrim } from '../../materials/edge-scrim';
+import { BlurBackdrop, BlurTargetView } from '@ui/materials/blur-backdrop';
+import { EdgeScrim } from '@ui/materials/edge-scrim';
 
 <View>
   <BlurTargetView ref={target}>{content}</BlurTargetView>
@@ -2049,7 +2049,7 @@ are 0.28 to 0.65 over 1300ms per direction and 0.28 at rest.
 
 ```tsx
 // Package-internal motion tokens inside packages/ui/src/
-import { duration, easing, pressMotion, spring } from '../../motion/tokens';
+import { duration, easing, pressMotion, spring } from '@ui/motion/tokens';
 
 translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle }));
 ```

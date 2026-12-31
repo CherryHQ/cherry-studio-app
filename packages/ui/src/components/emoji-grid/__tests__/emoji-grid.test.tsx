@@ -4,13 +4,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { EmojiGrid, type EmojiGridProps } from '..';
 
 jest.mock('@legendapp/list/react-native', () => ({ LegendList: 'LegendList' }));
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => true }));
-jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
-jest.mock('../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
-jest.mock('../../typography/glyph', () => ({ Glyph: () => null }));
-jest.mock('../../typography', () => ({ Typography: { Compact: 'Compact' } }));
-jest.mock('../../content-state', () => ({ ContentState: { Empty: 'Empty' } }));
-jest.mock('../../search-field', () => ({ SearchField: 'SearchField' }));
+jest.mock('@ui/motion-preferences', () => ({ useLiveReducedMotion: () => true }));
+jest.mock('@ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
+jest.mock('@ui/components/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@ui/components/typography/glyph', () => ({ Glyph: () => null }));
+jest.mock('@ui/components/typography', () => ({ Typography: { Compact: 'Compact' } }));
+jest.mock('@ui/components/content-state', () => ({ ContentState: { Empty: 'Empty' } }));
+jest.mock('@ui/components/search-field', () => ({ SearchField: 'SearchField' }));
 jest.mock('../components/emoji-cell', () => ({ EmojiCell: 'EmojiCell' }));
 
 const sections: EmojiGridProps['sections'] = [

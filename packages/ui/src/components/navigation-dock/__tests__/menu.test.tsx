@@ -1,8 +1,8 @@
+import { AnchoredMenuSurface } from '@ui/components/menu/anchored-menu-surface';
+import { MenuPanel } from '@ui/components/menu/menu-panel';
 import { Dimensions, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { AnchoredMenuSurface } from '../../menu/anchored-menu-surface';
-import { MenuPanel } from '../../menu/menu-panel';
 import { DockMenu } from '../menu';
 
 let lastOverlayProps:
@@ -23,7 +23,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => ({ fontScale: 1, height: 800, scale: 1, width: 400 }),
 }));
 
-jest.mock('../../menu/use-menu-motion', () => ({
+jest.mock('@ui/components/menu/use-menu-motion', () => ({
   useMenuMotion: () => ({ isVisible: true, progress: { value: 1 } }),
 }));
 
@@ -56,10 +56,10 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../menu/menu-overlay', () => {
+jest.mock('@ui/components/menu/menu-overlay', () => {
   const React = jest.requireActual('react');
   const { Pressable, View } = jest.requireActual('react-native');
-  const { MenuInteraction } = jest.requireActual('../../menu/menu-interaction');
+  const { MenuInteraction } = jest.requireActual('@ui/components/menu/menu-interaction');
 
   return {
     MenuOverlay: ({

@@ -1,3 +1,5 @@
+import type { NativeCherryMenuRef } from '@ui/components/menu/use-native-menu';
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction/scroll-interaction-boundary';
 import { type ReactNode, useEffect } from 'react';
 import {
   type AccessibilityActionEvent,
@@ -16,8 +18,6 @@ import {
 } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ScrollInteractionBoundary } from '../../../scroll-interaction/scroll-interaction-boundary';
-import type { NativeCherryMenuRef } from '../../use-native-menu';
 import { ContextMenuExclusion } from '../context-menu-exclusion';
 import { ContextMenu } from '../context-menu.android';
 
@@ -36,7 +36,7 @@ type MockLongPressGesture = {
 
 const mockShowMenu = jest.fn();
 const mockFailGesture = jest.fn();
-jest.mock('../../menu-content', () => {
+jest.mock('@ui/components/menu/menu-content', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {

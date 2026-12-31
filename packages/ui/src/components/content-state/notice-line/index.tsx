@@ -1,10 +1,9 @@
 import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-
-import { Inline } from '../../../layout/content-stack';
-import { Typography } from '../../typography';
-import { FirstLine } from '../../typography/first-line';
+import { Typography } from '@ui/components/typography';
+import { FirstLine } from '@ui/components/typography/first-line';
+import { Inline } from '@ui/layout/content-stack';
 
 const icons = {
   danger: { icon: TriangleAlertIcon, color: 'text-error' },

@@ -1,3 +1,8 @@
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
+import { useAfterNextFrame } from '@ui/utils/use-next-frame';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import {
   type ComponentProps,
   type ComponentType,
@@ -36,11 +41,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { duration, easing } from '../../motion';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { useCommittedCallback } from '../../utils/use-committed-callback';
-import { useAfterNextFrame } from '../../utils/use-next-frame';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { Portal } from '../portal';
 import { Surface } from '../surface';
 import { TextAnimation, type TextAnimationDirection } from '../text-animation';

@@ -1,10 +1,9 @@
+import { Button } from '@ui/components/button';
+import { Typography } from '@ui/components/typography';
+import { Glyph, type GlyphProps } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { type PropsWithChildren, useState } from 'react';
 import { Text, View } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { Button } from '../../button';
-import { Typography } from '../../typography';
-import { Glyph, type GlyphProps } from '../../typography/glyph';
 
 export function Path({
   accessibilityLabel,

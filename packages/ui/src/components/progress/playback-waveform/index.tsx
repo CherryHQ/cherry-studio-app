@@ -1,3 +1,5 @@
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { easing } from '@ui/motion/tokens';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 import Animated, {
@@ -9,9 +11,6 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-
-import { useAmbientMotion } from '../../../motion-preferences';
-import { easing } from '../../../motion/tokens';
 
 const BAR_SPECS = [
   { id: 'left', delay: 0, duration: 480, min: 0.35, max: 0.9, rest: 0.32, staticActive: 0.6 },

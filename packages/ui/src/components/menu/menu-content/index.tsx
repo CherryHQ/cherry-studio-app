@@ -1,9 +1,9 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import GitForkIcon from '@cherrystudio/app-icons/icons/git-fork';
+import { cn } from '@ui/utils/cn';
 import { Fragment } from 'react';
 import { View } from 'react-native';
 
-import { cn } from '../../../utils/cn';
 import { AnchoredMenuSurface } from '../anchored-menu-surface';
 import type { MenuInteractionValue } from '../menu-interaction';
 import { MenuRow } from '../menu-row';

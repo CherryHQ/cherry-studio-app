@@ -1,3 +1,7 @@
+import { BottomSheet } from '@ui/components/bottom-sheet';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
 import { type ReactNode, useEffect, useState } from 'react';
 import { I18nManager, Keyboard, View } from 'react-native';
 import Animated, {
@@ -8,10 +12,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { duration, easing } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { BottomSheet } from '../../bottom-sheet';
 import { Advanced, Field, Form, Hint, Mode, NavigationRow, Range, Reset } from '../fields';
 
 type PageActions<Page> = {

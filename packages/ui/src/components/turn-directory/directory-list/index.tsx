@@ -1,4 +1,9 @@
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Button } from '@ui/components/button';
+import { Spinner } from '@ui/components/loading/spinner';
+import { Typography } from '@ui/components/typography';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import { memo, useCallback, useRef, useMemo, useState } from 'react';
 import {
   type NativeScrollEvent,
@@ -8,12 +13,6 @@ import {
   Pressable,
 } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
-
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
-import { Button } from '../../button';
-import { Spinner } from '../../loading/spinner';
-import { Typography } from '../../typography';
 
 export type DirectoryItem = { id: string; preview: string };
 type DirectoryLabels = {

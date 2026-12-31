@@ -24,7 +24,7 @@ jest.mock('@shopify/react-native-skia', () => {
   };
 });
 
-jest.mock('../../../image', () => {
+jest.mock('@ui/components/image', () => {
   const React = jest.requireActual('react');
   return {
     Image: (props: object) => React.createElement('ExpoImageNode', props),

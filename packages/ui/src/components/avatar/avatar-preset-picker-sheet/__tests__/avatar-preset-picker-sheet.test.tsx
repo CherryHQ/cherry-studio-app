@@ -1,16 +1,16 @@
+import { BottomSheet } from '@ui/components/bottom-sheet';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AvatarPresetPickerSheet, type AvatarPresetPickerSheetProps } from '..';
-import { BottomSheet } from '../../../bottom-sheet';
 
-jest.mock('../../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
-jest.mock('../../../bottom-sheet', () => ({ BottomSheet: 'BottomSheet' }));
-jest.mock('../../../button', () => ({ Button: 'Button' }));
-jest.mock('../../../tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
-jest.mock('../../../typography', () => ({ Typography: { Caption: 'Caption' } }));
-jest.mock('../../../typography/glyph', () => ({ Glyph: () => null }));
-jest.mock('../../cherry-ip-avatar', () => ({ CherryIpAvatar: 'CherryIpAvatar' }));
+jest.mock('@ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
+jest.mock('@ui/components/bottom-sheet', () => ({ BottomSheet: 'BottomSheet' }));
+jest.mock('@ui/components/button', () => ({ Button: 'Button' }));
+jest.mock('@ui/components/tactile-pressable', () => ({ TactilePressable: 'TactilePressable' }));
+jest.mock('@ui/components/typography', () => ({ Typography: { Caption: 'Caption' } }));
+jest.mock('@ui/components/typography/glyph', () => ({ Glyph: () => null }));
+jest.mock('@ui/components/avatar/cherry-ip-avatar', () => ({ CherryIpAvatar: 'CherryIpAvatar' }));
 
 it('opens on animated presets, returns from emoji and resets the view on dismissal', () => {
   const props: AvatarPresetPickerSheetProps = {

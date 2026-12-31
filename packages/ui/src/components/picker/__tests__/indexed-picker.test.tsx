@@ -1,8 +1,8 @@
+import { InsideBottomSheetContext } from '@ui/components/bottom-sheet/sheet-presentation-context';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { InsideBottomSheetContext } from '../../bottom-sheet/sheet-presentation-context';
 import { IndexedPicker } from '../indexed-picker';
 
 const mockScrollToIndex = jest.fn();
@@ -35,7 +35,7 @@ jest.mock('@legendapp/list/react-native', () => {
   };
 });
 
-jest.mock('../../progressive-blur', () => {
+jest.mock('@ui/components/progressive-blur', () => {
   const { View: MockView } = jest.requireActual('react-native');
   return {
     ProgressiveBlur: {
@@ -45,15 +45,15 @@ jest.mock('../../progressive-blur', () => {
   };
 });
 
-jest.mock('../../index-rail', () => ({
+jest.mock('@ui/components/index-rail', () => ({
   IndexRail: Object.assign(() => null, { width: 48 }),
 }));
 
-jest.mock('../../selection-indicator', () => ({
+jest.mock('@ui/components/selection-indicator', () => ({
   SelectionIndicator: () => null,
 }));
 
-jest.mock('../../../utils/cn', () => ({
+jest.mock('@ui/utils/cn', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
 

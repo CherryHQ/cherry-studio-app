@@ -1,3 +1,9 @@
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { ContentStack } from '@ui/layout/content-stack';
+import { getSidebarSurface } from '@ui/materials/sidebar-surface';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing } from '@ui/motion/tokens';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -8,13 +14,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { getSidebarSurface } from '../../../materials/sidebar-surface';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing } from '../../../motion/tokens';
-import { useThemeColor } from '../../../utils/use-theme-color';
-import { ProgressiveBlur } from '../../progressive-blur';
 
 export function DrawerColumn({ width, children }: { width?: number; children: ReactNode }) {
   const isVisible = width !== undefined;

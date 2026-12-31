@@ -1,5 +1,13 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import EyeOffIcon from '@cherrystudio/app-icons/icons/eye-off';
+import { useIsInLockedGroup, useLocked } from '@ui/components/locked/locked-context';
+import { LockedMark } from '@ui/components/locked/locked-mark';
+import { LockedTrigger } from '@ui/components/locked/locked-trigger';
+import { useTextFieldState } from '@ui/components/text-field/text-field-context';
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { cn } from '@ui/utils/cn';
+import { useInputSelectionColors } from '@ui/utils/text-selection';
 import { useCallback, useRef, useState } from 'react';
 import {
   Pressable,
@@ -20,14 +28,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useCSSVariable } from 'uniwind';
 
-import { duration, easing } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils/cn';
-import { useInputSelectionColors } from '../../../utils/text-selection';
-import { useIsInLockedGroup, useLocked } from '../../locked/locked-context';
-import { LockedMark } from '../../locked/locked-mark';
-import { LockedTrigger } from '../../locked/locked-trigger';
-import { useTextFieldState } from '../../text-field/text-field-context';
 import type { InputPasswordProps, InputProps, InputTextProps } from '../input.types';
 import { useAutoFocus } from '../use-auto-focus';
 import { useFieldText } from '../use-field-text';

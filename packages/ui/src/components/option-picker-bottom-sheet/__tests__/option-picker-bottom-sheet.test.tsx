@@ -1,10 +1,10 @@
+import { BottomSheet } from '@ui/components/bottom-sheet';
+import { Section } from '@ui/components/section';
 import type { ReactNode } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { OptionPickerBottomSheet } from '..';
-import { BottomSheet } from '../../bottom-sheet';
-import { Section } from '../../section';
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => {
   const React = require('react');
@@ -25,9 +25,9 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => {
 });
 
 // Locked rows explain themselves through the info popover, whose motion needs native Reanimated.
-jest.mock('../../info-popover', () => ({ InfoPopover: () => null }));
+jest.mock('@ui/components/info-popover', () => ({ InfoPopover: () => null }));
 
-jest.mock('../../bottom-sheet', () => {
+jest.mock('@ui/components/bottom-sheet', () => {
   const React = require('react');
   const { View } = require('react-native');
 

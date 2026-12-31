@@ -1,12 +1,12 @@
+import { ColumnGrid } from '@ui/layout/column-grid';
+import { PageContainer } from '@ui/layout/page-container';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { GestureType } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ColumnGrid } from '../../layout/column-grid';
-import { PageContainer } from '../../layout/page-container';
-import { layoutSpacing } from '../../layout/spacing';
-import { useLayoutWidth } from '../../layout/use-layout-width';
 import { DockDragHandle } from '../navigation-dock/drag-handle';
 import type { ScrollInteractionHandlers } from '../scroll-interaction';
 import { Typography } from '../typography';

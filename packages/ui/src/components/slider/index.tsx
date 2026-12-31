@@ -1,8 +1,8 @@
+import { haptics } from '@ui/haptics';
+import { useCommittedCallback } from '@ui/utils';
 import { useLayoutEffect, useRef } from 'react';
 import { Text, View } from 'react-native';
 
-import { haptics } from '../../haptics';
-import { useCommittedCallback } from '../../utils';
 import { SliderControl } from './slider-control';
 import type { SliderProps } from './slider.types';
 

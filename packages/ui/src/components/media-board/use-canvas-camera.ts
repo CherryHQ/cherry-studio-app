@@ -1,3 +1,5 @@
+import { gestureMotion } from '@ui/motion/tokens';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
@@ -10,9 +12,6 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { gestureMotion } from '../../motion/tokens';
-import { useCommittedCallback } from '../../utils/use-committed-callback';
 
 const OVERSCROLL_MARGIN = 48;
 const PINCH_MIN_OVERSCALE = 0.8;

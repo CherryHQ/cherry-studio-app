@@ -1,4 +1,6 @@
 import type { CanvasRef } from '@shopify/react-native-skia';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useCallback, useRef } from 'react';
 import {
   cancelAnimation,
@@ -10,8 +12,6 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import { checkSpringConfig, LOGO_DRAW_SEGMENTS, logoDrawTiming } from './constants';
 
 type UseLogoDrawProgressOptions = {

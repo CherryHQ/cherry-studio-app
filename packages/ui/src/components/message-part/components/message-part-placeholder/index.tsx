@@ -1,7 +1,7 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import type { MessagePartPlaceholderProps } from '@ui/components/message-part/message-part.types';
 import { Pressable, Text, View } from 'react-native';
 
-import { BackgroundPressExclusion } from '../../../background-press';
-import type { MessagePartPlaceholderProps } from '../../message-part.types';
 import { PendingDots } from '../message-part-pending';
 
 export function MessagePartPlaceholder({

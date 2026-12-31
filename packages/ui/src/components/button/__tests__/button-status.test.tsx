@@ -22,7 +22,7 @@ const mockHaptics = {
 };
 const mockTriggerHaptic = jest.fn();
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     error: () => mockHaptics.error(),
     selection: () => mockHaptics.selection(),
@@ -31,7 +31,7 @@ jest.mock('../../../haptics', () => ({
   triggerHaptic: (intent: unknown) => mockTriggerHaptic(intent),
 }));
 
-jest.mock('../../loading/spinner', () => {
+jest.mock('@ui/components/loading/spinner', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
   return {

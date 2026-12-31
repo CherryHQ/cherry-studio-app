@@ -1,9 +1,9 @@
+import type { MessagePartPendingProps } from '@ui/components/message-part/message-part.types';
+import { ShimmerText } from '@ui/components/shimmer-text';
+import { useAmbientMotion } from '@ui/motion-preferences';
 import { View } from 'react-native';
 import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
 
-import { useAmbientMotion } from '../../../../motion-preferences';
-import { ShimmerText } from '../../../shimmer-text';
-import type { MessagePartPendingProps } from '../../message-part.types';
 import { MessagePartStatus, MessagePartStatusTextFloor } from '../message-part-status';
 
 // Desktop uses react-spinners BeatLoader with size=4 and speedMultiplier=0.8.

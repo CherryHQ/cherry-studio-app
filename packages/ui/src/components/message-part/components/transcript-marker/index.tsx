@@ -1,11 +1,10 @@
+import { Spinner } from '@ui/components/loading/spinner';
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { View } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
-
-import { Inline } from '../../../../layout/content-stack';
-import { useAmbientMotion } from '../../../../motion-preferences';
-import { useThemeColor } from '../../../../utils/use-theme-color';
-import { Spinner } from '../../../loading/spinner';
-import { Typography } from '../../../typography';
 
 export type TranscriptMarkerProps = {
   busy: boolean;

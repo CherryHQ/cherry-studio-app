@@ -1,16 +1,15 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { ActionMenu, type MenuItem } from '@ui/components/menu';
+import { Surface } from '@ui/components/surface';
+import { HeaderIconButton } from '@ui/components/toolbar';
+import { Glyph } from '@ui/components/typography/glyph';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing } from '@ui/motion/tokens';
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing } from '../../../motion/tokens';
-import { ActionMenu, type MenuItem } from '../../menu';
-import { Surface } from '../../surface';
-import { HeaderIconButton } from '../../toolbar';
-import { Glyph } from '../../typography/glyph';
 
 const DEFAULT_SIDE_OFFSET = 16;
 const COMPACT_IDLE_DELAY_MS = 3500;

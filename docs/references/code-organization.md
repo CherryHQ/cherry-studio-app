@@ -120,6 +120,8 @@ When choosing between `Module`, `Runtime`, `Session`, `Client`, `Adapter`, or `M
   tests, or Storybook stories.
 - Keep relative imports for leaf files within the same module or page tree and for local
   re-exports. Import workspace packages through their `@cherrystudio/...` public surfaces.
+- Inside `packages/ui/src/`, use the package-internal `@ui/*` alias instead of multi-level parent
+  relative imports (`../../...`). `@ui/*` is blocked outside `packages/ui/src/`.
 - `tsconfig.json` owns app aliases; Expo reads these paths automatically. Keep Jest's
   `moduleNameMapper` in sync, with `@/assets/*` before the general `@/*` mapping.
 
@@ -148,8 +150,9 @@ also matches literal `new Directory(Paths.cache, '…')` paths against storage p
 the registered name when adding a backend writer. Generated names have a separate lease policy.
 
 The organization check rejects cycles in static value imports and named re-exports across the
-app, CherryUI and AI runtime source trees. It follows relative imports and the `@/` alias. It
-does not evaluate platform selection, package aliases, type-only edges, `require` or dynamic imports.
+app, CherryUI and AI runtime source trees. It follows relative imports and the `@/` and `@ui/`
+aliases. It does not evaluate platform selection, package aliases, type-only edges, `require` or
+dynamic imports.
 The check runs on source changes, including deletions. Component lint also checks single named
 implementations, directory spelling and duplicate entries. A private platform adapter can select
 its own implementation through its directory entry. Parent components must keep the adapter private.

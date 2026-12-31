@@ -1,21 +1,21 @@
+import { Typography } from '@ui/components/typography';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SessionHistory } from '..';
-import { Typography } from '../../typography';
 
 jest.mock('@cherrystudio/app-icons/icons/clock', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 0 }),
 }));
-jest.mock('../../disclosure', () => ({
+jest.mock('@ui/components/disclosure', () => ({
   DisclosureChevron: () => null,
   DisclosureContent: ({ children }: { children?: React.ReactNode }) => children ?? null,
 }));
-jest.mock('../../scroll-interaction', () => ({
+jest.mock('@ui/components/scroll-interaction', () => ({
   ScrollInteractionBoundary: ({ children }: { children: (handlers: object) => React.ReactNode }) =>
     children({}),
 }));
-jest.mock('../../tactile-pressable', () => {
+jest.mock('@ui/components/tactile-pressable', () => {
   const React = jest.requireActual('react');
   return {
     TactilePressable: ({ children, ...props }: Record<string, unknown>) =>

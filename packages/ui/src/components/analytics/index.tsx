@@ -1,9 +1,9 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
+import type { ChartSeries } from '@ui/charts/shared/palette';
+import { Inline, ContentStack } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import type { ChartSeries } from '../../charts/shared/palette';
-import { Inline, ContentStack } from '../../layout/content-stack';
 import { InfoPopover } from '../info-popover';
 import { Typography } from '../typography';
 import { Glyph } from '../typography/glyph';

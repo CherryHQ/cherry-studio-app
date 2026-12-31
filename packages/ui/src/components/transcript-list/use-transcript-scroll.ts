@@ -1,4 +1,7 @@
 import type { LegendListRef } from '@legendapp/list/react-native';
+import { ConversationReadingContext } from '@ui/layout/reading-dock';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
 import type { RefObject } from 'react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -19,9 +22,6 @@ import {
 } from 'react-native-reanimated';
 import { createSynchronizable, scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { ConversationReadingContext } from '../../layout/reading-dock';
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { spring } from '../../motion/tokens';
 import { isMessageListAtBottom, type ReadingDockDrag, trackReadingDockDrag } from './list-metrics';
 import type { TranscriptAnchor } from './scroll-anchor';
 import { computeScrollAnchor, resolveRestoreTarget } from './scroll-anchor';

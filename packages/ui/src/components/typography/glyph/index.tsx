@@ -1,7 +1,7 @@
 import type { LucideIconProps } from '@cherrystudio/app-icons';
+import { cn } from '@ui/utils/cn';
 import type { ComponentType } from 'react';
 
-import { cn } from '../../../utils/cn';
 import { tones } from '../tones';
 
 const sizes = {

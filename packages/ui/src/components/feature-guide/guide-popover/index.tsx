@@ -1,14 +1,14 @@
+import { Button } from '@ui/components/button';
+import { Badge } from '@ui/components/chip/badge';
+import { getAnchoredPanelLayout } from '@ui/components/menu/anchored-panel-layout';
+import { MenuSurface } from '@ui/components/menu/menu-surface';
+import { useMenuMotion } from '@ui/components/menu/use-menu-motion';
+import { Typography } from '@ui/components/typography';
 import { useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '../../button';
-import { Badge } from '../../chip/badge';
-import { getAnchoredPanelLayout } from '../../menu/anchored-panel-layout';
-import { MenuSurface } from '../../menu/menu-surface';
-import { useMenuMotion } from '../../menu/use-menu-motion';
-import { Typography } from '../../typography';
 import type {
   GuideAnchorRect,
   GuidePopoverLabels,

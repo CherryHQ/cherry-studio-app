@@ -1,3 +1,5 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing } from '@ui/motion/tokens';
 import {
   memo,
   type ReactNode,
@@ -17,9 +19,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing } from '../../../motion/tokens';
 
 // The live preference gates both directions, including changes during a transition.
 const timing = { easing: easing.settle, reduceMotion: ReduceMotion.Never };

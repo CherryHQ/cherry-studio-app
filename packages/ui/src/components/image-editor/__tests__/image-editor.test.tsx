@@ -91,10 +91,10 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
 }));
-jest.mock('../../image', () => ({
+jest.mock('@ui/components/image', () => ({
   Image: (props: object) => jest.requireActual('react').createElement('SourceImage', props),
 }));
-jest.mock('../../menu', () => ({
+jest.mock('@ui/components/menu', () => ({
   ActionMenu: ({ children }: { children: ReactNode }) => children,
 }));
 let mockPreviewReady = true;

@@ -1,11 +1,10 @@
+import { Accordion } from '@ui/components/accordion';
+import { ContentList } from '@ui/components/content-list';
+import { PageControls } from '@ui/components/page-controls';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
 import type { PropsWithChildren, ReactNode } from 'react';
-
-import { ContentStack, Inline } from '../../../../layout/content-stack';
-import { useMessageListDisclosureToggle } from '../../../../layout/message-list-disclosure';
-import { Accordion } from '../../../accordion';
-import { ContentList } from '../../../content-list';
-import { PageControls } from '../../../page-controls';
-import { Typography } from '../../../typography';
 
 export function Group({ children }: PropsWithChildren) {
   return <ContentStack gap="group">{children}</ContentStack>;

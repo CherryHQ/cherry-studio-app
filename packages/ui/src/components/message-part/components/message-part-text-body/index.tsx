@@ -4,12 +4,12 @@ import {
   type LegendListRenderItemProps,
   type MaintainScrollAtEndOptions,
 } from '@legendapp/list/react-native';
+import { INLINE_SCROLL_INSETS } from '@ui/layout/spacing';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { splitTextBlocks } from '@ui/utils/text-blocks';
 import { use, useCallback, useEffect, useRef } from 'react';
 import { type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, Text } from 'react-native';
 
-import { INLINE_SCROLL_INSETS } from '../../../../layout/spacing';
-import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { splitTextBlocks } from '../../../../utils/text-blocks';
 import { MessagePartSectionBody } from '../message-part-sections';
 import { MessagePartStreamingContext } from '../message-part-streaming-context';
 

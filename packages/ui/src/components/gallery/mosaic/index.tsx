@@ -1,9 +1,8 @@
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
+import { Image } from '@ui/components/image';
+import { ImageGenerationLoader } from '@ui/components/loading/image-generation-loader';
+import { ContentStack } from '@ui/layout/content-stack';
 import { Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { Image } from '../../image';
-import { ImageGenerationLoader } from '../../loading/image-generation-loader';
 
 export type GalleryCell =
   | { key: string; kind: 'generating' }

@@ -1,17 +1,14 @@
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { drawerMetrics, resolveSidebarHeaderTop } from '@ui/layout/drawer-metrics';
+import { ConversationPhoto, type ConversationPhotoSource } from '@ui/materials/conversation-photo';
+import { EdgeGuard } from '@ui/materials/edge-guard';
+import { duration } from '@ui/motion/tokens';
+import { GestureTouchBarrier } from '@ui/utils/gesture-touch-barrier';
 import { Fragment, type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { drawerMetrics, resolveSidebarHeaderTop } from '../../../layout/drawer-metrics';
-import {
-  ConversationPhoto,
-  type ConversationPhotoSource,
-} from '../../../materials/conversation-photo';
-import { EdgeGuard } from '../../../materials/edge-guard';
-import { duration } from '../../../motion/tokens';
-import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
-import { ProgressiveBlur } from '../../progressive-blur';
 import { DrawerBranchScrollView, type RenderDrawerViewport } from '../branch-viewport';
 import { useDockMetrics } from '../use-dock-metrics';
 

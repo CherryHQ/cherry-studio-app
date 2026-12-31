@@ -1,15 +1,14 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import PresentationIcon from '@cherrystudio/app-icons/icons/presentation';
+import { ActionMenu, type MenuItem } from '@ui/components/menu';
+import { Surface } from '@ui/components/surface';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { Inline } from '@ui/layout/content-stack';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { Inline } from '../../../layout/content-stack';
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { ActionMenu, type MenuItem } from '../../menu';
-import { Surface } from '../../surface';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type Destination = {
   title: string;

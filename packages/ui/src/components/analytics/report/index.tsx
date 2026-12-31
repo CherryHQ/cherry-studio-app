@@ -1,16 +1,15 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { Button } from '@ui/components/button';
+import { SelectField } from '@ui/components/select-field';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { PageContainer } from '@ui/layout/page-container';
+import { layoutSpacing } from '@ui/layout/spacing';
 import type { ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { PageContainer } from '../../../layout/page-container';
-import { layoutSpacing } from '../../../layout/spacing';
-import { Button } from '../../button';
-import { SelectField } from '../../select-field';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 type PageProps = { topInset?: number; children: ReactNode; testID?: string };
 export function Page({ topInset = 0, children, testID }: PageProps) {

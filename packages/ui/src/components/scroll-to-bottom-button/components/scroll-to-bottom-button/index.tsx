@@ -1,4 +1,8 @@
 import ArrowDownIcon from '@cherrystudio/app-icons/icons/arrow-down';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { useTactilePress } from '@ui/components/button/use-tactile-press';
+import { SurfaceFrame } from '@ui/components/surface/surface-frame';
+import { duration, easing } from '@ui/motion';
 import { Pressable, StyleSheet } from 'react-native';
 import Animated, {
   ReduceMotion,
@@ -6,11 +10,6 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
 } from 'react-native-reanimated';
-
-import { duration, easing } from '../../../../motion';
-import { BackgroundPressExclusion } from '../../../background-press';
-import { useTactilePress } from '../../../button/use-tactile-press';
-import { SurfaceFrame } from '../../../surface/surface-frame';
 
 export const scrollToBottomButtonSize = 36;
 const SURFACE_CLASS_NAME = 'border border-border bg-card';

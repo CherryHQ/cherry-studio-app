@@ -1,12 +1,12 @@
+import { BackgroundPressArea, BackgroundPressExclusion } from '@ui/components/background-press';
+import { SelectionActions, type SelectionActionsProps } from '@ui/components/selection-actions';
+import { SelectionExcerpt } from '@ui/components/selection-excerpt';
+import { SelectionIndicator } from '@ui/components/selection-indicator';
+import { ContentStack } from '@ui/layout/content-stack';
+import { OverlayLayer } from '@ui/layout/overlay-layer';
 import type { PropsWithChildren } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { OverlayLayer } from '../../../layout/overlay-layer';
-import { BackgroundPressArea, BackgroundPressExclusion } from '../../background-press';
-import { SelectionActions, type SelectionActionsProps } from '../../selection-actions';
-import { SelectionExcerpt } from '../../selection-excerpt';
-import { SelectionIndicator } from '../../selection-indicator';
 import { DragSelection, useTranscriptSelectionRow } from '../drag-selection';
 import type { TranscriptItem } from '../types';
 

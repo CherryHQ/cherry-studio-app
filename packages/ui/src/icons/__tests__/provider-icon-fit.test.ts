@@ -49,9 +49,9 @@ describe('provider mark layout', () => {
       const modelIcons = {};
       Object.defineProperty(modelIcons, 'mimo', { enumerable: true, get: mimoGetter });
 
-      jest.doMock('../../icons-webp/providers', () => ({ PROVIDER_ICONS: providerIcons }));
-      jest.doMock('../../icons-webp/general', () => ({ GENERAL_ICONS: generalIcons }));
-      jest.doMock('../../icons-webp/models', () => ({ MODEL_ICONS: modelIcons }));
+      jest.doMock('@ui/icons-webp/providers', () => ({ PROVIDER_ICONS: providerIcons }));
+      jest.doMock('@ui/icons-webp/general', () => ({ GENERAL_ICONS: generalIcons }));
+      jest.doMock('@ui/icons-webp/models', () => ({ MODEL_ICONS: modelIcons }));
 
       const lazyStyles = require('../provider-icon-fit') as typeof import('../provider-icon-fit');
       expect(anthropicGetter).not.toHaveBeenCalled();

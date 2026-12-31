@@ -1,11 +1,10 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
 
 export type IdentityChoiceProps = {
   accessibilityLabel: string;

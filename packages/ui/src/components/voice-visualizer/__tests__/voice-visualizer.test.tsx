@@ -1,9 +1,9 @@
+import { haptics } from '@ui/haptics';
 import type { ReactNode } from 'react';
 import { AccessibilityInfo, AppState, Modal, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { VoiceVisualizer } from '..';
-import { haptics } from '../../../haptics';
 import type { VoiceVisualRendererProps } from '../voice-visualizer.types';
 
 jest.mock('expo-linear-gradient', () => ({
@@ -14,7 +14,7 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 34, left: 0, right: 0, top: 59 }),
 }));
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: { light: jest.fn() },
 }));
 

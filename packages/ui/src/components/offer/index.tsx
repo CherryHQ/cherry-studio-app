@@ -1,10 +1,10 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
 import { createContext, type ReactNode, use } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack, Inline } from '../../layout/content-stack';
 import { Button } from '../button';
 import { SelectionIndicator } from '../selection-indicator';
 import { Typography } from '../typography';

@@ -10,15 +10,15 @@ const mockSpringTargets: number[] = [];
 const mockSharedOpacityHistory: number[] = [];
 let mockReducedMotion = false;
 
-jest.mock('../../../haptics', () => ({ haptics: { light: jest.fn() } }));
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/haptics', () => ({ haptics: { light: jest.fn() } }));
+jest.mock('@ui/motion-preferences', () => ({
   useAmbientMotion: (active = true) => active && !mockReducedMotion,
   useLiveReducedMotion: () => mockReducedMotion,
 }));
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: React.ReactNode }) => children,
 }));
-jest.mock('../../surface/surface-frame', () => {
+jest.mock('@ui/components/surface/surface-frame', () => {
   const { createElement } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
@@ -34,7 +34,7 @@ jest.mock('../../surface/surface-frame', () => {
       createElement(View, { cornerRadius, style, testID: 'task-avatar-circle-surface' }, children),
   };
 });
-jest.mock('../../tactile-pressable', () => ({
+jest.mock('@ui/components/tactile-pressable', () => ({
   useTactilePress: () => ({
     animatedStyle: {},
     handlePressIn: jest.fn(),

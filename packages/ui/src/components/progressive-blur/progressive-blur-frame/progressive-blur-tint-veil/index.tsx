@@ -1,8 +1,8 @@
+import type { ProgressiveBlurEdge } from '@ui/components/progressive-blur/progressive-blur.types';
 import { LinearGradient } from 'expo-linear-gradient';
 import { type StyleProp, StyleSheet, type ViewStyle } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import type { ProgressiveBlurEdge } from '../../progressive-blur.types';
 import type { ProgressiveBlurGradientStops } from '../progressive-blur-frame.types';
 
 const GRADIENT_START = { x: 0.5, y: 0 } as const;

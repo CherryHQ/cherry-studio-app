@@ -1,7 +1,7 @@
+import { Typography } from '@ui/components/typography';
 import { Text, useWindowDimensions, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { Typography } from '../../components/typography';
 import { ChartEmpty } from '../shared/chart-empty';
 import { pickBarLabelIndices } from '../shared/key-points';
 import { barColors, type ChartSeries } from '../shared/palette';

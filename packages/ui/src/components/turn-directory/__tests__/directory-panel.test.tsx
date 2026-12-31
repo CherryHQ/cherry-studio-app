@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DirectoryPanel } from '../directory-panel';
 
-jest.mock('../../surface', () => ({
+jest.mock('@ui/components/surface', () => ({
   Surface: ({ children, ...props }: { children?: ReactNode }) => {
     const React = jest.requireActual<typeof import('react')>('react');
     const { View: RNView } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -12,7 +12,7 @@ jest.mock('../../surface', () => ({
   },
 }));
 
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children, ...props }: { children?: ReactNode }) => {
     const React = jest.requireActual<typeof import('react')>('react');
     const { View: RNView } = jest.requireActual<typeof import('react-native')>('react-native');

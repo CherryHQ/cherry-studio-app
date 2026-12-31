@@ -1,9 +1,9 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useId } from 'react';
 import { Text, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { ScopedTheme } from 'uniwind';
 
-import { useThemeColor } from '../../utils/use-theme-color';
 import { RadioGroup } from '../radio-group';
 
 type ThemeMode = 'system' | 'light' | 'dark';

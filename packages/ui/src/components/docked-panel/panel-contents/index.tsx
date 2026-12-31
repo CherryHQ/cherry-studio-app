@@ -1,14 +1,13 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { ShimmerText } from '@ui/components/shimmer-text';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { cn } from '@ui/utils/cn';
+import { pressSurface } from '@ui/utils/press-surface';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-
-import { cn } from '../../../utils/cn';
-import { pressSurface } from '../../../utils/press-surface';
-import { BackgroundPressExclusion } from '../../background-press';
-import { ShimmerText } from '../../shimmer-text';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 export function PanelContents({ children }: { children: ReactNode }) {
   return (

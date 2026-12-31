@@ -1,5 +1,12 @@
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { ContentStack } from '@ui/layout/content-stack';
+import { MessageListDisclosureProvider } from '@ui/layout/message-list-disclosure';
+import {
+  MessageListLiveTailProvider,
+  type MessageListLiveTailHandle,
+} from '@ui/layout/message-list-live-tail';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import {
   Fragment,
   memo,
@@ -22,13 +29,6 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { ContentStack } from '../../layout/content-stack';
-import { MessageListDisclosureProvider } from '../../layout/message-list-disclosure';
-import {
-  MessageListLiveTailProvider,
-  type MessageListLiveTailHandle,
-} from '../../layout/message-list-live-tail';
-import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { ScrollInteractionBoundary } from '../scroll-interaction';
 import { ScrollToBottomButton } from '../scroll-to-bottom-button';
 import {

@@ -1,3 +1,4 @@
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
@@ -8,7 +9,6 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { useCommittedCallback } from '../../utils/use-committed-callback';
 import { effortSliderMagnetRadius, effortSliderSnapTiming } from './constants';
 import { magnetize, nearestStopIndex, stopFraction, trackXToFraction } from './effort-slider-math';
 

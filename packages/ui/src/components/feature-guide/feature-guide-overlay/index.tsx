@@ -1,3 +1,6 @@
+import { Portal } from '@ui/components/portal';
+import { useNavigationOverlay } from '@ui/components/portal/overlay-navigation';
+import { useFoldRegionLayout } from '@ui/layout/fold-region';
 import { useEffect } from 'react';
 import {
   AccessibilityInfo,
@@ -8,9 +11,6 @@ import {
   View,
 } from 'react-native';
 
-import { useFoldRegionLayout } from '../../../layout/fold-region';
-import { Portal } from '../../portal';
-import { useNavigationOverlay } from '../../portal/overlay-navigation';
 import type {
   FeatureGuideOverlayProps,
   GuideAnchorRect,

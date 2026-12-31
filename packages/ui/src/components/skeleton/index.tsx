@@ -1,3 +1,6 @@
+import { ambientMotion, easing } from '@ui/motion';
+import { useAmbientMotion } from '@ui/motion-preferences';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useEffect } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Animated, {
@@ -8,10 +11,6 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
-
-import { ambientMotion, easing } from '../../motion';
-import { useAmbientMotion } from '../../motion-preferences';
-import { cn } from '../../utils/cn';
 
 export type SkeletonAnimation = 'pulse' | 'none' | false;
 

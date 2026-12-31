@@ -1,8 +1,11 @@
+import type {
+  FilePreviewFile,
+  FilePreviewOperation,
+} from '@ui/components/file-preview/file-preview.types';
+import { useQuickLookThumbnail } from '@ui/components/file-preview/hooks/use-quick-look-thumbnail/use-quick-look-thumbnail.ios';
+import { Image } from '@ui/components/image';
 import { Text, View } from 'react-native';
 
-import { Image } from '../../../image';
-import type { FilePreviewFile, FilePreviewOperation } from '../../file-preview.types';
-import { useQuickLookThumbnail } from '../../hooks/use-quick-look-thumbnail/use-quick-look-thumbnail.ios';
 import { FallbackPreview } from '../fallback-preview';
 
 export function QuickLookPreview({

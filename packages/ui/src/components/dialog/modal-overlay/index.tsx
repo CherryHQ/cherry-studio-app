@@ -1,3 +1,10 @@
+import { Portal } from '@ui/components/portal';
+import { usePortalBackgroundIsolation } from '@ui/components/portal/portal-accessibility';
+import { Surface } from '@ui/components/surface';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration, easing, glassMotion } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useEffect } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -7,14 +14,6 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { duration, easing, glassMotion } from '../../../motion/tokens';
-import { cn } from '../../../utils/cn';
-import { Portal } from '../../portal';
-import { usePortalBackgroundIsolation } from '../../portal/portal-accessibility';
-import { Surface } from '../../surface';
 
 export type ModalOverlayProps = {
   children: ReactNode;

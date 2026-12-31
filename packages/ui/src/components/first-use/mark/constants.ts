@@ -1,4 +1,4 @@
-import { easing } from '../../../motion/tokens';
+import { easing } from '@ui/motion/tokens';
 
 /**
  * Tuning constants for the logo draw animation. The mask centerline

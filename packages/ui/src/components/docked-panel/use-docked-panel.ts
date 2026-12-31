@@ -1,3 +1,6 @@
+import { haptics } from '@ui/haptics';
+import { duration, easing } from '@ui/motion/tokens';
+import { useEdgePanel } from '@ui/motion/use-edge-panel';
 import { useCallback, useState } from 'react';
 import { Keyboard } from 'react-native';
 import {
@@ -7,10 +10,6 @@ import {
   withDelay,
   withTiming,
 } from 'react-native-reanimated';
-
-import { haptics } from '../../haptics';
-import { duration, easing } from '../../motion/tokens';
-import { useEdgePanel } from '../../motion/use-edge-panel';
 const TUCK_DELAY = 2200;
 const MORPH = { duration: duration.fast, easing: easing.inOut };
 

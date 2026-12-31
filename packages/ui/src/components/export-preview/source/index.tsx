@@ -1,14 +1,13 @@
 import CodeXmlIcon from '@cherrystudio/app-icons/icons/code-xml';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
+import { splitTextBlocks } from '@ui/utils/text-blocks';
 import { type PropsWithChildren, useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { layoutSpacing } from '../../../layout/spacing';
-import { splitTextBlocks } from '../../../utils/text-blocks';
-import { Typography } from '../../typography';
-import { Glyph } from '../../typography/glyph';
 
 /** One preview container: file identity above either raw Markdown or rendered HTML. */
 export function Source({

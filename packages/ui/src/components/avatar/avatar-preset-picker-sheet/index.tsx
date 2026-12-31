@@ -3,17 +3,17 @@ import FaceSlightlySmilingIcon from '@cherrystudio/app-icons/icons/face-slightly
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import type { CherryIpColorId, CherryIpOutfitId } from '@cherrystudio/cherry-avatar';
+import { BottomSheet } from '@ui/components/bottom-sheet';
+import { Button } from '@ui/components/button';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph, type GlyphProps } from '@ui/components/typography/glyph';
+import { haptics } from '@ui/haptics';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useState } from 'react';
 import { Keyboard, ScrollView, View } from 'react-native';
 
-import { haptics } from '../../../haptics';
-import { useLayoutWidth } from '../../../layout/use-layout-width';
-import { cn } from '../../../utils/cn';
-import { BottomSheet } from '../../bottom-sheet';
-import { Button } from '../../button';
-import { TactilePressable } from '../../tactile-pressable';
-import { Typography } from '../../typography';
-import { Glyph, type GlyphProps } from '../../typography/glyph';
 import { CherryIpAvatar } from '../cherry-ip-avatar';
 
 const PREVIEW_SIZE = 128;

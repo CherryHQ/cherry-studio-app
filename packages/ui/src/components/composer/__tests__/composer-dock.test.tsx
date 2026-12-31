@@ -1,12 +1,12 @@
+import { ReadingProvider } from '@ui/components/navigation-dock/reading-provider';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { ConversationFrame } from '@ui/layout/conversation-frame';
+import { NavigationReadingContext } from '@ui/layout/reading-dock';
 import { type ContextType, Profiler, useEffect } from 'react';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ConversationFrame } from '../../../layout/conversation-frame';
-import { NavigationReadingContext } from '../../../layout/reading-dock';
-import { ReadingProvider } from '../../navigation-dock/reading-provider';
-import { ProgressiveBlur } from '../../progressive-blur';
 import { ComposerClearance, ComposerDock } from '../components/composer-dock';
 import { ComposerEditor } from '../components/composer-editor';
 import { ComposerExpansion, useComposerExpansion } from '../components/composer-expansion';
@@ -36,7 +36,7 @@ jest.mock('../components/composer-expansion', () => {
   };
 });
 
-jest.mock('../../button/use-button-reduced-motion', () => ({
+jest.mock('@ui/components/button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
 }));
 

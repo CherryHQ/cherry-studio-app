@@ -1,7 +1,7 @@
+import { findPressTarget } from '@ui/components/__tests__/_press-target';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MediaBoard, type MediaBoardProps } from '..';
-import { findPressTarget } from '../../__tests__/_press-target';
 
 let mockShouldIgnorePress = false;
 
@@ -50,13 +50,13 @@ jest.mock('@react-native-masked-view/masked-view', () => {
     default: (props: object) => createElement('MaskedView', props),
   };
 });
-jest.mock('../../../materials/edge-scrim', () => ({ EdgeScrim: 'EdgeScrim' }));
+jest.mock('@ui/materials/edge-scrim', () => ({ EdgeScrim: 'EdgeScrim' }));
 jest.mock('@cherrystudio/app-icons/icons/circle-alert', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/image', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/info', () => () => null);
 
-jest.mock('../../image', () => ({ Image: 'Image' }));
-jest.mock('../../loading/image-generation-loader', () => ({
+jest.mock('@ui/components/image', () => ({ Image: 'Image' }));
+jest.mock('@ui/components/loading/image-generation-loader', () => ({
   ImageGenerationLoader: 'ImageGenerationLoader',
 }));
 jest.mock('../use-canvas-camera', () => ({
@@ -66,7 +66,7 @@ jest.mock('../use-canvas-camera', () => ({
     shouldIgnorePress: () => mockShouldIgnorePress,
   }),
 }));
-jest.mock('../../../utils/use-theme-color', () => ({
+jest.mock('@ui/utils/use-theme-color', () => ({
   useThemeColor: () => '#000000',
 }));
 

@@ -1,10 +1,10 @@
+import { MenuInteraction } from '@ui/components/menu/menu-interaction';
+import { pressMotion } from '@ui/motion/tokens';
 import { createRef } from 'react';
 import { AccessibilityInfo, Platform, Text, View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { pressMotion } from '../../../motion/tokens';
-import { MenuInteraction } from '../../menu/menu-interaction';
 import { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '../control';
 
 let mockNativePressed = false;
@@ -100,7 +100,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../loading/spinner', () => {
+jest.mock('@ui/components/loading/spinner', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
 

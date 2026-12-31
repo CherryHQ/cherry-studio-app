@@ -1,12 +1,11 @@
+import { SurfaceFrame } from '@ui/components/surface/surface-frame';
+import type { SurfaceMaterial } from '@ui/components/surface/surface.types';
+import { cn } from '@ui/utils/cn';
+import { GestureTouchBarrier } from '@ui/utils/gesture-touch-barrier';
+import { pressSurface } from '@ui/utils/press-surface';
 import { type ComponentProps, useMemo } from 'react';
 import { View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
-
-import { cn } from '../../../utils/cn';
-import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
-import { pressSurface } from '../../../utils/press-surface';
-import { SurfaceFrame } from '../../surface/surface-frame';
-import type { SurfaceMaterial } from '../../surface/surface.types';
 
 const elevatedContentStyle = {
   borderCurve: 'continuous',

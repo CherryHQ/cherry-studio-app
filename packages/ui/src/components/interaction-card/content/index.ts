@@ -1,4 +1,5 @@
-import { AdaptiveGrid } from '../../../layout/adaptive-grid';
+import { AdaptiveGrid } from '@ui/layout/adaptive-grid';
+
 import { Action } from './actions';
 import { Breakdown, Chart } from './charts';
 import { Choice, Dates, Field, Range, StepperField, SwitchField, TabPicker } from './controls';

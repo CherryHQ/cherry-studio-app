@@ -6,17 +6,17 @@ import { Accordion } from '..';
 
 const mockSelectionHaptic = jest.fn();
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => false,
 }));
 
-jest.mock('../../../haptics', () => ({
+jest.mock('@ui/haptics', () => ({
   haptics: {
     selection: () => mockSelectionHaptic(),
   },
 }));
 
-jest.mock('../../button/use-button-reduced-motion', () => ({
+jest.mock('@ui/components/button/use-button-reduced-motion', () => ({
   useButtonReducedMotion: () => false,
 }));
 
@@ -55,7 +55,7 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 
-jest.mock('../../disclosure/disclosure-chevron', () => {
+jest.mock('@ui/components/disclosure/disclosure-chevron', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
   return {
@@ -64,7 +64,7 @@ jest.mock('../../disclosure/disclosure-chevron', () => {
   };
 });
 
-jest.mock('../../disclosure/disclosure-content', () => {
+jest.mock('@ui/components/disclosure/disclosure-content', () => {
   const React = jest.requireActual('react');
   const { View: NativeView } = jest.requireActual('react-native');
   return {

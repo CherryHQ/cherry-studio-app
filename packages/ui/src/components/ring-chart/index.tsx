@@ -1,3 +1,6 @@
+import { useAmbientMotion, useLiveReducedMotion } from '@ui/motion-preferences';
+import { ambientMotion, duration, easing } from '@ui/motion/tokens';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type ReactNode, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -11,10 +14,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import Svg, { Circle, G } from 'react-native-svg';
-
-import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
-import { ambientMotion, duration, easing } from '../../motion/tokens';
-import { useThemeColor } from '../../utils/use-theme-color';
 
 const AnimatedCircle = createAnimatedComponent(Circle);
 

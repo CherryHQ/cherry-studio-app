@@ -1,11 +1,10 @@
+import { CardStack, type CardStackProps } from '@ui/components/card-stack';
+import { Image } from '@ui/components/image';
+import { ImageFailure } from '@ui/components/image-viewport/attachment-image';
+import { Typography } from '@ui/components/typography';
+import { ContentStack } from '@ui/layout/content-stack';
 import { type ComponentProps, type ReactNode, useCallback, useState } from 'react';
 import { View } from 'react-native';
-
-import { ContentStack } from '../../../layout/content-stack';
-import { CardStack, type CardStackProps } from '../../card-stack';
-import { Image } from '../../image';
-import { ImageFailure } from '../../image-viewport/attachment-image';
-import { Typography } from '../../typography';
 
 export function Pages<T>({ bottomInset, ...props }: CardStackProps<T> & { bottomInset: number }) {
   return (

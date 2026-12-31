@@ -1,3 +1,6 @@
+import { getComposerKeyboardStickyOffset } from '@ui/components/composer/utils/composer-dock-layout';
+import { composerActionSize } from '@ui/components/composer/utils/composer-layout';
+import { duration, easing } from '@ui/motion';
 import {
   createContext,
   type PropsWithChildren,
@@ -29,10 +32,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-
-import { duration, easing } from '../../../../motion';
-import { getComposerKeyboardStickyOffset } from '../../utils/composer-dock-layout';
-import { composerActionSize } from '../../utils/composer-layout';
 
 const EXPANSION_TOP_GAP = 12;
 export const composerExpansionAccessorySlot = composerActionSize + 8;

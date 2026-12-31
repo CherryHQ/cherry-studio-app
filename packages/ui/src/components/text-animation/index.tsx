@@ -1,3 +1,6 @@
+import { useAmbientMotion, useLiveReducedMotion } from '@ui/motion-preferences';
+import { duration as motionDuration, easing, spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { createContext, type ReactNode, use, useEffect, useMemo, useState } from 'react';
 import { Text, type TextProps, View, type ViewProps } from 'react-native';
 import Animated, {
@@ -8,10 +11,6 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-
-import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
-import { duration as motionDuration, easing, spring } from '../../motion/tokens';
-import { cn } from '../../utils/cn';
 
 // Adapted from PanelUI. See packages/ui/third-party-notices.md.
 const DEFAULT_ROTATION_DURATION = 2200;

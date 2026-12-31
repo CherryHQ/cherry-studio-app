@@ -1,3 +1,15 @@
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
+  useGlassLensSnapshot,
+} from '@ui/materials/glass-lens';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { I18nManager, Pressable, StyleSheet, View, type ViewInstance } from 'react-native';
 import Animated, {
@@ -11,18 +23,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import {
-  GLASS_LENS_BLEED_X,
-  GLASS_LENS_BLEED_Y,
-  GlassLens,
-  LENS_BLOOM_TIMING,
-  LENS_SETTLE_TIMING,
-  useGlassLensPhase,
-  useGlassLensSnapshot,
-} from '../../../materials/glass-lens';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { spring } from '../../../motion/tokens';
-import { cn } from '../../../utils/cn';
 import type { SwitchSize } from '../switch.types';
 import type { SwitchControlProps } from './switch-control.types';
 

@@ -1,8 +1,8 @@
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
 import { GlassContainer } from 'expo-glass-effect';
 import { View } from 'react-native';
 import { withUniwind } from 'uniwind';
 
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import type { SurfaceGroupFrameProps } from './surface-group-frame.types';
 
 const StyledGlassContainer =

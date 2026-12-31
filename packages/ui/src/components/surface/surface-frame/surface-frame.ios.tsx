@@ -1,8 +1,8 @@
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
 import { GlassView } from 'expo-glass-effect';
 import { useMemo } from 'react';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
 import type { SurfaceMaterial } from '../surface.types';
 import { FallbackSurfaceFrame, getShapeStyle } from './surface-frame-base';
 import type { SurfaceFrameProps } from './surface-frame.types';

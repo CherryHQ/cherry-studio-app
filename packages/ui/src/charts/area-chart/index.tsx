@@ -1,12 +1,12 @@
+import { Typography } from '@ui/components/typography';
+import { Inline } from '@ui/layout/content-stack';
+import { useLayoutWidth } from '@ui/layout/use-layout-width';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { Fragment, useId } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Polygon, Polyline, Stop } from 'react-native-svg';
 import { useResolveClassNames } from 'uniwind';
 
-import { Typography } from '../../components/typography';
-import { Inline } from '../../layout/content-stack';
-import { useLayoutWidth } from '../../layout/use-layout-width';
-import { useThemeColor } from '../../utils/use-theme-color';
 import { ChartEmpty, ChartSingleValue } from '../shared/chart-empty';
 import { pickMultiSeriesKeyPoints } from '../shared/key-points';
 import { type ChartToken } from '../shared/palette';

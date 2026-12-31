@@ -1,12 +1,12 @@
+import { Button } from '@ui/components/button';
+import { Portal } from '@ui/components/portal';
+import { OverlayNavigationProvider } from '@ui/components/portal/overlay-navigation';
 import { BackHandler, Platform, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Dialog } from '..';
-import { Button } from '../../button';
-import { Portal } from '../../portal';
-import { OverlayNavigationProvider } from '../../portal/overlay-navigation';
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => true,
 }));
 

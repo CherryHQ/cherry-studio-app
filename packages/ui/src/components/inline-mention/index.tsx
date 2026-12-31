@@ -1,7 +1,7 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useWindowDimensions } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { useThemeColor } from '../../utils/use-theme-color';
 import { Image } from '../image';
 import { Typography } from '../typography';
 

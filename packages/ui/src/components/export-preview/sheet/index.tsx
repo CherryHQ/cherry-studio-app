@@ -1,15 +1,14 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import DownloadIcon from '@cherrystudio/app-icons/icons/download';
+import { BottomSheet } from '@ui/components/bottom-sheet';
+import { Button } from '@ui/components/button';
+import { ProgressiveBlur } from '@ui/components/progressive-blur';
+import { Tabs } from '@ui/components/tabs';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { EdgeGuard } from '@ui/materials/edge-guard';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { EdgeGuard } from '../../../materials/edge-guard';
-import { BottomSheet } from '../../bottom-sheet';
-import { Button } from '../../button';
-import { ProgressiveBlur } from '../../progressive-blur';
-import { Tabs } from '../../tabs';
-import { Glyph } from '../../typography/glyph';
 
 const MIN_PREVIEW_BOTTOM_INSET = 96;
 

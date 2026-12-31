@@ -1,8 +1,7 @@
+import { Image } from '@ui/components/image';
+import type { IconSource } from '@ui/icons/types';
 import { View } from 'react-native';
 import { useUniwind } from 'uniwind';
-
-import type { IconSource } from '../../../icons/types';
-import { Image } from '../../image';
 
 /** Rounded launchpad artwork badge rendered inside More module cards. */
 export function DockBadge({ source }: { source: IconSource }) {

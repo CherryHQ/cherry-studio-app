@@ -1,9 +1,14 @@
+import type {
+  FilePreviewFile,
+  FilePreviewVariant,
+} from '@ui/components/file-preview/file-preview.types';
+import {
+  fileDisplayStem,
+  fileVisualPreset,
+} from '@ui/components/file-preview/utils/file-presentation';
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-
-import { cn } from '../../../../utils/cn';
-import type { FilePreviewFile, FilePreviewVariant } from '../../file-preview.types';
-import { fileDisplayStem, fileVisualPreset } from '../../utils/file-presentation';
 
 /** Shared document artwork; FilePreview delegates the press to its caller. */
 export function FileCardPreview({

@@ -1,12 +1,11 @@
+import type { ContextMenuTriggerProps } from '@ui/components/menu/menu.types';
+import { useScrollInteraction } from '@ui/components/scroll-interaction/scroll-interaction-context';
 import { createContext, use } from 'react';
 import {
   type LongPressGesture,
   Pressable,
   type PressableProps,
 } from 'react-native-gesture-handler';
-
-import { useScrollInteraction } from '../../../scroll-interaction/scroll-interaction-context';
-import type { ContextMenuTriggerProps } from '../../menu.types';
 
 export const ContextMenuGestureContext = createContext<LongPressGesture | undefined>(undefined);
 

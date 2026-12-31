@@ -1,3 +1,7 @@
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import {
   type ReactNode,
   useCallback,
@@ -11,10 +15,6 @@ import { I18nManager, StyleSheet, useWindowDimensions } from 'react-native';
 import { cancelAnimation, useSharedValue } from 'react-native-reanimated';
 import { ScreenContainer } from 'react-native-screens';
 
-import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
-import { useThemeColor } from '../../../utils/use-theme-color';
 import { IosTabEdgeBackSurface } from '../ios-tab-edge-back-surface';
 import {
   type ActiveTransition,

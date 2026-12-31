@@ -1,8 +1,7 @@
 import GaugeIcon from '@cherrystudio/app-icons/icons/gauge';
+import { Composer } from '@ui/components/composer';
 import type { Ref } from 'react';
 import { View, type ViewInstance } from 'react-native';
-
-import { Composer } from '../../composer';
 
 type EffortGaugeProps = {
   accessibilityLabel: string;

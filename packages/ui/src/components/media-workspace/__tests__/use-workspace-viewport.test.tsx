@@ -1,3 +1,4 @@
+import { KeyboardProvider } from '@ui/layout/keyboard-movement';
 import {
   Activity,
   type PropsWithChildren,
@@ -9,7 +10,6 @@ import { Keyboard, Platform, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { KeyboardProvider } from '../../../layout/keyboard-movement';
 import { useWorkspaceViewport } from '../use-workspace-viewport';
 
 type Motion = (event: { height: number; progress: number }) => void;

@@ -1,10 +1,9 @@
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { getPresenceMotion } from '@ui/motion/presence';
+import { cn } from '@ui/utils/cn';
 import { type ReactNode, useState } from 'react';
 import { type StyleProp, View, type ViewStyle } from 'react-native';
 import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
-
-import { useLiveReducedMotion } from '../../motion-preferences';
-import { getPresenceMotion } from '../../motion/presence';
-import { cn } from '../../utils/cn';
 
 export type MorphSlotProps = {
   slotKey: string;

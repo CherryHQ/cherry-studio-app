@@ -1,9 +1,8 @@
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type ReactNode, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
-
-import { useThemeColor } from '../../utils/use-theme-color';
 
 export type MasterDetailProps = {
   master: ReactNode;

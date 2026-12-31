@@ -1,6 +1,12 @@
 import FileIcon from '@cherrystudio/app-icons/icons/file';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { LegendList, type LegendListProps } from '@legendapp/list/react-native';
+import { Image } from '@ui/components/image';
+import { ActionMenu } from '@ui/components/menu';
+import { Typography } from '@ui/components/typography';
+import { Glyph, type GlyphProps } from '@ui/components/typography/glyph';
+import { ContentStack } from '@ui/layout/content-stack';
+import { layoutSpacing } from '@ui/layout/spacing';
 import {
   createElement,
   isValidElement,
@@ -12,12 +18,6 @@ import {
 import { type LayoutChangeEvent, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { layoutSpacing } from '../../../layout/spacing';
-import { Image } from '../../image';
-import { ActionMenu } from '../../menu';
-import { Typography } from '../../typography';
-import { Glyph, type GlyphProps } from '../../typography/glyph';
 import type { FileListProps } from '../file-lists';
 
 type ArchiveListProps<T> = FileListProps<T> &

@@ -1,4 +1,5 @@
 import { AnimatedLegendList, type AnimatedLegendListProps } from '@legendapp/list/reanimated';
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction';
 import {
   createContext,
   type ReactNode,
@@ -26,7 +27,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { ScrollInteractionBoundary } from '../../scroll-interaction';
 import { getDrawerBranchOffset, type DrawerBranchRowLayout } from '../branch-layout';
 
 type RowRegistration = {

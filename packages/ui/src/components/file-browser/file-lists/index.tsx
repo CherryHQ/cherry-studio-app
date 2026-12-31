@@ -1,11 +1,11 @@
 import { LegendList, type LegendListProps, type LegendListRef } from '@legendapp/list/react-native';
+import { ScrollInteractionBoundary } from '@ui/components/scroll-interaction/scroll-interaction-boundary';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { layoutSpacing } from '@ui/layout/spacing';
 import { type Ref, use, useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 
-import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
-import { layoutSpacing } from '../../../layout/spacing';
-import { ScrollInteractionBoundary } from '../../scroll-interaction/scroll-interaction-boundary';
 import { FileCollectionMenuContext } from '../file-collection-menu-context';
 
 export type FileListProps<T> = Pick<

@@ -1,9 +1,8 @@
+import { EdgeScrim } from '@ui/materials/edge-scrim';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { type PropsWithChildren, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
-
-import { EdgeScrim } from '../../materials/edge-scrim';
-import { useThemeColor } from '../../utils/use-theme-color';
 export function SelectionExcerpt({ children, selected }: PropsWithChildren<{ selected: boolean }>) {
   const [isClipped, setIsClipped] = useState(false);
   const limit = 234;

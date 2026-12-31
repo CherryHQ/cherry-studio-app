@@ -2,6 +2,11 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import CircleCheckIcon from '@cherrystudio/app-icons/icons/circle-check';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
 import XIcon from '@cherrystudio/app-icons/icons/x';
+import { Button } from '@ui/components/button';
+import type { ActiveToast, ToastVariant } from '@ui/components/toast/toast.types';
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { cn } from '@ui/utils/cn';
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
@@ -12,12 +17,6 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { duration, easing } from '../../../../motion';
-import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { cn } from '../../../../utils/cn';
-import { Button } from '../../../button';
-import type { ActiveToast, ToastVariant } from '../../toast.types';
 
 const TOAST_ENTER_CONFIG = {
   duration: duration.fast,

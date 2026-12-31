@@ -1,3 +1,5 @@
+import { edgePanelInsets } from '@ui/layout/edge-panel';
+import { useNativeLiquidGlass } from '@ui/materials/use-glass-capabilities';
 import type { ReactNode } from 'react';
 import { View, Pressable } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
@@ -10,8 +12,6 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 
-import { edgePanelInsets } from '../../layout/edge-panel';
-import { useNativeLiquidGlass } from '../../materials/use-glass-capabilities';
 import { BackgroundPressExclusion } from '../background-press';
 import { DirectoryList } from './directory-list';
 import { DirectoryPanel } from './directory-panel';

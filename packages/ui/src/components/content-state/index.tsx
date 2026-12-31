@@ -1,7 +1,7 @@
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { Text, View, type ViewProps } from 'react-native';
 
-import { cn } from '../../utils/cn';
 import { Button, type ButtonProps } from '../button';
 import { Spinner } from '../loading/spinner';
 

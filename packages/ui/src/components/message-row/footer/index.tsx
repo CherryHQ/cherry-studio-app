@@ -1,10 +1,10 @@
+import { BackgroundPressExclusion } from '@ui/components/background-press';
+import { ContentStack } from '@ui/layout/content-stack';
+import { fadeFastEnter } from '@ui/motion/presets';
 import { type PropsWithChildren, type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { ContentStack } from '../../../layout/content-stack';
-import { fadeFastEnter } from '../../../motion/presets';
-import { BackgroundPressExclusion } from '../../background-press';
 import { MessageUsage } from '../usage';
 
 type FooterProps = PropsWithChildren<{

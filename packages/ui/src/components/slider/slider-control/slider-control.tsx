@@ -1,3 +1,16 @@
+import {
+  GLASS_LENS_BLEED_X,
+  GLASS_LENS_BLEED_Y,
+  GlassLens,
+  LENS_BLOOM_TIMING,
+  LENS_SETTLE_TIMING,
+  useGlassLensPhase,
+  useGlassLensSnapshot,
+} from '@ui/materials/glass-lens';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { glassMotion } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
+import { useCommittedCallback } from '@ui/utils/use-committed-callback';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type AccessibilityActionEvent,
@@ -17,19 +30,6 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import {
-  GLASS_LENS_BLEED_X,
-  GLASS_LENS_BLEED_Y,
-  GlassLens,
-  LENS_BLOOM_TIMING,
-  LENS_SETTLE_TIMING,
-  useGlassLensPhase,
-  useGlassLensSnapshot,
-} from '../../../materials/glass-lens';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { glassMotion } from '../../../motion/tokens';
-import { cn } from '../../../utils/cn';
-import { useCommittedCallback } from '../../../utils/use-committed-callback';
 import type { SliderControlProps } from './slider-control.types';
 
 const ACCESSIBILITY_ACTIONS = [{ name: 'decrement' }, { name: 'increment' }] as const;

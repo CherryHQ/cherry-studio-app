@@ -1,12 +1,11 @@
+import { Image, type ImageProps } from '@ui/components/image';
+import { Typography } from '@ui/components/typography';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { CONTENT_WIDTH_CLASSES } from '@ui/layout/content-width';
+import { cn } from '@ui/utils/cn';
 import type { ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-import { ContentStack, Inline } from '../../../layout/content-stack';
-import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
-import { cn } from '../../../utils/cn';
-import { Image, type ImageProps } from '../../image';
-import { Typography } from '../../typography';
 
 export type SignInPageProps = {
   logo: ImageProps['source'];

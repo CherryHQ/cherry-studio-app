@@ -1,3 +1,6 @@
+import { duration, easing } from '@ui/motion';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { useThemeColor } from '@ui/utils/use-theme-color';
 import { useEffect } from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import {
@@ -9,9 +12,6 @@ import {
 } from 'react-native-reanimated';
 import Svg, { Defs, Mask, Rect } from 'react-native-svg';
 
-import { duration, easing } from '../../../motion';
-import { useLiveReducedMotion } from '../../../motion-preferences';
-import { useThemeColor } from '../../../utils/use-theme-color';
 import type { SpotlightOverlayProps } from '../feature-guide.types';
 
 const AnimatedRect = createAnimatedComponent(Rect);

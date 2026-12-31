@@ -1,13 +1,12 @@
 import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
-
-import { ContentStack, Inline } from '../../../../layout/content-stack';
-import { useMessageListDisclosureToggle } from '../../../../layout/message-list-disclosure';
-import { Accordion } from '../../../accordion';
-import { Button } from '../../../button';
-import { AttachmentImage } from '../../../image-viewport/attachment-image';
-import { TactilePressable } from '../../../tactile-pressable';
-import { Typography } from '../../../typography';
-import { Glyph } from '../../../typography/glyph';
+import { Accordion } from '@ui/components/accordion';
+import { Button } from '@ui/components/button';
+import { AttachmentImage } from '@ui/components/image-viewport/attachment-image';
+import { TactilePressable } from '@ui/components/tactile-pressable';
+import { Typography } from '@ui/components/typography';
+import { Glyph } from '@ui/components/typography/glyph';
+import { ContentStack, Inline } from '@ui/layout/content-stack';
+import { useMessageListDisclosureToggle } from '@ui/layout/message-list-disclosure';
 
 const noLinks: readonly (readonly [string, string])[] = [];
 

@@ -1,9 +1,9 @@
+import { spring } from '@ui/motion/tokens';
 import { View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { SelectionIndicator } from '..';
-import { spring } from '../../../motion/tokens';
 
 let mockReducedMotion = false;
 
@@ -11,7 +11,7 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: () => void) => callback(),
 }));
 
-jest.mock('../../../motion-preferences', () => ({
+jest.mock('@ui/motion-preferences', () => ({
   useLiveReducedMotion: () => mockReducedMotion,
 }));
 

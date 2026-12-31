@@ -1,12 +1,12 @@
 import ImageOffIcon from '@cherrystudio/app-icons/icons/image-off';
+import { ContentStack } from '@ui/layout/content-stack';
+import { OverlayLayer } from '@ui/layout/overlay-layer';
+import { EdgeGuard } from '@ui/materials/edge-guard';
 import { createContext, type PropsWithChildren, type ReactNode, use } from 'react';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ScopedTheme, useUniwind } from 'uniwind';
 
-import { ContentStack } from '../../layout/content-stack';
-import { OverlayLayer } from '../../layout/overlay-layer';
-import { EdgeGuard } from '../../materials/edge-guard';
 import { ImageViewportInsetContext } from '../image-viewport/viewport-inset';
 import { ImageGenerationLoader } from '../loading/image-generation-loader';
 import { ProgressiveBlur } from '../progressive-blur';

@@ -1,14 +1,20 @@
+import type {
+  FilePreviewFile,
+  FilePreviewOperation,
+} from '@ui/components/file-preview/file-preview.types';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { FilePreviewFile, FilePreviewOperation } from '../../../file-preview.types';
 import { useQuickLookThumbnail } from '../use-quick-look-thumbnail.ios';
 
 const mockGetQuickLookThumbnail = jest.fn();
 
-jest.mock('../../../utils/quick-look-thumbnail-cache/quick-look-thumbnail-cache.ios', () => ({
-  getQuickLookThumbnail: (input: unknown) => mockGetQuickLookThumbnail(input),
-  quickLookThumbnailCacheKey: () => 'thumbnail-key',
-}));
+jest.mock(
+  '@ui/components/file-preview/utils/quick-look-thumbnail-cache/quick-look-thumbnail-cache.ios',
+  () => ({
+    getQuickLookThumbnail: (input: unknown) => mockGetQuickLookThumbnail(input),
+    quickLookThumbnailCacheKey: () => 'thumbnail-key',
+  }),
+);
 
 const file: FilePreviewFile = {
   displayName: 'brief.pdf',

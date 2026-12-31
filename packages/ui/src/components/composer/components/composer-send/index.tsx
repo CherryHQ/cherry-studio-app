@@ -1,5 +1,13 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
+import type { ComposerSendProps } from '@ui/components/composer/composer.types';
+import {
+  ComposerActionsContext,
+  ComposerSeparateStopContext,
+} from '@ui/components/composer/hooks/use-composer-context';
+import { useLiveReducedMotion } from '@ui/motion-preferences';
+import { spring } from '@ui/motion/tokens';
+import { cn } from '@ui/utils/cn';
 import { use, useLayoutEffect, useRef } from 'react';
 import Animated, {
   ReduceMotion,
@@ -8,14 +16,6 @@ import Animated, {
   withSpring,
 } from 'react-native-reanimated';
 
-import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { spring } from '../../../../motion/tokens';
-import { cn } from '../../../../utils/cn';
-import type { ComposerSendProps } from '../../composer.types';
-import {
-  ComposerActionsContext,
-  ComposerSeparateStopContext,
-} from '../../hooks/use-composer-context';
 import { ComposerAction } from '../composer-action';
 
 // Pin the first visible action right so the two buttons stay together.

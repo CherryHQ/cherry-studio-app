@@ -9,17 +9,17 @@ const mockUsePanelClip = jest.fn(() => ({ opacity: 1, transform: [] }));
 const mockReactions: (() => void)[] = [];
 
 jest.mock('@cherrystudio/app-icons/icons/box', () => () => null);
-jest.mock('../../../haptics', () => ({ haptics: { light: jest.fn() } }));
-jest.mock('../../../motion/use-breathing-opacity', () => ({
+jest.mock('@ui/haptics', () => ({ haptics: { light: jest.fn() } }));
+jest.mock('@ui/motion/use-breathing-opacity', () => ({
   useBreathingOpacity: () => ({ get: () => 1 }),
 }));
-jest.mock('../../background-press', () => ({
+jest.mock('@ui/components/background-press', () => ({
   BackgroundPressExclusion: ({ children }: { children?: unknown }) => children,
 }));
-jest.mock('../../surface', () => ({
+jest.mock('@ui/components/surface', () => ({
   Surface: ({ children }: { children?: unknown }) => children,
 }));
-jest.mock('../../typography/glyph', () => ({ Glyph: () => null }));
+jest.mock('@ui/components/typography/glyph', () => ({ Glyph: () => null }));
 jest.mock('../use-panel-clip', () => ({
   usePanelClip: () => mockUsePanelClip(),
 }));
