@@ -22,7 +22,12 @@ import {
   RuntimePluginPinSchema,
   type RuntimeAsset,
 } from './catalog';
-import { getRuntimeDevice, type Installation, type RuntimePluginEngine } from './device';
+import {
+  getRuntimeDevice,
+  type Installation,
+  type RuntimePluginEngine,
+  type WorkspaceConnection,
+} from './device';
 import { createRuntimeDownloads, type RuntimeDownloadOptions } from './downloads';
 import { ensureProbed, publishInstallation, readInstallation } from './installation';
 import { executeProject, runMountedProject } from './mount';
@@ -41,7 +46,7 @@ export {
 } from './catalog';
 
 export type { ProjectRunner, ProjectResult } from './projects';
-export type { RuntimePluginEngine } from './device';
+export type { RuntimePluginEngine, WorkspaceConnection } from './device';
 
 export function createRuntimePluginsModule(options: {
   getRegion: RuntimeDownloadOptions['getRegion'];
@@ -101,6 +106,7 @@ export function createRuntimePluginsModule(options: {
     },
   };
   const projects: ProjectRunner = {
+    connections: () => !stopped && device?.engine.connections === true,
     projectFiles: () => !stopped && device?.engine.projectFiles === true,
     sharedLinux: () => !stopped && device?.engine.sharedLinux === true,
     supported: () => module.availability().status === 'supported',
@@ -108,8 +114,8 @@ export function createRuntimePluginsModule(options: {
       if (!runtime || stopped) return false;
       return !!(await module.selected(signal));
     },
-    execute: (folderId, job, signal, attachments) =>
-      call(signal, true, (owner) => owner.execute(folderId, job, signal, attachments)),
+    execute: (folderId, job, signal, attachments, connection) =>
+      call(signal, true, (owner) => owner.execute(folderId, job, signal, attachments, connection)),
   };
   return {
     projects,
@@ -604,12 +610,15 @@ export function createRuntimePlugins(
       input: ProjectJob,
       signal: AbortSignal,
       attachments: readonly FileAttachmentFact[] = [],
+      connection?: WorkspaceConnection,
     ) {
       return run(signal, async (linked) => {
         const parsed = ProjectJob.safeParse(input);
         if (!parsed.success || (!folderId && (!engine.sharedLinux || folderId !== null)))
           throw new RuntimePluginError('invalid');
         const job = parsed.data;
+        if (connection && (!engine.connections || job.kind !== 'run'))
+          throw new RuntimePluginError('unavailable');
         foreground(job.kind === 'install' ? job.manager : undefined);
         const release = await writer.acquire(linked);
         try {
@@ -662,9 +671,10 @@ export function createRuntimePlugins(
                   attachments,
                   tools: tools.map(({ id }) => id),
                   job,
+                  connection,
                   signal: linked,
                 })
-              : await executeProject(engine, root, installation, operation, linked);
+              : await executeProject(engine, root, installation, operation, linked, connection);
           if (result.exitCode === 0 && engine.needsSnapshot) scheduleSnapshot();
           return result;
         } finally {

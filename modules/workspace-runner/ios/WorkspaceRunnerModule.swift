@@ -9,6 +9,10 @@ public final class WorkspaceRunnerModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("WorkspaceRunner")
+    Events("onWorkspaceRequest")
+    Function("reply") { (key: String, response: String) in
+      self.worker.reply(key, response)
+    }
 
     Function("configuration") { () -> [String: Any]? in
       WorkspaceSession()?.configuration
@@ -34,7 +38,9 @@ public final class WorkspaceRunnerModule: Module {
       self.worker.launch(id, "probe", installation, nil, promise)
     }
     AsyncFunction("execute") { (id: String, installation: [String: Any], operation: [String: Any], promise: Promise) in
-      self.worker.launch(id, "execute", installation, operation, promise)
+      self.worker.launch(id, "execute", installation, operation, promise) { [weak self] key, request in
+        self?.sendEvent("onWorkspaceRequest", ["id": id, "key": key, "request": request])
+      }
     }
     Function("cancel") { (id: String) in self.worker.cancel(id) }
     Function("releaseWorkspace") { self.worker.release() }
@@ -59,6 +65,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
     let installation: WorkspaceSession.Fields
     let operation: WorkspaceSession.Fields?
     let promise: Promise
+    let send: ((String, String) -> Void)?
   }
 
   private let lock = NSCondition()
@@ -68,11 +75,46 @@ private final class WorkspaceWorker: @unchecked Sendable {
   private var releaseWhenIdle = false
   private var lastRelease: String?
   private var disposed = false
+  private var waitingKey: String?
+  private var answer: String?
+
+  func reply(_ key: String, _ value: String) {
+    lock.lock()
+    defer { lock.unlock() }
+    guard key == waitingKey, answer == nil else { return }
+    answer = value
+    lock.signal()
+  }
+
+  private func exchange(_ job: Request, _ message: String) throws -> String {
+    guard let send = job.send, job.operation?["connection"] != nil else { throw WorkspaceError.invalid }
+    let key = UUID().uuidString
+    lock.lock()
+    waitingKey = key
+    lock.unlock()
+    send(key, message)
+    lock.lock()
+    defer {
+      waitingKey = nil
+      answer = nil
+      lock.unlock()
+    }
+    // The longest SSH command is ten minutes. Bound a lost JS listener as well.
+    let deadline = Date(timeIntervalSinceNow: 660)
+    while answer == nil && !Thread.current.isCancelled {
+      guard lock.wait(until: deadline) else { throw WorkspaceError.unavailable }
+    }
+    guard let value = answer, !Thread.current.isCancelled else { throw WorkspaceError.interrupted }
+    return value
+  }
 
   func cancel(_ id: String) {
     lock.lock()
     defer { lock.unlock() }
-    if request?.id == id { thread?.cancel() } else { cancelledBeforeStart = id }
+    if request?.id == id {
+      thread?.cancel()
+      lock.signal()
+    } else { cancelledBeforeStart = id }
   }
 
   func release(dispose: Bool = false, reason: String = "explicit") {
@@ -91,7 +133,8 @@ private final class WorkspaceWorker: @unchecked Sendable {
   }
 
   func launch(_ id: String, _ mode: String, _ installation: WorkspaceSession.Fields,
-              _ operation: WorkspaceSession.Fields?, _ promise: Promise) {
+              _ operation: WorkspaceSession.Fields?, _ promise: Promise,
+              send: ((String, String) -> Void)? = nil) {
     lock.lock()
     guard request == nil, !disposed, cancelledBeforeStart != id else {
       lock.unlock()
@@ -100,7 +143,7 @@ private final class WorkspaceWorker: @unchecked Sendable {
     }
     cancelledBeforeStart = nil
     request = Request(
-      id: id, mode: mode, installation: installation, operation: operation, promise: promise)
+      id: id, mode: mode, installation: installation, operation: operation, promise: promise, send: send)
     if thread == nil {
       let worker = Thread { self.serve() }
       worker.name = "WorkspaceRunner"
@@ -147,7 +190,9 @@ private final class WorkspaceWorker: @unchecked Sendable {
         Result { () throws -> Any? in
           if session == nil { session = WorkspaceSession() }
           guard !Thread.current.isCancelled, let session else { throw WorkspaceError.unavailable }
-          let value = try session.run(job.mode, job.installation, job.operation)
+          let value = try session.run(job.mode, job.installation, job.operation) {
+            try self.exchange(job, $0)
+          }
           if let restart, var output = value as? WorkspaceSession.Fields,
              var lifecycle = output["lifecycle"] as? WorkspaceSession.Fields,
              lifecycle["kernel"] as? String != "resumed" {

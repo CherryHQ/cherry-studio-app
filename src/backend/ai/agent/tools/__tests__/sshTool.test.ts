@@ -6,6 +6,7 @@ import {
   previewSshOutput,
   type SshToolAccess,
 } from '../ssh/terminal';
+import { connectWorkspace } from '../workspace/connections';
 
 const target: SshTarget = {
   selectionId: 'selection',
@@ -166,5 +167,36 @@ test('preserves the output tail and excludes diagnostics from model results', as
     target,
     expect.objectContaining({ timeout_seconds: 300 }),
     expect.any(AbortSignal),
+  );
+});
+
+test('a Linux request uses the same selected SSH target, command validation and bounded output', async () => {
+  const tool = createSshTool(ssh, 'conversation', target);
+  const op = call({});
+  const send = async (args: object) => {
+    const link = connectWorkspace(
+      { name: 'ssh_execute', input: JSON.stringify(args) },
+      tool,
+      op,
+      undefined,
+      [],
+    );
+    const response = await link!.request('GET', '/call', new Uint8Array(), op.signal);
+    return JSON.parse(new TextDecoder().decode(response.body));
+  };
+  expect(await send({ ...input, target: 'other@elsewhere:22' })).toMatchObject({
+    error: 'invalid-input',
+  });
+  expect(ssh.executeForAgent).not.toHaveBeenCalled();
+  expect(await send({ command: 'pwd' })).toMatchObject({
+    state: 'unknown',
+    truncated: true,
+    target: input.target,
+  });
+  expect(ssh.executeForAgent).toHaveBeenCalledWith(
+    'conversation',
+    target,
+    expect.objectContaining({ command: 'pwd', cwd: '/srv/project' }),
+    op.signal,
   );
 });

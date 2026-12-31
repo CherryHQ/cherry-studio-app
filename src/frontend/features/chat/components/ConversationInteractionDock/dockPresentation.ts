@@ -207,17 +207,30 @@ export function summarizeToolApproval(
       record.args.every((arg) => typeof arg === 'string')
     ) {
       const name = record.action === 'run' ? [] : [record.action, 'install'];
+      const connection = record.connection;
+      const target =
+        connection && typeof connection === 'object' && 'name' in connection
+          ? [
+              record.destination,
+              connection.name,
+              'input' in connection ? connection.input : undefined,
+            ]
+              .filter((entry) => typeof entry === 'string')
+              .join(' · ')
+          : undefined;
       return {
         kind: 'code',
         title,
         hasDetails: true,
-        text: [...name, ...record.args]
-          .map((arg) =>
-            typeof arg === 'string' && /^[a-zA-Z0-9_@./:+-]+$/.test(arg)
-              ? arg
-              : JSON.stringify(arg),
-          )
-          .join(' '),
+        text:
+          (target ? target + '\n' : '') +
+          [...name, ...record.args]
+            .map((arg) =>
+              typeof arg === 'string' && /^[a-zA-Z0-9_@./:+-]+$/.test(arg)
+                ? arg
+                : JSON.stringify(arg),
+            )
+            .join(' '),
       };
     }
     if (typeof record.command === 'string' && record.command.trim()) {

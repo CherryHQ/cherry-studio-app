@@ -66,8 +66,24 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   let response = '';
   let started = false;
   let checkpoint;
+  let pending;
+  scope.workspaceReply = (value) => {
+    if (!pending) throw new Error('No pending request');
+    const { resolve } = pending;
+    pending = undefined;
+    resolve(value);
+  };
   function start(request, key) {
     checkpoint = undefined;
+    if (request.operation?.kind === 'run' && request.operation.connection) {
+      network.bind(
+        (message) =>
+          new Promise((resolve, reject) => {
+            if (pending) reject(new Error('Busy'));
+            else pending = { message, resolve };
+          }),
+      );
+    }
     const signal = new AbortController().signal;
     let stage = 'boot';
     if (key) session.key = key;
@@ -104,6 +120,7 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
   };
   scope.workspaceTick = () => {
     if (!response) scope.workspaceTimers();
+    if (pending) return '@' + pending.message;
     const value = response;
     response = '';
     return value;

@@ -1,3 +1,4 @@
+export { createGithubGitConnection } from './transport/githubGit';
 export { createBuiltInMcpClient } from './transport/createBuiltInMcpClient';
 export { createPluginsModule } from './createPluginsModule';
 export {

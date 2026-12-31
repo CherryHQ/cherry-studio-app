@@ -1167,6 +1167,7 @@ describe('turn preparation', () => {
     const plan = await prepareTurn(harness.dependencies, input, new AbortController().signal);
 
     expect(harness.getSystemTools).toHaveBeenCalledWith({
+      workspaceTargets: new Map(),
       workspaceFolderId: null,
       sessionId: SESSION_ID,
       agentId: AGENT.id,

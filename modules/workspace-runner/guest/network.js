@@ -1,3 +1,5 @@
+import { address, connectionSocket } from './connection.js';
+
 // The guest TCP stack uses IPv4 destinations. Validate the resolved address on every connect,
 // including numeric targets, then dial that exact address without another DNS lookup.
 function tcpDestination(host) {
@@ -14,7 +16,11 @@ function tcpDestination(host) {
 
 export function linuxNetwork(io) {
   const connections = new Set();
+  let exchange;
   return {
+    bind(handler) {
+      exchange = handler;
+    },
     async lookup(name) {
       const host = name.toLowerCase().replace(/\.$/, '');
       if (!host || host === 'localhost' || host.endsWith('.localhost') || host.includes('\0'))
@@ -22,6 +28,11 @@ export function linuxNetwork(io) {
       return io.lookup(host).split(',').filter(tcpDestination);
     },
     connect({ host, port }, events) {
+      if (host === address) {
+        if (port === 80 && exchange) return connectionSocket(events, exchange, connections);
+        queueMicrotask(() => events.onClose(new Error('No Cherry connection')));
+        return { write() {}, pause() {}, resume() {}, end() {}, destroy() {}, buffered: 0 };
+      }
       let socket;
       let paused = false;
       let timer;
@@ -81,6 +92,7 @@ export function linuxNetwork(io) {
       };
     },
     close() {
+      exchange = undefined;
       for (const destroy of connections) destroy();
     },
   };

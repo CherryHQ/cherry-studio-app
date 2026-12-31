@@ -21,6 +21,14 @@ import { McpRuntimeService } from '../McpRuntimeService';
 import { createMcpConnectionKey } from '../mcpToolCatalogStore';
 
 jest.mock('@/backend/services/builtInMcp', () => ({
+  createGithubGitConnection: (
+    _repo: string,
+    _push: boolean,
+    _auth: unknown,
+    resolve: (tool: string) => Promise<string>,
+  ) => ({
+    request: () => resolve('get_file_contents'),
+  }),
   PluginAuthorizationManager: jest.requireActual(
     '@/backend/services/builtInMcp/authorization/PluginAuthorizationManager',
   ).PluginAuthorizationManager,
@@ -1339,6 +1347,40 @@ describe('built-in plugin identities', () => {
       service.invalidateServer(server.id);
     },
   );
+
+  it('rechecks the exact GitHub server, enabled tool and account on every Git request', async () => {
+    mockCreateMCPClient.mockResolvedValue(makeClient(makeRawTools(['get_file_contents'])));
+    const server: McpServer = {
+      ...makeServer(),
+      origin: 'builtin',
+      endpointUrl: null,
+      headers: undefined,
+      builtinId: 'github',
+      authorizationId: 'grant-1',
+    };
+    const { service } = makeService([server]);
+    const [descriptor] = await service.listExecutableToolDescriptors(server.id);
+    const connection = service.githubConnection(
+      server.id,
+      descriptor!.executionSettingsKey!,
+      'org/game',
+      false,
+    );
+    const request = () =>
+      connection.request(
+        'GET',
+        '/org/game.git/info/refs?service=git-upload-pack',
+        new Uint8Array(),
+        new AbortController().signal,
+      );
+    await expect(request()).resolves.toBe('grant-1');
+    server.disabledTools = ['get_file_contents'];
+    await expect(request()).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
+    server.disabledTools = [];
+    server.authorizationId = 'grant-2';
+    await expect(request()).rejects.toMatchObject({ code: 'mcp_tool_unavailable' });
+    service.invalidateServer(server.id);
+  });
 
   it('uses the grant-bound cloud client and rejects a frozen catalog after grant rotation', async () => {
     const client = makeClient(makeRawTools(['search_repositories']));

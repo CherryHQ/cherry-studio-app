@@ -341,6 +341,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
       }
       if (
         isFailureGroupBlocked(tool.failureGroup, failedGroups) ||
+        isFailureGroupBlocked(tool.connectionTarget?.(input)?.failureGroup, failedGroups) ||
         isFailureGroupBlocked(template.failureGroup, failedGroups)
       )
         throw new Error('This tool group stopped after an earlier failure.');
@@ -931,17 +932,17 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
             }
             return { block: TOOL_SETTINGS_CHANGED_MESSAGE };
           }
+          const input = RuntimeJsonValueSchema.parse(call.arguments);
+          const connection = target.connectionTarget?.(input);
           if (
+            isFailureGroupBlocked(connection?.failureGroup, failedGroups) ||
             isFailureGroupBlocked(target.failureGroup, failedGroups) ||
             isFailureGroupBlocked(template.failureGroup, failedGroups)
           )
             return { block: 'This tool group stopped after an earlier failure.' };
-          if (
-            target.requiredInstructions &&
-            !(await hasToolInstructions(target.requiredInstructions.key, api, context))
-          )
-            return { block: target.requiredInstructions.refusal };
-          const input = RuntimeJsonValueSchema.parse(call.arguments);
+          const instructions = target.requiredInstructions ?? connection?.requiredInstructions;
+          if (instructions && !(await hasToolInstructions(instructions.key, api, context)))
+            return { block: instructions.refusal };
           const approval = resolveCallApproval(target, input, resolvedTurnId);
           if (typeof approval === 'object') {
             await clearPendingItem();

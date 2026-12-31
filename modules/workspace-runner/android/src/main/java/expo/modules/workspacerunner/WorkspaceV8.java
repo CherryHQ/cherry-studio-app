@@ -26,6 +26,13 @@ public final class WorkspaceV8 implements AutoCloseable {
   private Bridge bridge;
   private String host;
 
+  @FunctionalInterface
+  public interface Exchange {
+    String respond(String request) throws Exception;
+  }
+  // Assigned for the current command only on the worker, never stored in the guest.
+  public Exchange exchange;
+
   public synchronized void cancel() {
     if (current != null) current.terminateExecution();
   }
@@ -66,12 +73,15 @@ public final class WorkspaceV8 implements AutoCloseable {
     }
   }
 
-  private static String waitForResult(V8Runtime runtime) throws Exception {
+  private String waitForResult(V8Runtime runtime) throws Exception {
     V8ValueGlobalObject global = runtime.getGlobalObject();
     while (!Thread.currentThread().isInterrupted()) {
       String value = global.invokeString("workspaceTick");
       if (value == null) throw new IOException("Missing workspace response");
-      if (!value.isEmpty()) return value;
+      if (value.startsWith("@")) {
+        if (exchange == null) throw new IOException("No active connection");
+        global.invokeVoid("workspaceReply", exchange.respond(value.substring(1)));
+      } else if (!value.isEmpty()) return value;
       runtime.await(V8AwaitMode.RunNoWait);
       Thread.sleep(1);
     }

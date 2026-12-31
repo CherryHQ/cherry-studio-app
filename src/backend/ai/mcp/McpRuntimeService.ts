@@ -18,6 +18,7 @@ import { denyUnless } from '@/backend/data/services/managedResources';
 import { mcpServerService } from '@/backend/data/services/mcpServer';
 import {
   createBuiltInMcpClient,
+  createGithubGitConnection,
   getBuiltInMcpToolEffect,
   PluginAuthorizationManager,
   isBuiltInMcpToolAllowed,
@@ -771,6 +772,26 @@ export class McpRuntimeService extends BaseService implements McpModule {
           },
         ];
       });
+  }
+
+  githubConnection(serverId: string, binding: string, repository: string, push: boolean) {
+    return createGithubGitConnection(repository, push, this.pluginAuthorizations, async (tool) => {
+      const server = await mcpServerService.getById(serverId);
+      const state = this.runtimeStates.get(serverId);
+      if (
+        !state ||
+        !server.isEnabled ||
+        server.origin !== 'builtin' ||
+        server.builtinId !== 'github' ||
+        !server.authorizationId ||
+        server.disabledTools.includes(tool) ||
+        !isSameMcpConnectionConfig(state.connectionConfig, toMcpConnectionConfig(server)) ||
+        (await this.getConnectionKey(state)) !== binding ||
+        !this.isCurrentState(state)
+      )
+        throw unavailableToolError();
+      return server.authorizationId;
+    });
   }
 
   /** Adapt an already selected catalog without reading Agent bindings or injecting the Host. */

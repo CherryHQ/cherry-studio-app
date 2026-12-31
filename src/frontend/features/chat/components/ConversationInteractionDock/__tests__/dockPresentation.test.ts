@@ -178,6 +178,21 @@ describe('dockPresentation', () => {
       toolName: 'run_workspace',
       input: { projectName: 'Game', action: 'run', args: ['node', 'build game.mjs'] },
     };
+    expect(
+      summarizeToolApproval(
+        {
+          ...request,
+          input: {
+            ...request.input,
+            destination: 'SSH · user@server:22',
+            connection: { name: 'ssh_execute', input: '{"command":"pwd"}' },
+          },
+        },
+        identityT,
+      ),
+    ).toMatchObject({
+      text: 'SSH · user@server:22 · ssh_execute · {"command":"pwd"}\nnode "build game.mjs"',
+    });
     expect(formatCollapsedToolApprovalTitle(request, identityT)).toMatch(/^Game · /);
     expect(summarizeToolApproval(request, identityT)).toMatchObject({
       kind: 'code',

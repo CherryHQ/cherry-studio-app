@@ -166,7 +166,8 @@ final class WorkspaceSession {
     return handle
   }
 
-  func run(_ mode: String, _ installation: Fields, _ operation: Fields?) throws -> Any? {
+  func run(_ mode: String, _ installation: Fields, _ operation: Fields?,
+           exchangeRequest: (String) throws -> String) throws -> Any? {
     var operation = operation
     var retainContext = false
     defer {
@@ -275,7 +276,7 @@ final class WorkspaceSession {
     let transport = idle?.transport ?? WorkspaceTransport()
     defer { transport.close() }
     let js = try start(request, host: hash, reuse: reuse, transport: transport)
-    let result = try waitForResult(js)
+    let result = try waitForResult(js, exchangeRequest)
     if reuse, result["error"] as? String == "operation", let message = result["message"] as? String {
       return ["exitCode": NSNull(), "stdout": "", "stderr": message, "changes": [Fields]()] as Fields
     }
@@ -431,13 +432,22 @@ final class WorkspaceSession {
     if let context = idle?.context { JSGarbageCollect(context.jsGlobalContextRef) }
   }
 
-  private func waitForResult(_ js: JSContext) throws -> Fields {
+  private func waitForResult(_ js: JSContext, _ exchangeRequest: (String) throws -> String) throws -> Fields {
     guard let tick = js.objectForKeyedSubscript("workspaceTick"), !tick.isUndefined
     else { throw WorkspaceError.engine }
     var nextCollection: TimeInterval = 0
     while !Thread.current.isCancelled {
       let response = autoreleasepool { tick.call(withArguments: [])?.toString() }
       guard js.exception == nil, let response else { throw WorkspaceError.engine }
+      if response.first == "@" {
+        guard let reply = js.objectForKeyedSubscript("workspaceReply"), !reply.isUndefined else {
+          throw WorkspaceError.engine
+        }
+        let value = try exchangeRequest(String(response.dropFirst()))
+        reply.call(withArguments: [value])
+        guard js.exception == nil else { throw WorkspaceError.engine }
+        continue
+      }
       if !response.isEmpty {
         guard let data = response.data(using: .utf8), let result = try JSONSerialization.jsonObject(with: data) as? Fields else {
           throw WorkspaceError.engine

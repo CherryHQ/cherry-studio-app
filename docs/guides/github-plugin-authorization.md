@@ -1,9 +1,26 @@
 # GitHub Plugin Authorization
 
 Cherry uses a publisher-owned **OAuth App** registered on GitHub. The mobile client signs the user
-in, obtains a user access token, and supplies it to GitHub's official hosted MCP service. GitHub
-operations run through MCP. Users do not register an application, install a GitHub App, or select
-an installation's repositories in Cherry.
+in, obtains a user access token, and supplies it to GitHub's official hosted MCP service. The same
+grant can authorize a selected repository in the mobile Linux workspace. Users do not register
+an application, install a GitHub App, or select an installation's repositories in Cherry.
+
+## Git in the Linux workspace
+
+A connected `run_workspace` command reuses the active GitHub grant for one repository.
+The Agent needs the enabled GitHub `get_file_contents` tool for reads and `push_files` for pushes.
+A requested repository creation goes through the plugin's `create_repository` tool when available.
+Direct Git pushes preserve commit IDs. The temporary Git URL rewrite accepts GitHub HTTPS,
+`git@github.com:` and `ssh://git@github.com/` remotes. Git may print a virtual HTTP URL during
+that command. The saved remote remains unchanged.
+
+The app rebuilds Git smart HTTP requests to `https://github.com`, rechecks the grant and tool,
+and supplies authentication only on that request. The guest cannot select a redirect, forward
+headers, read the access token, or log in arbitrary GitHub CLI programs. Repository access follows
+the current credential. Each buffered HTTP request or response is bounded to 16 MiB to limit
+binary copies through the mobile runtimes. Use shallow clones when appropriate. Large packs,
+Git LFS and additional submodule repositories require separate handling. An uncertain write
+requires checking upstream state before any retry.
 
 ## Publisher Configuration
 
