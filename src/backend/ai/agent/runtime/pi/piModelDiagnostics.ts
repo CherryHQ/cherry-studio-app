@@ -5,7 +5,7 @@ import { getCurrentTools } from '@earendil-works/pi-ai/utils/transcript';
 
 import type { PiCompactionDecision } from '@/backend/utils/diagnosticTrace';
 import { normalizeAiError } from '@/backend/utils/normalizeAiError';
-import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
+import { classifyAiFailure } from '@/shared/utils/aiFailure';
 import { diagnosticModelIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import {
   diagnosticResponsesRequestOption,
@@ -25,16 +25,19 @@ export function piModelErrorAttributes(
   error: unknown,
   stage: PiModelFailureStage,
 ): TraceAttributes {
+  const classification = classifyAiFailure(normalizeAiError(error));
   return {
     ...traceErrorAttributes(error),
     'error.stage': stage,
-    'error.category': classifyAiFailureReason(normalizeAiError(error)),
+    'error.category': classification.reason,
+    'error.category_signal': classification.signal,
   };
 }
 
 export function piModelTerminalErrorAttributes(message: AssistantMessage): TraceAttributes {
   const error = readPiTerminalError(message);
   if (!error) return {};
+  const classification = classifyAiFailure(error);
   return {
     ...traceErrorAttributes({
       name: error.name,
@@ -46,7 +49,8 @@ export function piModelTerminalErrorAttributes(message: AssistantMessage): Trace
       origin: 'provider',
     }),
     'error.stage': 'stream',
-    'error.category': classifyAiFailureReason(error),
+    'error.category': classification.reason,
+    'error.category_signal': classification.signal,
     'error.retry_scope': 'automatic',
   };
 }

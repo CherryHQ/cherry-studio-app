@@ -66,6 +66,42 @@ export function readKnownAiFinishReason(value: unknown): string | undefined {
   return typeof value === 'string' && KNOWN_FINISH_REASONS.has(value) ? value : undefined;
 }
 
+export const AI_FAILURE_CLASSIFICATION_SIGNALS = [
+  'attachment_limit',
+  'stage',
+  'code',
+  'finish_reason',
+  'provider_code',
+  'cloud_code',
+  'status_code',
+  'keyword',
+  'rate_limit',
+  'request_size',
+  'error_name',
+  'provider_param',
+  'fallback_code',
+  'unknown',
+] as const;
+
+export type AiFailureClassificationSignal = (typeof AI_FAILURE_CLASSIFICATION_SIGNALS)[number];
+
+export type AiFailureClassification = {
+  reason: AiFailureReason;
+  signal: AiFailureClassificationSignal;
+};
+
+const AI_FAILURE_CLASSIFICATION_SIGNAL_SET: ReadonlySet<string> = new Set(
+  AI_FAILURE_CLASSIFICATION_SIGNALS,
+);
+
+export function readAiFailureClassificationSignal(
+  value: unknown,
+): AiFailureClassificationSignal | undefined {
+  return typeof value === 'string' && AI_FAILURE_CLASSIFICATION_SIGNAL_SET.has(value)
+    ? (value as AiFailureClassificationSignal)
+    : undefined;
+}
+
 const REQUEST_SIZE_CODES = {
   context_length_exceeded: 'context_length',
   input_too_long: 'context_length',
@@ -359,24 +395,28 @@ export function createModelPullFailure(input: AiFailureInput): ModelPullFailure 
 }
 
 /**
- * Stable product classification derived from allowlisted failure facts.
+ * Stable product classification derived from allowlisted failure facts, plus the
+ * closed rule signal that produced it for privacy-safe diagnostic tracing.
  * Specific source codes win; generic `forbidden`, `permission_denied`, and
  * rate-limit codes still yield to more precise region, authentication, model,
  * or quota evidence in the payload.
  */
-export function classifyAiFailureReason(
+export function classifyAiFailure(
   input: AiFailureFacts,
   target: 'model' | 'catalog' = 'model',
-): AiFailureReason {
+): AiFailureClassification {
   const facts = input.context ? { ...input, ...input.context } : input;
   const rejection = readAiRequestRejection(facts);
-  if (rejection.isOversizedAttachment) return 'payload_too_large';
+  if (rejection.isOversizedAttachment)
+    return { reason: 'payload_too_large', signal: 'attachment_limit' };
   const code = facts.code?.trim().toLowerCase();
-  if (facts.stage === 'download') return code === 'invalid_response' ? 'parse' : 'network';
-  if (facts.stage === 'poll' && facts.statusCode === 404) return 'unknown';
+  if (facts.stage === 'download')
+    return { reason: code === 'invalid_response' ? 'parse' : 'network', signal: 'stage' };
+  if (facts.stage === 'poll' && facts.statusCode === 404)
+    return { reason: 'unknown', signal: 'stage' };
   const codeReason = reasonForCode(CODE_REASONS, code);
   if (code && codeReason && code !== 'forbidden' && !REFINABLE_PROVIDER_CODES.has(code)) {
-    return codeReason;
+    return { reason: codeReason, signal: 'code' };
   }
 
   const finishReason = facts.finishReason?.trim().toLowerCase();
@@ -395,18 +435,20 @@ export function classifyAiFailureReason(
       'image_recitation',
     ].includes(finishReason)
   ) {
-    return 'content_filter';
+    return { reason: 'content_filter', signal: 'finish_reason' };
   }
 
   const { provider, statusCode: resolvedStatusCode } = rejection;
   const providerReason = providerCodeReason(provider, CODE_REASONS, REFINABLE_PROVIDER_CODES);
-  if (providerReason) return providerReason;
+  if (providerReason) return { reason: providerReason, signal: 'provider_code' };
   const text = [facts.name, rejection.text, provider.providerCode, provider.providerType]
     .filter(Boolean)
     .join('\n')
     .toLowerCase();
   const cloudCode = CLOUD_ERROR_CODE_PATTERN.exec(text)?.[0];
-  if (cloudCode && CODE_REASONS[cloudCode]) return CODE_REASONS[cloudCode];
+  if (cloudCode && CODE_REASONS[cloudCode]) {
+    return { reason: CODE_REASONS[cloudCode], signal: 'cloud_code' };
+  }
 
   if (
     includesAny(text, [
@@ -420,7 +462,7 @@ export function classifyAiFailureReason(
       'not available in your territory',
     ])
   ) {
-    return 'region';
+    return { reason: 'region', signal: 'keyword' };
   }
 
   if (
@@ -436,10 +478,10 @@ export function classifyAiFailureReason(
       'incorrect api key',
     ])
   ) {
-    return 'auth';
+    return { reason: 'auth', signal: resolvedStatusCode === 401 ? 'status_code' : 'keyword' };
   }
   if (target === 'catalog' && isUnavailableCatalogEndpoint(facts.statusCode))
-    return 'provider_unavailable';
+    return { reason: 'provider_unavailable', signal: 'status_code' };
   if (
     resolvedStatusCode === 404 ||
     includesAny(text, [
@@ -451,7 +493,10 @@ export function classifyAiFailureReason(
     ]) ||
     (text.includes('model with id') && text.includes('not found'))
   ) {
-    return 'model_not_found';
+    return {
+      reason: 'model_not_found',
+      signal: resolvedStatusCode === 404 ? 'status_code' : 'keyword',
+    };
   }
   if (
     resolvedStatusCode === 402 ||
@@ -469,10 +514,13 @@ export function classifyAiFailureReason(
       '剩余额度',
     ])
   ) {
-    return 'quota';
+    return { reason: 'quota', signal: resolvedStatusCode === 402 ? 'status_code' : 'keyword' };
   }
   if (resolvedStatusCode === 403 || includesAny(text, ['forbidden', 'access denied'])) {
-    return 'permission';
+    return {
+      reason: 'permission',
+      signal: resolvedStatusCode === 403 ? 'status_code' : 'keyword',
+    };
   }
   if (
     (resolvedStatusCode === undefined || resolvedStatusCode === 429 || resolvedStatusCode >= 500) &&
@@ -487,24 +535,25 @@ export function classifyAiFailureReason(
       'too many concurrent requests',
     ])
   ) {
-    return 'provider_unavailable';
+    return { reason: 'provider_unavailable', signal: 'keyword' };
   }
   if (rejection.isRateLimit) {
-    return 'rate_limit';
+    return { reason: 'rate_limit', signal: 'rate_limit' };
   }
   if (resolvedStatusCode === 408 || resolvedStatusCode === 504) {
-    return 'timeout';
+    return { reason: 'timeout', signal: 'status_code' };
   }
   const sizeError = readAiRequestSizeMessage(text, resolvedStatusCode, provider.parameter);
-  if (sizeError) return sizeError;
+  if (sizeError) return { reason: sizeError, signal: 'request_size' };
   // A window mention can explain the failure without proving that a smaller request will fit.
-  if (text.includes('context window')) return 'context_length';
-  if (
-    resolvedStatusCode === 529 ||
-    (resolvedStatusCode !== undefined && resolvedStatusCode >= 500) ||
-    includesAny(text, ['overloaded', 'overload'])
-  ) {
-    return 'provider_unavailable';
+  if (text.includes('context window')) return { reason: 'context_length', signal: 'keyword' };
+  const isServerStatus =
+    resolvedStatusCode === 529 || (resolvedStatusCode !== undefined && resolvedStatusCode >= 500);
+  if (isServerStatus || includesAny(text, ['overloaded', 'overload'])) {
+    return {
+      reason: 'provider_unavailable',
+      signal: isServerStatus ? 'status_code' : 'keyword',
+    };
   }
   if (
     includesAny(text, [
@@ -519,7 +568,7 @@ export function classifyAiFailureReason(
     ]) ||
     text.startsWith('mcp:')
   ) {
-    return 'mcp';
+    return { reason: 'mcp', signal: 'keyword' };
   }
   if (
     includesAny(text, [
@@ -532,7 +581,7 @@ export function classifyAiFailureReason(
       'premature close',
     ])
   ) {
-    return 'stream_interrupted';
+    return { reason: 'stream_interrupted', signal: 'keyword' };
   }
   if (
     includesAny(text, [
@@ -543,7 +592,7 @@ export function classifyAiFailureReason(
       'unable_to_verify_leaf_signature',
     ])
   ) {
-    return 'proxy_tls';
+    return { reason: 'proxy_tls', signal: 'keyword' };
   }
   if (
     includesAny(text, [
@@ -557,15 +606,17 @@ export function classifyAiFailureReason(
       'connection error',
     ])
   ) {
-    return 'network';
+    return { reason: 'network', signal: 'keyword' };
   }
   if (text.includes('timeout') || text.includes('timed out')) {
-    return 'timeout';
+    return { reason: 'timeout', signal: 'keyword' };
   }
-  if (
+  const isParseErrorName =
     facts.name === 'AI_TypeValidationError' ||
     facts.name === 'AI_JSONParseError' ||
-    facts.name === 'AI_NoResponseBodyError' ||
+    facts.name === 'AI_NoResponseBodyError';
+  if (
+    isParseErrorName ||
     includesAny(text, [
       'unexpected token',
       'invalid response',
@@ -576,16 +627,24 @@ export function classifyAiFailureReason(
       'malformed json',
     ])
   ) {
-    return 'parse';
+    return { reason: 'parse', signal: isParseErrorName ? 'error_name' : 'keyword' };
   }
   if (provider.parameter && (resolvedStatusCode === 400 || resolvedStatusCode === 422)) {
-    return 'invalid_input';
+    return { reason: 'invalid_input', signal: 'provider_param' };
   }
-  return (
+  const fallbackReason =
     reasonForCode(FALLBACK_CODE_REASONS, code) ??
     (code && code !== 'forbidden' ? reasonForCode(CODE_REASONS, code) : undefined) ??
     providerCodeReason(provider, CODE_REASONS) ??
-    providerCodeReason(provider, FALLBACK_CODE_REASONS) ??
-    'unknown'
-  );
+    providerCodeReason(provider, FALLBACK_CODE_REASONS);
+  return fallbackReason
+    ? { reason: fallbackReason, signal: 'fallback_code' }
+    : { reason: 'unknown', signal: 'unknown' };
+}
+
+export function classifyAiFailureReason(
+  input: AiFailureFacts,
+  target: 'model' | 'catalog' = 'model',
+): AiFailureReason {
+  return classifyAiFailure(input, target).reason;
 }

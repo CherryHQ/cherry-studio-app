@@ -473,6 +473,7 @@ test('preserves request budgets and failure facts together through capture and a
     'error.retry_scope': 'automatic',
     'error.stage': 'stream',
     'error.category': 'unknown',
+    'error.category_signal': 'keyword',
     'http.status_code': 400,
   });
   const persisted = { ...trace, name: 'pi.generate_content', attributes };
@@ -484,9 +485,13 @@ test('preserves request budgets and failure facts together through capture and a
     'cherry.gateway.request_id': '0123456789abcdef0123456789abcdef',
     'cherry.usage.request_id': '12345678-1234-4abc-8def-123456789012',
     'error.provider.code': 'unsupported_parameter',
+    'error.category_signal': 'keyword',
     'http.status_code': 400,
     'error.retry_scope': 'automatic',
   });
+  expect(sanitizeTraceAttributes({ 'error.category_signal': 'Bearer private' })).not.toHaveProperty(
+    ['error.category_signal'],
+  );
   expect(exported?.attributes).not.toHaveProperty(['trace.attributes_truncated']);
 });
 

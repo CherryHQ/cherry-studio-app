@@ -17,7 +17,10 @@ import {
   readProviderAccountErrorDiagnostic,
 } from '@/shared/contracts/providerAccounts';
 import type { TraceContext, TraceSpanStatus } from '@/shared/data/types/trace';
-import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
+import {
+  readAiFailureClassificationSignal,
+  readKnownAiFinishReason,
+} from '@/shared/utils/aiFailure';
 import {
   diagnosticErrorCode,
   diagnosticIdentifier,
@@ -231,6 +234,7 @@ export const TRACE_FIELDS = new Set([
   'error.retryable',
   'error.retry_scope',
   'error.category',
+  'error.category_signal',
   'error.stage',
   'http.status_code',
   'plugin.error.reason',
@@ -318,6 +322,7 @@ export function sanitizeTraceAttributeValue(
     return readTraceByteCount(value);
   if (TRACE_NUMBER_FIELDS.has(key))
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  if (key === 'error.category_signal') return readAiFailureClassificationSignal(value);
   if (key === 'error.product_reason') {
     const reason = AiFailureReasonSchema.safeParse(value);
     return reason.success ? reason.data : undefined;

@@ -1399,7 +1399,10 @@ describe('Pi turn projection', () => {
       });
 
       expect(turn.status).toBe('failed');
-      expect(piModelTerminalErrorAttributes(terminal)['error.category']).toBe('quota');
+      expect(piModelTerminalErrorAttributes(terminal)).toMatchObject({
+        'error.category': 'quota',
+        'error.category_signal': 'code',
+      });
       expect(toAgentErrorView(turn.error!)).toEqual({
         code: 'EXECUTION_FAILED',
         message: terminal.errorMessage,
