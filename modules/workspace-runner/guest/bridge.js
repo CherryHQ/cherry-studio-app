@@ -63,8 +63,13 @@ export async function runGuest(sdk, seed, network, handles, request, signal, ses
         return { stdout: '', stderr: '', exitCode: statuses.every((code) => code === 0) ? 0 : 1 };
       }
       if (mode !== 'execute') throw new Error('Unknown operation');
-      const { stdout, stderr, exitCode } = await executeProject(vm, operation, signal);
-      return { stdout, stderr, exitCode };
+      const { stdout, stderr, exitCode, changes } = await executeProject(
+        vm,
+        operation,
+        signal,
+        handles,
+      );
+      return { stdout, stderr, exitCode, ...(changes ? { changes } : {}) };
     },
     session,
   );

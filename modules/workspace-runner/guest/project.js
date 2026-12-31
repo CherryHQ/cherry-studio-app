@@ -1,14 +1,17 @@
+import { mountDirectory } from './directory.js';
+
 /** One foreground operation. Never interpret a package name or a file as a shell fragment. */
-export async function executeProject(vm, job, signal) {
+export async function executeProject(vm, job, signal, handles) {
   const cwd = '/data/project';
   const options = {
-    cwd,
-    user: 'user',
+    cwd: job.mount ? '/workspace' : cwd,
+    user: job.kind === 'run' && job.root ? 'root' : 'user',
     signal,
     maxBuffer: 131072,
     env: { NODE_PATH: cwd + '/node_modules', PYTHONPATH: cwd + '/python' },
   };
   if (job.kind === 'install') {
+    if (job.mount || job.root) throw new Error('Invalid installer context');
     if (job.manager === 'npm') {
       return vm.exec(
         'npm',
@@ -37,6 +40,20 @@ export async function executeProject(vm, job, signal) {
     );
   }
   if (job.kind !== 'run') throw new Error('Invalid operation');
+  if (job.mount) {
+    if (job.files.length) throw new Error('Conflicting mounts');
+    const { fs, changes } = mountDirectory(job.mount, handles, signal);
+    const mount = await vm.mount('/workspace', fs, { readOnly: !job.mount.writable });
+    let result;
+    try {
+      const [program, ...args] = job.argv;
+      result = await vm.exec(program, args, options);
+    } finally {
+      await mount.unmount();
+    }
+    signal.throwIfAborted();
+    return { ...result, changes: result.exitCode === 0 ? changes() : [] };
+  }
   const files = Object.create(null);
   for (const { name, text } of job.files) {
     if (

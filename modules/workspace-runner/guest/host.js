@@ -7,7 +7,13 @@ function parse(input) {
 
 // Never keep the operation, its file contents or its arguments in the session key.
 function identity({ reuse, mode, operation, installation, systemLength }) {
-  if (!reuse || mode !== 'execute' || operation.kind !== 'run' || !installation.systemDigest)
+  if (
+    !reuse ||
+    mode !== 'execute' ||
+    operation.kind !== 'run' ||
+    operation.root ||
+    !installation.systemDigest
+  )
     return null;
   return JSON.stringify([
     installation.scope,
@@ -31,7 +37,12 @@ export function installWorkspaceHost(sdk, seed, scope = globalThis) {
     close: scope.workspaceClose,
   };
   const network = (manager, registry) => packageNetwork(manager, registry, transport);
-  const handles = { read: scope.workspaceRead, write: scope.workspaceWrite };
+  const handles = {
+    read: scope.workspaceRead,
+    write: scope.workspaceWrite,
+    stage: scope.workspaceStage,
+    resize: scope.workspaceResize,
+  };
   // Native keeps this realm only after it has published the matching journal cursor.
   const session = {};
   let response = '';
