@@ -119,6 +119,8 @@ export class MobileAgentHost extends BaseService implements AgentProtocol {
     this.host.steerQueuedInput(input);
   cancelSubmission: AgentProtocol['cancelSubmission'] = (input) =>
     this.host.cancelSubmission(input);
+  pendingServiceApproval: DurableAgentHost['pendingServiceApproval'] = (...args) =>
+    this.host.pendingServiceApproval(...args);
   respondApproval: AgentProtocol['respondApproval'] = (input) => this.host.respondApproval(input);
   respondQuestion: AgentProtocol['respondQuestion'] = (input) => this.host.respondQuestion(input);
   observeSession = (sessionId: string, listener: (event: AgentEvent) => void) =>

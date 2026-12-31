@@ -82,8 +82,14 @@ jest.mock('../../../runtime/localConversationView', () => ({
   createLocalConversationProjector: () => ({ snapshot: (value: ConversationSnapshot) => value }),
 }));
 
+const mockSetup = { inspect: jest.fn(), configureProvider: jest.fn() };
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useFocusEffect: (fn: () => void) => jest.requireActual('react').useEffect(fn, [fn]),
+}));
 jest.mock('@/frontend/data', () => ({
-  useBackendModule: () => ({ availability: mockRuntimeAvailability }),
+  useBackendModule: (key: string) =>
+    key === 'runtimePlugins' ? { availability: mockRuntimeAvailability } : mockSetup,
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
@@ -150,6 +156,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         ),
     },
     Slider: 'Slider',
+    TextField: Object.assign(View, { Label: Text }),
     Input: jest.requireActual('react-native').TextInput,
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
       createElement(Pressable, {
@@ -334,6 +341,91 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = undefined!;
   queryClient.clear();
+});
+
+function connectionFixture() {
+  const test = fixture();
+  test.update({
+    ...test.snapshot,
+    interactions: [
+      {
+        ...test.snapshot.interactions[0],
+        title: 'Connection',
+        toolName: 'service_connect',
+        localServiceSetup: true,
+        input: {
+          kind: 'inline',
+          value: {
+            kind: 'json',
+            complete: true,
+            value: {
+              sessionId: 'session-1',
+              profileId: 'local',
+              kind: 'provider',
+              name: 'DeepSeek',
+              target: 'deepseek',
+              destination: 'https://api.deepseek.com',
+            },
+          },
+        },
+      },
+    ],
+  });
+  return test;
+}
+
+it('submits private input once to the local service and only the decision to the conversation', async () => {
+  mockSetup.inspect
+    .mockResolvedValueOnce({ type: 'provider', key: true, signIn: false })
+    .mockResolvedValue({ type: 'ready' });
+  const test = connectionFixture();
+  await renderHost(test);
+  const value = 'private-canary';
+  expect(queryByTestID('tool-approval-approve')).toHaveLength(0);
+  expect(findByTestID('service-setup-private').props.type).toBe('password');
+  await act(async () => findByTestID('service-setup-private').props.onChangeText(value));
+  await act(async () => {
+    const submit = findPressableByTestID('service-setup-submit').props.onPress;
+    submit();
+    submit();
+    await settle();
+  });
+  expect(mockSetup.configureProvider).toHaveBeenCalledTimes(1);
+  expect(mockSetup.configureProvider).toHaveBeenCalledWith(
+    expect.objectContaining({ approvalId: 'decision' }),
+    expect.anything(),
+    value,
+  );
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(
+    JSON.stringify([test.snapshot, test.respond.mock.calls, mockToast.mock.calls]),
+  ).not.toContain(value);
+});
+it('recovers a completed connection without asking for another credential or a second approval', async () => {
+  mockSetup.inspect.mockResolvedValue({ type: 'ready' });
+  const test = connectionFixture();
+  await renderHost(test);
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'approve' }]]);
+  expect(mockSetup.configureProvider).not.toHaveBeenCalled();
+});
+it('keeps the task pending after a partial save, and cancellation never submits another action', async () => {
+  const test = connectionFixture();
+  mockSetup.inspect
+    .mockResolvedValueOnce({ type: 'provider', key: true, signIn: false })
+    .mockResolvedValue({ type: 'provider', authorized: true });
+  mockSetup.configureProvider.mockRejectedValueOnce(new Error('private-canary'));
+  await renderHost(test);
+  await act(async () => findByTestID('service-setup-private').props.onChangeText('private-canary'));
+  await act(async () => {
+    findPressableByTestID('service-setup-submit').props.onPress();
+    await settle();
+  });
+  expect(test.respond).not.toHaveBeenCalled();
+  expect(queryByTestID('service-setup-private')).toHaveLength(0);
+  expect(findByTestID('service-setup-provider')).toBeDefined();
+  expect(JSON.stringify(renderer.toJSON())).not.toContain('private-canary');
+  await act(async () => findByTestID('service-setup-cancel').props.onPress());
+  expect(test.respond.mock.calls).toEqual([[{ kind: 'deny' }]]);
 });
 
 it.each(['run', 'npm', 'pip'])(

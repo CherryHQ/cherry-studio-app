@@ -4,27 +4,26 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Keyboard } from 'react-native';
 
-import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { usePluginConnections } from '@/frontend/hooks/plugin';
+import { useRefreshPluginConnections } from '@/frontend/hooks/plugin/useRefreshPluginConnections';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { PluginError } from '@/shared/contracts/plugins';
-import type { PluginCatalogEntry, PluginCredentialMethod } from '@/shared/data/types/plugin';
+import type { PluginCredentialMethod } from '@/shared/data/types/plugin';
 import { createPluginCredentialsSchema } from '@/shared/utils/pluginCredentials';
 
-import { PluginIdentity } from '../../../components/PluginIdentity';
-import { PluginPage } from '../../../components/PluginPage';
-import { useRefreshPluginConnections } from '../../../useRefreshPluginConnections';
 import { CredentialFields, hasEveryField } from '../CredentialFields';
+import type { PluginConnectProps } from '../types';
 
 export function CredentialConnect({
   entry,
   method,
   children,
-}: {
-  entry: PluginCatalogEntry;
+  task,
+  layout: Layout,
+}: PluginConnectProps & {
   method: PluginCredentialMethod;
   children: ReactNode;
 }) {
@@ -76,6 +75,8 @@ export function CredentialConnect({
       Keyboard.dismiss();
       try {
         // Keep credentials out of query/mutation caches and route parameters.
+        await task?.check();
+        if (!isCurrent()) return;
         await plugins.connect(
           { pluginId: entry.id, authMethod: method.id, fields: parsed.data },
           signal,
@@ -87,6 +88,7 @@ export function CredentialConnect({
         // Refresh even if the screen left after the connection was saved.
         await refresh().catch(() => {});
         if (!focused.current || !isCurrent()) return;
+        if (task) return task.connected();
         toast.show({ label: t('plugins.connectSuccess', { name }), variant: 'success' });
         returnToDetail();
       } catch (error) {
@@ -103,91 +105,89 @@ export function CredentialConnect({
   }
 
   return (
-    <>
-      <RouteHeader title={t('plugins.connectTitle', { name })} />
-      <PluginPage
-        testID="plugin-connect"
-        footer={
-          <>
-            {!isConnecting && !isConnected ? children : null}
-            <Button
-              size="lg"
-              loading={isConnecting || isCheckingConnection}
-              disabled={
-                !requiresDisconnect &&
+    <Layout
+      entry={entry}
+      testID="plugin-connect"
+      footer={
+        <>
+          {!isConnecting && !isConnected ? children : null}
+          <Button
+            size="lg"
+            loading={isConnecting || isCheckingConnection}
+            disabled={
+              (!!task && requiresDisconnect) ||
+              (!requiresDisconnect &&
                 !hasConnectionError &&
                 !isConnected &&
-                !hasEveryField(method.fields, fields)
-              }
-              onPress={() => {
-                if (requiresDisconnect || isConnected) returnToDetail();
-                else if (hasConnectionError) void connections.refetch();
-                else void connect();
+                !hasEveryField(method.fields, fields))
+            }
+            onPress={() => {
+              if (requiresDisconnect || isConnected) returnToDetail();
+              else if (hasConnectionError) void connections.refetch();
+              else void connect();
+            }}
+            testID="plugin-connect-submit"
+          >
+            {t(
+              requiresDisconnect
+                ? 'plugins.authorization.manageConnection'
+                : isConnected
+                  ? 'common.done'
+                  : hasConnectionError
+                    ? 'common.retry'
+                    : isConnecting
+                      ? 'plugins.authorization.connecting'
+                      : 'plugins.authorize',
+            )}
+          </Button>
+        </>
+      }
+    >
+      {requiresDisconnect ? (
+        <ContentState.Empty
+          layout="leading"
+          title={t('plugins.authorization.requiresDisconnect')}
+        />
+      ) : hasConnectionError ? (
+        <ContentState.Error layout="leading" title={t('plugins.loadFailed')} />
+      ) : isConnected ? (
+        <Typography.Heading>{t('plugins.connectSuccess', { name })}</Typography.Heading>
+      ) : (
+        <ContentStack gap="section">
+          <Typography.Description>
+            {t(`plugins.catalog.${entry.id}.authMethods.${method.id}.setup`)}
+          </Typography.Description>
+          <ContentStack gap="group">
+            <CredentialFields
+              pluginId={entry.id}
+              fields={method.fields}
+              values={fields}
+              invalidFields={invalidFields}
+              disabled={isConnecting || isCheckingConnection}
+              onChange={(fieldId, value) => {
+                setFields((previous) => ({ ...previous, [fieldId]: value }));
+                setInvalidFields((previous) => {
+                  const next = new Set(previous);
+                  next.delete(fieldId);
+                  return next;
+                });
               }}
-              testID="plugin-connect-submit"
-            >
-              {t(
-                requiresDisconnect
-                  ? 'plugins.authorization.manageConnection'
-                  : isConnected
-                    ? 'common.done'
-                    : hasConnectionError
-                      ? 'common.retry'
-                      : isConnecting
-                        ? 'plugins.authorization.connecting'
-                        : 'plugins.authorize',
-              )}
-            </Button>
-          </>
-        }
-      >
-        <PluginIdentity entry={entry} />
-        {requiresDisconnect ? (
-          <ContentState.Empty
-            layout="leading"
-            title={t('plugins.authorization.requiresDisconnect')}
-          />
-        ) : hasConnectionError ? (
-          <ContentState.Error layout="leading" title={t('plugins.loadFailed')} />
-        ) : isConnected ? (
-          <Typography.Heading>{t('plugins.connectSuccess', { name })}</Typography.Heading>
-        ) : (
-          <ContentStack gap="section">
-            <Typography.Description>
-              {t(`plugins.catalog.${entry.id}.authMethods.${method.id}.setup`)}
-            </Typography.Description>
-            <ContentStack gap="group">
-              <CredentialFields
-                pluginId={entry.id}
-                fields={method.fields}
-                values={fields}
-                invalidFields={invalidFields}
-                disabled={isConnecting || isCheckingConnection}
-                onChange={(fieldId, value) => {
-                  setFields((previous) => ({ ...previous, [fieldId]: value }));
-                  setInvalidFields((previous) => {
-                    const next = new Set(previous);
-                    next.delete(fieldId);
-                    return next;
-                  });
-                }}
-                onSubmit={() => void connect()}
-              />
-              <ContentStack align="start">
-                <Button
-                  variant="link"
-                  size="inline"
-                  disabled={isConnecting}
-                  onPress={() => void openExternalUrl(entry.links.credentials)}
-                >
-                  {t(`plugins.catalog.${entry.id}.credentialLink`)}
-                </Button>
-              </ContentStack>
+              onSubmit={() => void connect()}
+            />
+            <ContentStack align="start">
+              <Button
+                variant="link"
+                size="inline"
+                disabled={isConnecting}
+                onPress={() => void openExternalUrl(entry.links.credentials)}
+              >
+                {t(`plugins.catalog.${entry.id}.credentialLink`)}
+              </Button>
             </ContentStack>
-            <Typography.Description>{t('plugins.credentialPrivacy')}</Typography.Description>
           </ContentStack>
-        )}
-      </PluginPage>
-    </>
+          <Typography.Description>{t('plugins.credentialPrivacy')}</Typography.Description>
+        </ContentStack>
+      )}
+    </Layout>
   );
 }

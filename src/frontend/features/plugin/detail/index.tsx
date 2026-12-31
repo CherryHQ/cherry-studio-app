@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useBackendModule } from '@/frontend/data';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import { useRefreshPluginConnections } from '@/frontend/hooks/plugin/useRefreshPluginConnections';
 import { useI18n } from '@/frontend/i18n';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { PluginDisconnectResult } from '@/shared/contracts/plugins';
@@ -25,7 +26,6 @@ import { PluginIdSchema, type PluginId } from '@/shared/data/types/plugin';
 
 import { PluginIdentity } from '../components/PluginIdentity';
 import { PluginPage } from '../components/PluginPage';
-import { useRefreshPluginConnections } from '../useRefreshPluginConnections';
 
 export function PluginDetailScreen() {
   const { pluginId } = useLocalSearchParams<{ pluginId: string }>();

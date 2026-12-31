@@ -682,6 +682,36 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     }
   });
 
+  test('restricts native connection setup to the active local approval and drops it on cancellation', async () => {
+    const state = screenFixture();
+    const turn = await state.reserve('running');
+    const pending: RuntimePendingApproval = {
+      id: 'pi:10:connect',
+      turnId: turn.identity.turnId,
+      requestId: turn.identity.requestId,
+      toolCallId: 'connect',
+      toolRef: { source: 'builtin', capabilityId: 'service_connect' },
+      providerName: 'service_connect',
+      displayName: 'Connect',
+      input: { kind: 'plugin', target: 'calendar' },
+      requestedAt: 123,
+    };
+    await state.host.initialize();
+    try {
+      const publish = (approvals: RuntimePendingApproval[]) =>
+        state.listeners.get(state.sessionId)?.({ type: 'approvals.updated', approvals });
+      publish([pending]);
+      expect(state.host.pendingServiceApproval(state.sessionId, pending.id)).toEqual(pending.input);
+      expect(state.host.pendingServiceApproval('different', pending.id)).toBeUndefined();
+      publish([{ ...pending, toolRef: { source: 'builtin', capabilityId: 'write_file' } }]);
+      expect(state.host.pendingServiceApproval(state.sessionId, pending.id)).toBeUndefined();
+      publish([]);
+      expect(state.host.pendingServiceApproval(state.sessionId, pending.id)).toBeUndefined();
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test.each([
     ['approve', true, 'approved'],
     ['deny', true, 'denied'],

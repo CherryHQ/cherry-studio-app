@@ -10,6 +10,7 @@ import type { ContentSearchService } from '@/backend/data/services/contentSearch
 import type { FileLibraryService } from '@/backend/data/services/fileLibrary';
 import type { ModelService } from '@/backend/data/services/model';
 import type { ProviderService } from '@/backend/data/services/provider';
+import type { ServiceSetup } from '@/backend/services/serviceSetup';
 import type { TrashRuntime } from '@/backend/services/trash';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import type { CloudAutoPolicyPort } from '@/shared/contracts/cloud';
@@ -40,6 +41,7 @@ export type ApplicationToolServices = {
   search: Pick<ContentSearchService, 'searchVisible'>;
   files: Pick<FileLibraryService, 'folder' | 'bindWorkspace'>;
   support: SystemModelSupportFilter;
+  serviceSetup?: Pick<ServiceSetup, 'plan' | 'receipt'>;
   providerStatus: (id: string) => Promise<ProviderSetupStatus>;
   models: Pick<ModelService, 'list'>;
   providers: Pick<ProviderService, 'list'>;

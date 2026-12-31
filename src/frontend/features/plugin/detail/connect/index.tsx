@@ -1,14 +1,28 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentState } from '@cherrystudio/ui/components';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
 
+import { RouteHeader } from '@/frontend/appShell/header';
+import { PluginConnect, type PluginConnectLayoutProps } from '@/frontend/components/PluginConnect';
 import { usePluginCatalog } from '@/frontend/hooks/plugin';
 import { useI18n } from '@/frontend/i18n';
-import { PluginIdSchema, type PluginCatalogEntry } from '@/shared/data/types/plugin';
+import { PluginIdSchema } from '@/shared/data/types/plugin';
 
-import { CredentialConnect } from './CredentialConnect';
-import { InteractiveConnect } from './InteractiveConnect';
+import { PluginIdentity } from '../../components/PluginIdentity';
+import { PluginPage } from '../../components/PluginPage';
+
+function ConnectionPage({ entry, children, footer, testID }: PluginConnectLayoutProps) {
+  const { t } = useI18n();
+  const name = t(`plugins.catalog.${entry.id}.name`);
+  return (
+    <>
+      <RouteHeader title={t('plugins.connectTitle', { name })} />
+      <PluginPage testID={testID} footer={footer}>
+        <PluginIdentity entry={entry} />
+        {children}
+      </PluginPage>
+    </>
+  );
+}
 
 export function PluginConnectScreen() {
   const { pluginId } = useLocalSearchParams<{ pluginId: string }>();
@@ -26,35 +40,7 @@ export function PluginConnectScreen() {
     );
   const entry = catalog.data?.find((item) => item.id === parsed.data);
   if (!entry) return <ContentState.Empty title={t('plugins.unavailable')} />;
-  return <PluginConnect key={entry.id} entry={entry} />;
-}
-
-function PluginConnect({ entry }: { entry: PluginCatalogEntry }) {
-  const { t } = useI18n();
-  const [methodId, setMethodId] = useState(entry.authMethods[0]?.id);
-  const method = entry.authMethods.find((candidate) => candidate.id === methodId);
-  if (!method) return <ContentState.Empty title={t('plugins.unavailable')} />;
-  const alternatives =
-    entry.authMethods.length > 1 ? (
-      <ContentStack gap="compact">
-        {entry.authMethods
-          .filter((candidate) => candidate.id !== method.id)
-          .map((candidate) => (
-            <Button key={candidate.id} variant="ghost" onPress={() => setMethodId(candidate.id)}>
-              {t(`plugins.catalog.${entry.id}.authMethods.${candidate.id}.label`)}
-            </Button>
-          ))}
-      </ContentStack>
-    ) : null;
-  return method.kind === 'interactive' ? (
-    <InteractiveConnect key={method.id} entry={entry} method={method}>
-      {alternatives}
-    </InteractiveConnect>
-  ) : (
-    <CredentialConnect key={method.id} entry={entry} method={method}>
-      {alternatives}
-    </CredentialConnect>
-  );
+  return <PluginConnect layout={ConnectionPage} key={entry.id} entry={entry} />;
 }
 
 export { PluginCallbackScreen } from './callback';

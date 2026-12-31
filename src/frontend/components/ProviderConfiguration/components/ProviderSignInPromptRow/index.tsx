@@ -35,8 +35,15 @@ export function ProviderSignInPromptRow({
             ? 'settings.provider.account.enterpriseDomain'
             : 'settings.provider.account.authorizationCode',
         )}
-        autoCapitalize="none"
-        autoCorrect={false}
+        {...(enterprise
+          ? { autoCapitalize: 'none' as const, autoCorrect: false }
+          : {
+              type: 'password' as const,
+              visibilityAccessibilityLabels: {
+                hide: t('plugins.hideCredential'),
+                show: t('plugins.showCredential'),
+              },
+            })}
         onChangeText={setValue}
         placeholder={enterprise ? t('settings.provider.account.enterpriseDomainHint') : undefined}
         value={value}

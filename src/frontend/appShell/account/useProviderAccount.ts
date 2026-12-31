@@ -32,13 +32,15 @@ export function useProviderAccount({
   onSignedIn,
   onBusyChange,
   interactive,
+  browserPolicy,
   importPreset,
 }: {
   providerId: string;
   onSignedIn?: () => void;
   onBusyChange: (busy: boolean) => void;
   interactive: boolean;
-  importPreset?: () => Promise<{ id: string } | null>;
+  browserPolicy?: 'automatic';
+  importPreset?: (signal: AbortSignal) => Promise<{ id: string } | null>;
 }) {
   const { t } = useI18n();
   const copyToClipboard = useClipboard();
@@ -117,7 +119,7 @@ export function useProviderAccount({
   const login = (mode: 'default' | 'enterprise' = 'default') =>
     act(async (loginSignal) => {
       if (importPreset) {
-        const imported = await importPreset();
+        const imported = await importPreset(loginSignal);
         loginSignal.throwIfAborted();
         if (imported?.id !== providerId) throw new ProviderAccountError('cancelled');
       }
@@ -128,7 +130,13 @@ export function useProviderAccount({
           await accounts.signIn(providerId, {
             signal: loginSignal,
             notify: (event) => {
-              if (!loginSignal.aborted) setLoginEvent(event);
+              if (loginSignal.aborted) return;
+              setLoginEvent(event);
+              if (browserPolicy === 'automatic' && event.type === 'browser') {
+                void Linking.openURL(event.url).catch(() => {
+                  if (!loginSignal.aborted) setError('request');
+                });
+              }
             },
             prompt: async (prompt) => {
               // Ordinary Copilot accounts use github.com without an extra input step.
@@ -169,14 +177,20 @@ export function useProviderAccount({
       }
       const attempt = await accounts.begin(providerId);
       let signedInProviderId: string | null = null;
+      const cancelAttempt = () => {
+        void accounts.cancel(attempt.attemptId).catch(() => {});
+      };
+      loginSignal.addEventListener('abort', cancelAttempt, { once: true });
       try {
         loginSignal.throwIfAborted();
         const result = await openAuthBrowserSession(attempt.authorizationUrl, attempt.redirectUrl);
+        loginSignal.throwIfAborted();
         if (result.type === 'success') {
           clearInitialURL();
           signedInProviderId = await accounts.receiveRedirect(result.url);
         }
       } finally {
+        loginSignal.removeEventListener('abort', cancelAttempt);
         await accounts.cancel(attempt.attemptId);
       }
       if (!loginSignal.aborted) await refresh();

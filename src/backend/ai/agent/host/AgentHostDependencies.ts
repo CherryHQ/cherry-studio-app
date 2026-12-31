@@ -294,11 +294,14 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
   private voice: VoiceModule | undefined;
   private applicationTools?: Pick<
     ApplicationToolServices,
-    'host' | 'diagnostics' | 'support' | 'providerStatus'
+    'host' | 'diagnostics' | 'support' | 'providerStatus' | 'serviceSetup'
   >;
 
   configureApplicationTools(
-    access: Pick<ApplicationToolServices, 'host' | 'diagnostics' | 'support' | 'providerStatus'>,
+    access: Pick<
+      ApplicationToolServices,
+      'host' | 'diagnostics' | 'support' | 'providerStatus' | 'serviceSetup'
+    >,
   ) {
     this.applicationTools = access;
     this.lazyTools = undefined;

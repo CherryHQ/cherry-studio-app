@@ -144,6 +144,8 @@ export type ConversationInteraction = {
   toolName?: string;
   hasForm?: boolean;
   state: 'pending' | 'approved' | 'denied' | 'expired';
+  /** Only an active, local, built-in approval can host private connection controls. */
+  localServiceSetup?: boolean;
   /** Only a local approval with a live, backend-issued scope can expose this action. */
   canRemember?: boolean;
   /** Local health tools disclose the receiving model service before approval. */

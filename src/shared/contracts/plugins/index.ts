@@ -126,7 +126,11 @@ export interface PluginsModule {
     ): () => void;
     /** Run one step now, for example after the user returns from the browser. */
     check(pluginId: PluginId, authMethod: string): void;
-    begin(pluginId: PluginId, authMethod: string): Promise<PluginAuthorizationState>;
+    begin(
+      pluginId: PluginId,
+      authMethod: string,
+      owner?: AbortSignal,
+    ): Promise<PluginAuthorizationState>;
     receiveCallback(
       pluginId: PluginId,
       authMethod: string,

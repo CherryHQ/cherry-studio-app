@@ -30,6 +30,7 @@ export const BUILT_IN_TOOL_TITLE_KEYS = {
   usage_summary: 'chat.builtinTool.app.usage.summary',
   workspace_get: 'chat.builtinTool.app.workspace.get',
   workspace_set: 'chat.builtinTool.app.workspace.set',
+  service_connect: 'chat.builtinTool.app.connect',
   diagnose_issue: 'chat.builtinTool.app.diagnose.issue',
   ssh_list_connections: 'ssh.listConnections',
   ssh_execute: 'ssh.command.run',

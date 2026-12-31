@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { ToolExecutionApi } from '@earendil-works/pi-durable';
-import { createToolSearchTool } from '@earendil-works/pi-durable/tool-search';
 
 import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 import { BUILT_IN_TOOL_TITLE_KEYS } from '@/shared/data/builtInTools/titles';
 
 import { createSystemCapabilitySource, type SystemCapabilityServices } from '../../../tools/source';
+import { createPiToolSearch as createToolSearchTool } from '../piToolSearch';
 
 jest.mock('@/backend/services/permissions', () => ({
   devicePermissions: { getStatuses: async () => ({}), request: jest.fn() },
@@ -121,7 +121,7 @@ describe('upstream tool discovery', () => {
     // Only generate tool definitions. No model, device or business operation runs during replay.
     const source = createSystemCapabilitySource(
       {
-        application: {},
+        application: { serviceSetup: {} },
         agentConfiguration: {},
         preference: { get: async () => null },
         webSearch: {},
@@ -158,6 +158,11 @@ describe('upstream tool discovery', () => {
     const discover = async (query: string) =>
       (await search.execute({ query }, api, BACKGROUND_CONTEXT)).control?.addTools;
 
+    expect(await discover('service_connect')).toEqual(['service_connect']);
+    expect(await discover('provider oauth')).toContain('service_connect');
+    for (const query of ['mcp', 'provider model list', 'mini_app', 'settings agent']) {
+      expect(await discover(query)).not.toContain('service_connect');
+    }
     const agents = await discover('agent');
     expect(agents).toEqual(expect.arrayContaining(['agent_get', 'agent_update']));
     expect(await discover('settings agent')).toContain('agent_get');

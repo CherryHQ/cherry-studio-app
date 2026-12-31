@@ -1757,6 +1757,18 @@ export class DurableAgentHost implements AgentProtocol {
     return Boolean(state?.active || state?.queue.length);
   }
 
+  pendingServiceApproval(sessionId: string, approvalId: string) {
+    return this.liveStates(sessionId)
+      .flatMap(pendingApprovals)
+      .find(
+        (approval) =>
+          approval.id === approvalId &&
+          approval.status === 'pending' &&
+          approval.toolRef.source === 'builtin' &&
+          approval.toolRef.capabilityId === 'service_connect',
+      )?.input;
+  }
+
   private liveStates(sessionId: string) {
     return [...this.live.values()].filter((state) => state.lane.sessionId === sessionId);
   }

@@ -20,7 +20,6 @@ import {
   LiveDoc,
 } from '@earendil-works/pi-durable';
 import { CODEMODE_TOOL_NAME } from '@earendil-works/pi-durable/codemode';
-import { createToolSearchTool } from '@earendil-works/pi-durable/tool-search';
 import { z } from 'zod';
 
 import { normalizeAiError } from '@/backend/utils/normalizeAiError';
@@ -65,6 +64,7 @@ import {
   toolInstructionsSection,
 } from './piToolInstructions';
 import { piToolModelContent } from './piToolModelContent';
+import { createPiToolSearch } from './piToolSearch';
 
 type PiDurableToolOptions = {
   name: string;
@@ -814,7 +814,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         },
       })),
       ...(tools.some((tool) => tool.deferred) || (codemode && scriptCapability?.deferred)
-        ? [createToolSearchTool()]
+        ? [createPiToolSearch()]
         : []),
     ],
     sections: [

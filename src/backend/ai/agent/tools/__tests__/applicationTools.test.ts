@@ -6,6 +6,7 @@ import {
   createHistoryTools,
   createModelTools,
   createDiagnosticTools,
+  createConnectionTools,
   createWorkspaceTools,
   createSettingsTools,
   createSessionTools,
@@ -33,6 +34,44 @@ function call(tool: RuntimeTool, input: RuntimeJsonValue) {
 }
 
 describe('application tools', () => {
+  test('connection approval and output contain only public selections, even on private service errors', async () => {
+    const secret = 'private-value-never-in-chat';
+    const target = { kind: 'provider', target: 'deepseek' };
+    const plan = jest.fn(async () => ({
+      ...target,
+      sessionId: 'here',
+      profileId: 'local',
+      destination: 'https://api.deepseek.com',
+      name: 'DeepSeek',
+    }));
+    const receipt = jest.fn(async () => {
+      throw new Error(secret);
+    });
+    const [tool] = createConnectionTools(context({ serviceSetup: { plan, receipt } }));
+    expect(tool.deferred).toBe(true);
+    expect(Object.keys((tool.inputSchema as { properties: object }).properties)).toEqual([
+      'kind',
+      'target',
+      'model_id',
+    ]);
+    expect(tool.requiresApproval?.(target)).toBe(true);
+    expect(tool.requiresApproval?.({ kind: 'plugin' })).toBe(false);
+    for (const name of ['apiKey', 'token', 'headers', 'code', 'callbackUrl', 'authorizationId']) {
+      const input = { ...target, [name]: secret };
+      expect(await tool.prepareApproval?.(input)).toBeNull();
+      const result = await call(tool, input);
+      expect(result.failure).toBeDefined();
+      expect(JSON.stringify(result)).not.toContain(secret);
+    }
+    expect(plan).not.toHaveBeenCalled();
+    expect(receipt).not.toHaveBeenCalled();
+    const preview = await tool.prepareApproval?.(target);
+    expect(plan).toHaveBeenCalledWith(target, 'here');
+    const failure = await call(tool, target);
+    expect(failure.failure).toBeDefined();
+    expect(JSON.stringify([preview, failure])).not.toContain(secret);
+  });
+
   test('local weeks cross year boundaries and explicit dates include the entire final day', () => {
     const now = new Date(2027, 0, 6, 12);
     expect(timeRange({ period: 'last_week' }, 'all', now)).toMatchObject({

@@ -25,6 +25,7 @@ import {
   createUsageTools,
   createWorkspaceTools,
   createDiagnosticTools,
+  createConnectionTools,
 } from '../application';
 import { type AskUserQuestion, createAskUserQuestionTool } from '../askUserQuestion';
 import { createBrowserTools } from '../browser';
@@ -544,6 +545,12 @@ export const BUILT_IN_TOOL_FAMILIES: readonly BuiltInToolFamilyFactory[] = [
     capabilities: ['diagnose_issue'],
     delegated: false,
     create: ({ application }) => (application ? createDiagnosticTools(application) : []),
+  },
+  {
+    id: 'appConnection',
+    capabilities: ['service_connect'],
+    delegated: false,
+    create: ({ application }) => (application ? createConnectionTools(application) : []),
   },
 ];
 

@@ -29,6 +29,7 @@ export const builtInToolIconNames = {
   usage_summary: 'fileText',
   workspace_get: 'fileText',
   workspace_set: 'fileEdit',
+  service_connect: 'fileEdit',
   diagnose_issue: 'web',
   ssh_list_connections: 'fileText',
   ssh_execute: 'code',

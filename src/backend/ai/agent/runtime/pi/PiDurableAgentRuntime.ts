@@ -29,10 +29,7 @@ import {
 import { CODEMODE_TOOL_NAME, createCodemodeExtension } from '@earendil-works/pi-durable/codemode';
 import { createFitImagesExtension } from '@earendil-works/pi-durable/images/fit';
 import { SqliteStorage } from '@earendil-works/pi-durable/storage/sqlite';
-import {
-  createToolSearchTool,
-  TOOL_SEARCH_TOOL_NAME,
-} from '@earendil-works/pi-durable/tool-search';
+import { TOOL_SEARCH_TOOL_NAME } from '@earendil-works/pi-durable/tool-search';
 import { v7 as uuid } from 'uuid';
 import { ZodError } from 'zod';
 
@@ -120,6 +117,7 @@ import { isPiResponsesFileRejection } from './piResponsesFiles';
 import { createPiSubagentTools } from './piSubagent';
 import { PiToolBudget } from './piToolBudget';
 import { ToolInstructions } from './piToolInstructions';
+import { createPiToolSearch } from './piToolSearch';
 import {
   PI_WEB_FAILURE_GROUP,
   resolvePiWebToolRoutes,
@@ -1628,7 +1626,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       capabilityTools.some((tool) => tool.deferred) &&
       !capabilityTools.some((tool) => tool.name === TOOL_SEARCH_TOOL_NAME)
     ) {
-      capabilityTools.push(createToolSearchTool());
+      capabilityTools.push(createPiToolSearch());
     }
     const customMcpNamespaces = namespaces.filter(
       (namespace) =>
