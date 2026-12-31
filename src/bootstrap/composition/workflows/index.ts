@@ -81,7 +81,10 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice' | 'configureProjects'>;
+    agentHostDependencies: Pick<
+      AgentHostDependencies,
+      'configureVoice' | 'configureProjects' | 'configureApplicationTools'
+    >;
     backgroundExecution: BackgroundExecutionModule;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
@@ -513,6 +516,12 @@ export function createBackend(
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configureApplicationTools({
+      host: agent,
+      support: getSystemModelSupport(),
+      providerStatus: (id) => getProviders().getSetupStatus(id),
+      diagnostics: { createSession: (context) => getDiagnostics().module.createSession(context) },
+    });
     infrastructure.agentHostDependencies.configureProjects(() => getRuntimePlugins().projects);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);

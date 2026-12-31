@@ -10824,6 +10824,50 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('application trash refuses an active session without aborting its work', async () => {
+    const state = fixture();
+    await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const session = await state.store.getSession(state.sessionId);
+      await expect(
+        state.host.trashSessionForTool(
+          state.sessionId,
+          { updatedAt: Date.parse(session!.updatedAt), hasForks: false },
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+      expect(state.conversations.abort).not.toHaveBeenCalled();
+      expect(await state.store.getSession(state.sessionId)).not.toBeNull();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('application trash retires an idle session after checking its saved version', async () => {
+    const onSessionDeleted = jest.fn<Promise<void>, [string]>().mockResolvedValue(undefined);
+    const state = fixture({ onSessionDeleted });
+    await state.reserve();
+    await state.host.initialize();
+    try {
+      const session = await state.store.getSession(state.sessionId);
+      const updatedAt = Date.parse(session!.updatedAt);
+      const signal = new AbortController().signal;
+      await expect(
+        state.host.trashSessionForTool(
+          state.sessionId,
+          { updatedAt: updatedAt - 1, hasForks: false },
+          signal,
+        ),
+      ).rejects.toMatchObject({ view: { code: 'MESSAGE_CONFLICT' } });
+      await state.host.trashSessionForTool(state.sessionId, { updatedAt, hasForks: false }, signal);
+      expect(await state.store.getSession(state.sessionId)).toBeNull();
+      expect(onSessionDeleted).toHaveBeenCalledWith(state.sessionId);
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('deleting a source moves it to trash while an independent fork remains readable', async () => {
     const state = fixture();
     const turn = await state.reserve();

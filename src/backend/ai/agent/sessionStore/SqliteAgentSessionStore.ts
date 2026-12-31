@@ -81,6 +81,7 @@ import {
   type AgentSessionView,
 } from '@/shared/contracts/agent';
 import type { CloudAutoModelStickyChoice } from '@/shared/contracts/cloud';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispatchTool';
 import { SkillActivationSchema } from '@/shared/data/types/skill';
 import { applyReplyEdits } from '@/shared/utils/assistantReply';
@@ -314,6 +315,49 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     });
   }
 
+  async renameSessionsForTool(changes: readonly { id: string; title: string; expected: string }[]) {
+    const sessions = await this.dbService.withWriteTx(async (tx) => {
+      const rows: AgentSessionView[] = [];
+      for (const { id, title, expected } of changes) {
+        // One transaction: a conflict must roll back earlier renames too.
+        const [row] = await tx
+          .update(agentSessionTable)
+          .set({
+            name: title,
+            isNameManuallyEdited: true,
+            updatedAt: monotonicUpdateTimestamp(agentSessionTable.updatedAt),
+          })
+          .where(
+            and(
+              eq(agentSessionTable.id, id),
+              eq(agentSessionTable.name, expected),
+              inArray(
+                agentSessionTable.agentId,
+                tx
+                  .select({ id: agentTable.id })
+                  .from(agentTable)
+                  .where(isNull(agentTable.deletedAt)),
+              ),
+              isNull(agentSessionTable.ownerSessionId),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          )
+          .returning();
+        if (!row) throw DataApiErrorFactory.conflict('Session title changed.');
+        rows.push(toAgentSessionView(row));
+      }
+      return rows;
+    });
+    publishDataApiChanges([
+      '/agent-sessions',
+      ...sessions.flatMap((row) => [
+        `/agent-sessions/${row.id}`,
+        `/agents/${row.agentId}/sessions`,
+      ]),
+    ]);
+    return sessions;
+  }
+
   async autoRenameSession(
     sessionId: string,
     expectedName: string,
@@ -348,20 +392,46 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     return session;
   }
 
-  async trashSession(sessionId: string): Promise<boolean> {
+  async trashSession(
+    sessionId: string,
+    expected?: { updatedAt: number; hasForks: boolean },
+  ): Promise<boolean> {
     const trashed = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
-        .select({ id: agentSessionTable.id })
+        .select({ updatedAt: agentSessionTable.updatedAt })
         .from(agentSessionTable)
         .where(
           and(
             eq(agentSessionTable.id, sessionId),
             isNull(agentSessionTable.ownerSessionId),
             isNull(agentSessionTable.deletedAt),
+            expected
+              ? inArray(
+                  agentSessionTable.agentId,
+                  tx
+                    .select({ id: agentTable.id })
+                    .from(agentTable)
+                    .where(isNull(agentTable.deletedAt)),
+                )
+              : undefined,
           ),
         )
         .limit(1);
       if (!existing) return false;
+      if (expected) {
+        const [fork] = await tx
+          .select({ id: agentSessionTable.id })
+          .from(agentSessionTable)
+          .where(
+            and(
+              eq(agentSessionTable.forkedFromSessionId, sessionId),
+              isNull(agentSessionTable.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (existing.updatedAt !== expected.updatedAt || !!fork !== expected.hasForks)
+          throw DataApiErrorFactory.conflict('Session changed.');
+      }
       const deletedAt = Date.now();
       // Promote surviving active child forks to independent roots before hiding their source.
       await tx
@@ -386,17 +456,23 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
             isNull(agentSessionTable.deletedAt),
           ),
         );
-      // Settle any lingering unsettled assistant rows (e.g. recovery-isolated sessions) so restore starts clean.
-      await tx
-        .update(agentSessionMessageTable)
-        .set({ status: 'interrupted' })
-        .where(
-          and(
-            inArray(agentSessionMessageTable.sessionId, ownedOrSelfSubquery),
-            eq(agentSessionMessageTable.role, 'assistant'),
-            inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
-          ),
-        );
+      const unsettled = and(
+        inArray(agentSessionMessageTable.sessionId, ownedOrSelfSubquery),
+        eq(agentSessionMessageTable.role, 'assistant'),
+        inArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
+      );
+      if (expected) {
+        // Recovery can leave an unsettled row even when the Host has no in-memory lane.
+        const [running] = await tx
+          .select({ id: agentSessionMessageTable.id })
+          .from(agentSessionMessageTable)
+          .where(unsettled)
+          .limit(1);
+        if (running) throw DataApiErrorFactory.conflict('Session has unfinished work.');
+      } else {
+        // Direct deletion also settles recovery-isolated rows so restore starts clean.
+        await tx.update(agentSessionMessageTable).set({ status: 'interrupted' }).where(unsettled);
+      }
       // Mirror deletion on private delegated subagent sessions owned by this Session so they stay
       // hidden while trashed and recover together if the parent Session is restored.
       await tx
@@ -423,7 +499,11 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
       return Boolean(updated);
     });
     if (trashed) {
-      publishDataApiChanges(['/trash', '/trash/summary']);
+      publishDataApiChanges([
+        '/trash',
+        '/trash/summary',
+        ...(expected ? ['/agent-sessions', `/agent-sessions/${sessionId}`] : []),
+      ]);
     }
     return trashed;
   }

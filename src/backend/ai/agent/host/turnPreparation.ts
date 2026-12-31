@@ -186,6 +186,7 @@ export type TurnPreparationDependencies = {
 
 /** Everything the Host needs to reserve and execute a turn, frozen before the first write. */
 export type TurnPlan = {
+  modelSource?: 'turn' | 'session' | 'agent';
   agent: AgentDefinition;
   autoRouting?: AutoModelRoutingInput;
   /** Captured before tools resolve; subsequent Session switches do not alter this turn. */
@@ -305,6 +306,7 @@ function createTurnUsageAttribution(agent: AgentDefinition): TurnUsageAttributio
  * Session's selected leaf. A multi-model answer limits its tools to reads.
  */
 export type TurnScope = {
+  modelSource?: TurnPlan['modelSource'];
   through?: string | null;
   /** A delegated turn inherits the originating workspace, including an explicit unbound workspace. */
   workspaceFolderId?: string | null;
@@ -799,6 +801,7 @@ export async function prepareQueuedTurn(
   const documentParserMode = dependencies.documentParserMode();
   const basePlan = {
     agent,
+    modelSource: overrides.modelSource,
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
     hasMessages: true,
@@ -924,10 +927,9 @@ export async function prepareResolvedTurn(
   scope: TurnScope = {},
   contextTokensStale = false,
 ): Promise<TurnPlan> {
-  const agent = applyTurnOverrides(
-    configuredAgent,
-    resolveTurnOverrides(parsed, session, configuredAgent),
-  );
+  const overrides = resolveTurnOverrides(parsed, session, configuredAgent);
+  const modelSource = scope.recovering ? scope.modelSource : overrides.modelSource;
+  const agent = applyTurnOverrides(configuredAgent, overrides);
   if (
     scope.readOnlyTools &&
     (parsed.imageGeneration || parsed.skillIds?.length || parsed.skillAction)
@@ -1101,6 +1103,7 @@ export async function prepareResolvedTurn(
             approvedLibraryReads,
             askUser: dependencies.askUser,
             model: agent.model,
+            modelSource,
             acceptsImages: modelPreflight.inputModalities.includes('image'),
             resources,
             dispatchedDesktopSessions,
@@ -1412,6 +1415,7 @@ export async function prepareResolvedTurn(
 
   return {
     agent,
+    modelSource,
     ...(autoRouting ? { autoRouting } : {}),
     ...(session.workspaceFolderId ? { workspaceFolderId: session.workspaceFolderId } : {}),
     documentParserMode,
@@ -1475,8 +1479,14 @@ function resolveTurnOverrides(
   if (allowedModelIds && !allowedModelIds.includes(resolvedModelId)) {
     fail('CAPABILITY_UNSUPPORTED', `Model is not in the Agent's allowed pool: ${resolvedModelId}`);
   }
+  const modelSource: TurnPlan['modelSource'] = parsed.modelId
+    ? 'turn'
+    : sessionModel
+      ? 'session'
+      : 'agent';
   return {
     modelId: overrideModelId,
+    modelSource,
     reasoningEffort:
       !parsed.reasoningEffortModelId || parsed.reasoningEffortModelId === resolvedModelId
         ? parsed.reasoningEffort

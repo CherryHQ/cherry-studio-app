@@ -184,6 +184,27 @@ test('file trash preserves bytes and previews, hides ordinary reads, and restore
   });
 });
 
+test('tool trash and restore reject stale links and unapproved owner changes without altering membership', async () => {
+  const updatedAt = Date.parse((await sessions.getSession(sourceId))!.updatedAt);
+  await expect(
+    sessions.trashSession(sourceId, { updatedAt, hasForks: false }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(
+    sessions.trashSession(sourceId, { updatedAt: updatedAt - 1, hasForks: true }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect((await sessions.getSession(forkId))?.forkedFromSessionId).toBe(sourceId);
+  await expect(sessions.trashSession(sourceId, { updatedAt, hasForks: true })).resolves.toBe(true);
+  await expect(
+    runtime.restore('session', sourceId, undefined, { deletedAt: now - 1, restoreOwner: false }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(
+    runtime.restore('session', sourceId, undefined, { deletedAt: now, restoreOwner: true }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(await sessions.getSession(sourceId)).toBeNull();
+  await runtime.restore('session', sourceId, undefined, { deletedAt: now, restoreOwner: false });
+  expect(await sessions.getSession(sourceId)).toMatchObject({ id: sourceId });
+});
+
 test('session trash hides the session, promotes forks, restores cleanly, and purges messages on permanent delete', async () => {
   await expect(sessions.trashSession(sourceId)).resolves.toBe(true);
   await expect(sessions.trashSession(sourceId)).resolves.toBe(false);

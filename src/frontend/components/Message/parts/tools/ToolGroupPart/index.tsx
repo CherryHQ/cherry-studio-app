@@ -7,6 +7,7 @@ import { memo, type ReactNode } from 'react';
 import { useI18n } from '@/frontend/i18n';
 import { getBuiltInToolTitleKey } from '@/shared/data/builtInTools/titles';
 
+import { applicationToolSummary } from '../applicationToolSummary';
 import { getBuiltInToolDisplay } from '../builtInTool/builtInToolDisplay';
 import { getToolActivityTitle } from '../toolActivityTitle';
 import {
@@ -54,7 +55,7 @@ export const ToolGroupPart = memo(
     onExpandedChange,
     tools,
   }: ToolGroupPartProps) {
-    const { t } = useI18n();
+    const { t, format } = useI18n();
     const getTitle = useToolTitle();
     const handleDisclosureToggle = useMessageListDisclosureToggle();
     const summary = deriveToolGroupSummary(tools);
@@ -109,7 +110,9 @@ export const ToolGroupPart = memo(
     const showWriteIssue = !isRunning && !liveStatusText && hasFileWriteIssue(tools);
     const statusText = showWriteIssue
       ? t('chat.process.fileWriteIssue')
-      : (liveStatusText ?? countStatusText);
+      : (liveStatusText ??
+        (!isRunning ? applicationToolSummary(visibleTool, t, format) : undefined) ??
+        countStatusText);
     const display = useToolGroupActivity(
       activity,
       toolName,

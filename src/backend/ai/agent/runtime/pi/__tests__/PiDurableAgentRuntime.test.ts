@@ -1705,6 +1705,50 @@ describe('durable human interactions', () => {
     }
   });
 
+  test('replays only the approved time bounds alongside the original history query after reopening', async () => {
+    const range = {
+      from: '2026-12-30T00:00:00.000Z',
+      through: '2026-12-30T23:59:59.999Z',
+      time_zone: 'UTC',
+    };
+    const args = { period: 'yesterday' };
+    const execute = jest.fn(async () => ({ value: { items: [] }, artifacts: [] }));
+    const state = await start(
+      {
+        ref: { source: 'builtin', capabilityId: 'history_search' },
+        providerName: 'history_search',
+        displayName: 'Search history',
+        description: 'Search past chats.',
+        inputSchema: { type: 'object', properties: { period: { type: 'string' } } },
+        approval: 'ask',
+        prepareApproval: async () => ({ ...args, ...range, scope: 'all_visible_chats' }),
+        execute,
+      },
+      args,
+    );
+    let runtime = state.runtime;
+    let observed = await observe(runtime);
+    try {
+      await runtime.submit(lane, input('approved-history'));
+      const approval = await observed.approval.promise;
+      await waitForIdle(runtime);
+      await observed.unsubscribe();
+      await runtime.close();
+      runtime = state.create();
+      await state.initialize(runtime);
+      observed = await observe(runtime);
+      expect(await runtime.respondApproval(lane, approval.id, 'approve')).toBe(true);
+      runtime.resume();
+      await observed.terminal.promise;
+      expect(execute).toHaveBeenCalledWith(
+        expect.objectContaining({ input: args, approvedRange: range }),
+      );
+    } finally {
+      await observed.unsubscribe();
+      await runtime.close();
+    }
+  });
+
   test('clears pending approval atomically with signal delivery across crash before wake runs', async () => {
     const execute = jest.fn(async () => ({ value: { saved: true }, artifacts: [] }));
     const state = await start(

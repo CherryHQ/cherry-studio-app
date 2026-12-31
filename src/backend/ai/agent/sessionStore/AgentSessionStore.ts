@@ -245,7 +245,14 @@ export interface AgentSessionStore {
   /** Permanently deletes the Session and cascades its messages. */
   deleteSession(sessionId: string): Promise<boolean>;
   /** Moves an active Session to the 30-day trash and promotes active direct child forks. */
-  trashSession(sessionId: string): Promise<boolean>;
+  trashSession(
+    sessionId: string,
+    expected?: { updatedAt: number; hasForks: boolean },
+  ): Promise<boolean>;
+  /** Check titles and rename visible top-level sessions in one transaction. */
+  renameSessionsForTool(
+    changes: readonly { id: string; title: string; expected: string }[],
+  ): Promise<AgentSessionView[]>;
   /** Active (non-trashed) Session ids belonging to an Agent. */
   listActiveSessionIdsByAgent(agentId: string): Promise<string[]>;
   /** Assistant rows still `pending`/`streaming`; the Host matches them against engine state. */

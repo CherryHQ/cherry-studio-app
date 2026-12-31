@@ -25,6 +25,7 @@ import { z } from 'zod';
 
 import { normalizeAiError } from '@/backend/utils/normalizeAiError';
 import { raceAbort } from '@/backend/utils/raceAbort';
+import { builtInToolsWithPromptRole } from '@/shared/data/builtInTools/catalog';
 
 import {
   DURABLE_QUESTION_TOOL_NAME,
@@ -39,19 +40,21 @@ import {
   createErrorToolResult,
   toModelToolResult,
 } from '../toolResults';
-import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../types';
+import type { RuntimeJsonValue, RuntimeTool, RuntimeToolCall, RuntimeToolResult } from '../types';
 import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { piCodemodeFailureCode } from './piCodemodeOutput';
 import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
 import { PI_SCRIPT_CAPABILITY_NAME } from './piDurableProjection';
 import {
+  approvedHistoryRange,
   hasCommittedTaskSignal,
   hasLiveTool,
   PiCodemodeDeadlineDoc,
   PiPendingApprovalsDoc,
   PiPendingQuestionsDoc,
   pruneStaleInteractions,
+  requiresHistoryRange,
   ToolApprovalDecisionSchema,
   ToolApprovalSignal,
   UserQuestionAnswerSignal,
@@ -137,6 +140,7 @@ const SCRIPT_TIMEOUT_SETTLE_GRACE_MS = 20;
  * from the model rather than as nested Code Mode calls.
  */
 const MODEL_ONLY_BUILTIN_TOOLS = new Set([
+  ...builtInToolsWithPromptRole('application'),
   'browser_open',
   'browser_use',
   'load_workflow',
@@ -167,7 +171,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
     string,
     { tool: RuntimeTool; turnId: string; settingsKey?: string; approval: RuntimeTool['approval'] }
   >();
-  const admittedInProcess = new Set<string>();
+  const admittedInProcess = new Map<string, RuntimeToolCall['approvedRange']>();
   const discoveryRetries = new Map<number, number>();
   const failedGroups = new Set<string>();
   let failedTurnId: string | undefined;
@@ -298,7 +302,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
     context: Context,
   ): Promise<ToolExecutionResult | ToolPark> {
     const approvalId = toolApprovalId(api, api.callId);
-    const approvedInProcess = admittedInProcess.has(approvalId);
+    let approvedRange = admittedInProcess.get(approvalId);
     try {
       let tool: RuntimeTool;
       let turnId: string;
@@ -350,9 +354,12 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           if (decision.decision !== 'approve') throw new Error('The user denied this tool call.');
           if (decision.executionSettingsKey !== tool.executionSettingsKey)
             throw new Error(TOOL_SETTINGS_CHANGED_MESSAGE);
-        } else if (!approvedInProcess) {
+          approvedRange = decision.approvedRange;
+        } else if (!admittedInProcess.has(approvalId)) {
           throw new Error(TOOL_SETTINGS_CHANGED_MESSAGE);
         }
+        if (!approvedRange && requiresHistoryRange(tool.ref, input))
+          throw new Error(TOOL_SETTINGS_CHANGED_MESSAGE);
       }
       if (
         isFailureGroupBlocked(tool.failureGroup, failedGroups) ||
@@ -360,7 +367,10 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         isFailureGroupBlocked(template.failureGroup, failedGroups)
       )
         throw new Error('This tool group stopped after an earlier failure.');
-      return resultWithDetails(tool, await runResolvedTool(tool, input, turnId, api, context));
+      return resultWithDetails(
+        tool,
+        await runResolvedTool(tool, input, turnId, api, context, { approvedRange }),
+      );
     } finally {
       admittedInProcess.delete(approvalId);
     }
@@ -372,7 +382,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
     turnId: string,
     api: ToolExecutionApi,
     context: Context,
-    answer?: RuntimeJsonValue,
+    { answer, approvedRange }: Pick<RuntimeToolCall, 'answer' | 'approvedRange'> = {},
   ): Promise<RuntimeToolResult> {
     const signal = requireSignal(context);
     signal.throwIfAborted();
@@ -438,6 +448,7 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         result = await raceAbort(
           tool.execute({
             input,
+            ...(approvedRange ? { approvedRange } : {}),
             signal: executionSignal,
             toolCallId: api.callId,
             turnId,
@@ -588,7 +599,9 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
         throw error;
       }
       if (tool.approval === 'deny') throw new Error('This tool is disabled.');
-      const output = await runResolvedTool(tool, parsedInput, turnId, api, context, parsedAnswer);
+      const output = await runResolvedTool(tool, parsedInput, turnId, api, context, {
+        answer: parsedAnswer,
+      });
       return resultWithDetails(tool, output);
     };
     const received = await api.readSignal(UserQuestionAnswerSignal, key, context);
@@ -1003,6 +1016,16 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
               return;
             }
             const { turnId, requestId } = await interactions.identity(api, context);
+            // Read the application preview outside the runtime transaction. The original
+            // arguments stay on the task and are conditionally revalidated at execution.
+            const approvalPreview = await target.prepareApproval?.(input);
+            if (approvalPreview === null) {
+              await clearPendingItem();
+              return {
+                block:
+                  'Unable to verify the requested target or expected values. Inspect current state before proposing changes.',
+              };
+            }
             let alreadyResponded = false;
             let timedOutInCommit = false;
             await interactions.commit(async (tx) => {
@@ -1039,7 +1062,12 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
                 ...(target.executionSettingsKey !== undefined
                   ? { executionSettingsKey: target.executionSettingsKey }
                   : {}),
-                input: target.approvalInput?.(input) ?? input,
+                input:
+                  previous?.taskId === Number(api.taskId) &&
+                  previous.executionSettingsKey === target.executionSettingsKey &&
+                  approvedHistoryRange(target.ref, previous.input)
+                    ? previous.input
+                    : (approvalPreview ?? target.approvalInput?.(input) ?? input),
                 requestedAt: previous?.requestedAt ?? api.now(),
               };
             }, context);
@@ -1076,17 +1104,20 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
             admit();
             return;
           }
+          const preview = await target.prepareApproval?.(input);
+          if (preview === null)
+            return { block: 'Unable to verify this action. Inspect current state first.' };
           if (
             !(await options.approve?.(
               target,
-              target.approvalInput?.(input) ?? input,
+              preview ?? target.approvalInput?.(input) ?? input,
               call,
               api,
               context,
             ))
           )
             return { block: 'The user denied this tool call.' };
-          admittedInProcess.add(id);
+          admittedInProcess.set(id, approvedHistoryRange(target.ref, preview ?? input));
         },
         async afterTool(call, result, api, context) {
           handoffs.delete(toolApprovalId(api, call.id));

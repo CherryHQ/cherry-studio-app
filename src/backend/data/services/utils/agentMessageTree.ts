@@ -93,3 +93,15 @@ export function sessionNewestLeafIdSql(sessionId: string): SQL {
     ORDER BY tree_node.created_at DESC, tree_node.id DESC
     LIMIT 1`;
 }
+
+/** Match both the message and its entire turn. The caller aliases agent_session_message as message. */
+export function settledTurnFilterSql(settledOnly: boolean): SQL | undefined {
+  if (!settledOnly) return undefined;
+  return sql`message.status NOT IN ('pending', 'streaming') AND NOT EXISTS (
+      SELECT 1 FROM agent_session_message AS unsettled_turn
+      WHERE unsettled_turn.session_id = message.session_id
+        AND unsettled_turn.turn_id = message.turn_id
+        AND unsettled_turn.role = 'assistant'
+        AND unsettled_turn.status IN ('pending', 'streaming')
+    )`;
+}

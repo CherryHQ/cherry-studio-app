@@ -1,4 +1,5 @@
 import { installTestHost, uninstallTestHost } from '@/backend/core/testHost';
+import { customSqlStatements } from '@/backend/data/db/customSql';
 import type { DbService } from '@/backend/data/db/DbService';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
 
@@ -96,6 +97,41 @@ describe('EntitySearchService', () => {
 });
 
 describe('ContentSearchService', () => {
+  test('history limits both date-only and keyword matches to settled turns on the selected branch before paging', async () => {
+    const { dbService, sqlite } = createServiceTestDatabase();
+    try {
+      await installTestHost({ DbService: dbService });
+      for (const statement of customSqlStatements) sqlite.exec(statement);
+      sqlite.exec(`
+        INSERT INTO agent (id,name,order_key,created_at,updated_at) VALUES ('a','Agent','a0',1,1);
+        INSERT INTO agent_session (id,agent_id,name,last_activity_at,created_at,updated_at) VALUES ('s','a','Session',900,1,900);
+      `);
+      const insert = sqlite.prepare(`INSERT INTO agent_session_message
+        (id,session_id,parent_id,turn_id,role,data,status,searchable_text,created_at,updated_at)
+        VALUES (?,'s',?,?,?,'{}',?,'needle',?,?)`);
+      insert.run('question', null, 't', 'user', 'success', 100, 100);
+      insert.run('hidden', 'question', 't', 'assistant', 'success', 120, 120);
+      insert.run('selected', 'question', 't', 'assistant', 'success', 130, 130);
+      insert.run('pending', 'selected', 'new', 'user', 'success', 140, 140);
+      insert.run('streaming', 'pending', 'new', 'assistant', 'streaming', 150, 150);
+      sqlite.exec("UPDATE agent_session SET active_node_id='streaming' WHERE id='s'");
+      const service = new ContentSearchService();
+      for (const q of ['', 'needle']) {
+        const query = { q, createdAtFrom: new Date(100).toISOString(), before: 200, limit: 1 };
+        const result = await service.searchVisible(query);
+        expect(result.items.map((row) => row.messageId)).toEqual(['selected']);
+        expect(result.nextCursor).toBeDefined();
+        const next = await service.searchVisible({ ...query, cursor: result.nextCursor });
+        expect(next.items.map((row) => row.messageId)).toEqual(['question']);
+        expect(
+          (await service.searchVisible({ ...query, before: 130, role: 'assistant' })).items,
+        ).toEqual([]);
+      }
+    } finally {
+      sqlite.close();
+    }
+  });
+
   test('returns snippets only for user and assistant messages even when system text matches', async () => {
     const message = {
       agentId: 'agent-1',

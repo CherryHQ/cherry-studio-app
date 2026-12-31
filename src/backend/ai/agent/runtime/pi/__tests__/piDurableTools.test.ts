@@ -3123,6 +3123,53 @@ describe('durable capability boundary', () => {
     }
   });
 
+  test('exact discovery never adds application neighbors to existing tools or exposes them to scripts', async () => {
+    const names = [
+      'history_read',
+      'read_file',
+      'workspace_get',
+      'agent_update',
+      'session_set_model',
+      'usage_summary',
+    ];
+    const extension = capabilityExtension({
+      name: 'cherry',
+      approve: async () => true,
+      tools: names.map((name) =>
+        capability({
+          ref: { source: 'builtin', capabilityId: name },
+          providerName: name,
+          deferred: true,
+        }),
+      ),
+    });
+    const harness = await open(new MemoryStorage(), extension);
+    try {
+      const conversation = await harness.createConversation(
+        { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+        BACKGROUND_CONTEXT,
+      );
+      const agent = await conversation.agent(BACKGROUND_CONTEXT);
+      expect(agent.tools.map((tool) => tool.name)).toEqual(['tool_search']);
+      expect(agent.deferred.map((tool) => tool.name)).toEqual(names);
+      expect(agent.callable.map((tool) => tool.name)).toEqual(['read_file', 'agent_update']);
+      for (const query of ['agent_update read_file', 'session_set_model history_read']) {
+        await harness.waitForTask(
+          await toolTask(conversation, 'tool_search', { query }),
+          BACKGROUND_CONTEXT,
+        );
+        const result = JSON.stringify(
+          (await conversation.context(BACKGROUND_CONTEXT)).messages.at(-1)?.content,
+        );
+        for (const name of names) {
+          expect(result.includes(name)).toBe(query.split(' ').includes(name));
+        }
+      }
+    } finally {
+      await harness.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   test('defers Office schemas while keeping the tools discoverable and callable', async () => {
     const names = [
       'create_document',
@@ -4866,6 +4913,56 @@ describe('durable capability boundary', () => {
       await harness.close(BACKGROUND_CONTEXT);
     }
   });
+
+  test.each([true, false])(
+    'verifies approval preview without replacing tool arguments (verified=%s)',
+    async (verified) => {
+      const execute = jest.fn(async () => ({ value: 'changed', artifacts: [] }));
+      const approve = jest.fn(async () => true);
+      const preview = { session: 'Work', from: 'old', to: 'new' };
+      const prepareApproval = jest.fn(async () => (verified ? preview : null));
+      const extension = capabilityExtension({
+        name: 'cherry',
+        tools: [
+          capability({
+            ref: { source: 'builtin', capabilityId: 'session_rename' },
+            providerName: 'session_rename',
+            execute,
+            prepareApproval,
+          }),
+        ],
+        approve,
+      });
+      const harness = await open(new MemoryStorage(), extension);
+      try {
+        const conversation = await harness.createConversation(
+          { ownership: { kind: 'ownerless' }, agent: { extensions: [extension] } },
+          BACKGROUND_CONTEXT,
+        );
+        const args = { name: 'new' };
+        await harness.waitForTask(
+          await toolTask(conversation, 'session_rename', args),
+          BACKGROUND_CONTEXT,
+        );
+        expect(prepareApproval).toHaveBeenCalledWith(args);
+        if (verified) {
+          expect(approve).toHaveBeenCalledWith(
+            expect.anything(),
+            preview,
+            expect.anything(),
+            expect.anything(),
+            expect.anything(),
+          );
+          expect(execute).toHaveBeenCalledWith(expect.objectContaining({ input: args }));
+        } else {
+          expect(approve).not.toHaveBeenCalled();
+          expect(execute).not.toHaveBeenCalled();
+        }
+      } finally {
+        await harness.close(BACKGROUND_CONTEXT);
+      }
+    },
+  );
 
   test('waits for approval before persisting intent or performing an effect', async () => {
     const execute = jest.fn(async () => ({ value: 'Created', artifacts: [] }));

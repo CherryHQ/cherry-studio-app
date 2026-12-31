@@ -301,6 +301,8 @@ export type RuntimeContextCompaction = {
  * `signal` field stays visible at the destructuring site.
  */
 export type RuntimeToolCall = {
+  /** Absolute bounds accepted by the user, independent of the model's relative dates. */
+  approvedRange?: { from: string; through: string; time_zone: string };
   input: RuntimeJsonValue;
   signal: AbortSignal;
   toolCallId: string;
@@ -336,6 +338,8 @@ export type RuntimeTool = {
   requiresApproval?: (input: RuntimeJsonValue) => boolean;
   /** Include backend-bound execution context in the human approval payload. */
   approvalInput?: (input: RuntimeJsonValue) => RuntimeJsonValue;
+  /** Read verified display facts before parking, never as a substitute for conditional writes. */
+  prepareApproval?: (input: RuntimeJsonValue) => Promise<RuntimeJsonValue>;
   /**
    * `read` for application-owned tools known not to change anything outside the
    * conversation, or a remote MCP tool its server annotates as read-only. `write`

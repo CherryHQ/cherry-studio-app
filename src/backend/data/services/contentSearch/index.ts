@@ -14,6 +14,7 @@ import {
 } from '@/shared/data/api/schemas/search';
 import { coerceSearchRole } from '@/shared/data/types/message';
 
+import { settledTurnFilterSql } from '../utils/agentMessageTree';
 import { type SearchFetchContext, searchWithCursor } from '../utils/ftsSearch';
 import { timestampToISO } from '../utils/rowMappers';
 import { buildSearchSnippet } from '../utils/searchSnippet';
@@ -31,6 +32,7 @@ type SessionMessageSearchRow = {
   id: string;
   role: string;
   searchableText: string;
+  onActivePath?: number;
   sessionId: string;
   sessionTitle: string;
 };
@@ -67,6 +69,21 @@ export class ContentSearchService {
     }
   }
 
+  /** Dedicated to approved history reads. UI search keeps its own branch semantics. */
+  searchVisible(
+    query: ContentSearchQuery & { before: number; role?: 'user' | 'assistant' },
+    signal?: AbortSignal,
+  ) {
+    return this.searchSessionMessages(
+      {
+        ...query,
+        limit: Math.min(query.limit ?? CONTENT_SEARCH_DEFAULT_LIMIT, CONTENT_SEARCH_MAX_LIMIT),
+      },
+      signal,
+      { before: query.before, role: query.role },
+    );
+  }
+
   private searchSessionMessages(
     query: {
       agentId?: string;
@@ -77,6 +94,7 @@ export class ContentSearchService {
       sessionId?: string;
     },
     signal?: AbortSignal,
+    visible?: { before: number; role?: 'user' | 'assistant' },
   ) {
     const dbService = this.dbService;
     const sessionCondition = query.sessionId
@@ -84,6 +102,7 @@ export class ContentSearchService {
       : sql`1 = 1`;
     const agentCondition = query.agentId ? sql`session.agent_id = ${query.agentId}` : sql`1 = 1`;
     return searchWithCursor<SessionMessageSearchRow, SessionMessageContentSearchItem>({
+      allowEmptyQuery: !!visible && !query.q,
       buildSnippet: buildSearchSnippet,
       createdAtFrom: query.createdAtFrom,
       cursor: query.cursor,
@@ -98,11 +117,7 @@ export class ContentSearchService {
           createdAtFromMs !== undefined
             ? sql`message.created_at >= ${createdAtFromMs}`
             : sql`1 = 1`;
-        return dbService.withRead(
-          (sqlite) =>
-            readSqliteRows<SessionMessageSearchRow>(
-              sqlite,
-              sql`
+        const candidates = sql`
           SELECT
             message.id,
             message.session_id AS "sessionId",
@@ -124,6 +139,15 @@ export class ContentSearchService {
             AND session.owner_session_id IS NULL
             AND ${agentCondition}
             AND ${createdAtCondition}
+            AND ${
+              visible
+                ? sql`agent.id IS NOT NULL
+              AND message.created_at < ${visible.before}
+              AND message.role IN ('user','assistant')
+              AND ${visible.role ? sql`message.role = ${visible.role}` : sql`1=1`}
+              AND ${settledTurnFilterSql(true)}`
+                : sql`1=1`
+            }
             AND ${ftsConditions.length > 0 ? sql.join(ftsConditions, sql` AND `) : sql`1 = 1`}
             AND ${
               cursor
@@ -132,15 +156,34 @@ export class ContentSearchService {
             }
           ORDER BY message.created_at DESC, message.id DESC
           LIMIT ${chunkSize}
-        `,
-              signal,
-            ),
+        `;
+        // Walk each candidate session once per bounded chunk. Keep off-branch rows for the
+        // scan cursor only, so an empty chunk cannot hide later visible matches.
+        const rows = visible
+          ? sql`
+          WITH RECURSIVE candidates AS (${candidates}), chosen(id,parent_id) AS (
+            SELECT leaf.id,leaf.parent_id
+            FROM agent_session s JOIN agent_session_message leaf
+              ON leaf.id=s.active_node_id AND leaf.session_id=s.id
+            WHERE s.id IN (SELECT sessionId FROM candidates)
+            UNION ALL
+            SELECT parent.id,parent.parent_id
+            FROM agent_session_message parent JOIN chosen ON parent.id=chosen.parent_id
+          )
+          SELECT candidates.*, id IN (SELECT id FROM chosen) AS "onActivePath"
+          FROM candidates ORDER BY createdAt DESC,id DESC
+        `
+          : candidates;
+        return dbService.withRead(
+          (sqlite) => readSqliteRows<SessionMessageSearchRow>(sqlite, rows, signal),
           signal,
         );
       },
       getCursor: (row) => ({ createdAt: Number(row.createdAt), id: row.id }),
       getSearchableText: (row) =>
-        row.role === 'user' || row.role === 'assistant' ? row.searchableText : '',
+        (!visible || row.onActivePath) && (row.role === 'user' || row.role === 'assistant')
+          ? row.searchableText
+          : '',
       limit: query.limit,
       mapRow: (row, { snippet }) => ({
         item: {

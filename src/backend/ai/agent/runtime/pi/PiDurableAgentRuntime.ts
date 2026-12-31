@@ -106,6 +106,7 @@ import { parseCheckpointPayload } from './piLegacyCheckpoint';
 import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies, PiStreamPayloadBudget } from './piModelTypes';
 import {
+  approvedHistoryRange,
   hasLiveTool,
   PiPendingApprovalsDoc,
   PiPendingQuestionsDoc,
@@ -1118,8 +1119,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         delete pending.items[approvalId];
         return false;
       }
+      const approvedRange =
+        decision === 'approve' && approvedHistoryRange(item.toolRef, item.input);
       const result = await tx.signal(item.taskId as TaskId, ToolApprovalSignal, item.key, {
         decision,
+        ...(approvedRange ? { approvedRange } : {}),
         ...(item.executionSettingsKey !== undefined
           ? { executionSettingsKey: item.executionSettingsKey }
           : {}),

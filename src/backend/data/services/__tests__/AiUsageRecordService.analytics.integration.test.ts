@@ -154,6 +154,21 @@ describe('AI usage analytics', () => {
     });
     expect(result.granularity).toBe('month');
     expect(result.firstRecordAt).toBe(old);
+    const summary = await service.summary(
+      { from: 0, to: recent, groupBy: 'model', metric: 'requests' },
+      true,
+    );
+    expect(summary.report.stats.totals).toMatchObject({ requestCount: 3, unpricedRequestCount: 1 });
+    expect(
+      summary.costs.map(({ currency, stats }) => [
+        currency,
+        stats.totals.requestCount,
+        stats.buckets[0].totalCost,
+      ]),
+    ).toEqual([
+      ['CNY', 1, 8],
+      ['USD', 1, 1],
+    ]);
     expect(result.stats.totals).toMatchObject({
       requestCount: 3,
       unpricedRequestCount: 1,
