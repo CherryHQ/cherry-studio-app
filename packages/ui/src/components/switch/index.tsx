@@ -13,7 +13,6 @@ export function Switch({
   onValueChange,
   recyclingKey,
   size = 'default',
-  style,
   testID,
   value,
 }: SwitchProps) {
@@ -46,7 +45,6 @@ export function Switch({
         disabled={disabled}
         recyclingKey={recyclingKey}
         size={size}
-        style={style}
         testID={testID ? `${testID}-indicator` : undefined}
         value={value}
       />

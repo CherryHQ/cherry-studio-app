@@ -1,5 +1,6 @@
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
-import { AvatarTrigger, Surface } from '@cherrystudio/ui/components';
+import { AvatarTrigger } from '@cherrystudio/ui/components';
+import { Surface } from '@cherrystudio/ui/materials';
 import { type ComponentProps, createContext, type ReactNode } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -61,8 +62,10 @@ jest.mock('@test/cherry-ui/surface', () =>
 jest.mock('@cherrystudio/ui/components', () => ({
   AvatarTrigger: jest.requireActual('@cherrystudio/ui/components').AvatarTrigger,
   Drawer: jest.requireActual('@cherrystudio/ui/components').Drawer,
-  Surface: ({ children }: { children: ReactNode }) => children,
   Spinner: () => null,
+}));
+jest.mock('@cherrystudio/ui/materials', () => ({
+  Surface: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));

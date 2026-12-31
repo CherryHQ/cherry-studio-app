@@ -19,7 +19,6 @@ const jestAliasExemptions = new Set([
   // Jest uses workspace package exports, including the UI's explicit subpath overrides.
   '@cherrystudio/app-icons',
   '@cherrystudio/app-icons/*',
-  '@cherrystudio/ui',
   '@cherrystudio/ui/*',
 ]);
 

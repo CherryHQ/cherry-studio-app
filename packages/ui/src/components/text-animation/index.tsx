@@ -9,9 +9,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { duration as motionDuration, easing, spring } from '../../motion';
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
-import { cn } from '../../utils';
+import { duration as motionDuration, easing, spring } from '../../motion/tokens';
+import { cn } from '../../utils/cn';
 
 // Adapted from PanelUI. See packages/ui/third-party-notices.md.
 const DEFAULT_ROTATION_DURATION = 2200;

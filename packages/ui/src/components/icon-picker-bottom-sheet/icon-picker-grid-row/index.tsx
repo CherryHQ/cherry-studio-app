@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { haptics } from '../../../haptics';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { useTactilePress } from '../../button/use-tactile-press';
 import type { IconPickerItem } from '../icon-picker-bottom-sheet.types';
 

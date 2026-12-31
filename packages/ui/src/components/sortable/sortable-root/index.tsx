@@ -18,9 +18,9 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../../haptics';
-import { duration, easing, spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils';
+import { duration, easing, spring } from '../../../motion/tokens';
+import { cn } from '../../../utils/cn';
 import { MenuContent } from '../../menu/menu-content';
 import type { MenuAnchor, MenuItem } from '../../menu/menu.types';
 import { useMenuState } from '../../menu/use-menu-state';

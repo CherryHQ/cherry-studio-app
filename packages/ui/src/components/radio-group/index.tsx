@@ -2,7 +2,7 @@ import { createContext, type ReactElement, use, useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { haptics } from '../../haptics';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import type { RadioGroupItemProps, RadioGroupProps, RadioGroupValue } from './radio-group.types';
 
 const RadioGroupContext = createContext<{

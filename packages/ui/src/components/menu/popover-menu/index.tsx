@@ -15,7 +15,7 @@ import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reani
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useNativeLiquidGlass } from '../../../materials/use-glass-capabilities';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { pressSurface } from '../../../utils/press-surface';
 import { AnchoredMenuSurface } from '../anchored-menu-surface';

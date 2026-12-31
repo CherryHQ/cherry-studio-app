@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react';
 import type { AccessibilityProps, PressableProps, ViewProps } from 'react-native';
 
-export type SectionProps = Omit<ViewProps, 'children'> & {
+export type SectionProps = Omit<ViewProps, 'children' | 'className' | 'style'> & {
   children?: ReactNode;
-  className?: string;
   contentClassName?: string;
   padded?: boolean;
   separators?: boolean;

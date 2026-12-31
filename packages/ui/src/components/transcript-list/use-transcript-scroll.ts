@@ -20,8 +20,8 @@ import {
 import { createSynchronizable, scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { ConversationReadingContext } from '../../layout/reading-dock';
-import { spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { spring } from '../../motion/tokens';
 import { isMessageListAtBottom, type ReadingDockDrag, trackReadingDockDrag } from './list-metrics';
 import type { TranscriptAnchor } from './scroll-anchor';
 import { computeScrollAnchor, resolveRestoreTarget } from './scroll-anchor';

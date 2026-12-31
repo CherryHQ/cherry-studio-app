@@ -163,8 +163,8 @@ The caller uses the measured height to reserve space in the underlying list.
 
 Use `drawerMetrics` for a drawer’s initial dock height, aligned leading icon size and swipe threshold. The app owns the number of recent items.
 
-Use `toolbarMetrics` for native rows and spacers. `useToolbarIdentityWidth` budgets for adjacent
-actions. Keep list padding stable during selection with `getSelectionListInset` and the host dock clearance.
+Use `toolbarMetrics` for native rows and spacers, and `useHeaderInset` / `useSelectionListInset`
+with the host dock clearance to keep list padding stable during selection.
 
 `dockMetrics` shares initial bar heights and rail widths. Use `resolveFloatingDockBottomPadding`
 when placing the bar. `resolveFloatingDockClearance` returns additional space above the existing
@@ -352,11 +352,6 @@ import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. Oxlint guards direct display
 imports from React Native and Expo. The preview decoder and canvas loaders have
 [narrow exceptions](../../docs/references/ui-capabilities.md#enforcement).
-
-`ImagePreviewToolbar` lays out optional `.Action` children on a continuous footer surface. Actions
-take caller-owned labels, icons and callbacks, with optional primary emphasis; icons and wrapping
-labels sit side by side in accessible press targets. The screen owns placement, safe-area insets and
-which actions are available.
 
 `ImageEditor` keeps crop, aspect presets, straightening, horizontal/vertical perspective,
 mirroring, quarter turns and bounded undo/redo history local until Done; passing `mode="crop"` shows
@@ -1470,7 +1465,7 @@ bounded scrolling, panel material, motion lifecycle, dismissal, and action dispa
 Android action/context menus. Labels wrap and grow with text size. Toggle rows own one accessible
 switch action and render a private decorative indicator. `width` is a floor bounded by the viewport.
 Panel radius comes from `rounded-4xl`; padding and row gaps belong to the panel, including when its
-content scrolls. `useComposerMenu().close(afterClose)` can defer a composed action until dismissal.
+content scrolls.
 
 Use `ProgressBar` with a percent or `null` while the total is unknown. A panel has room for a
 moving pill and a preparation label. Inline progress preserves the action row below it.

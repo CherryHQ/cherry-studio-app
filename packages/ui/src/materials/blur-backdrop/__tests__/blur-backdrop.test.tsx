@@ -1,8 +1,9 @@
-import { BlurBackdrop, BlurTargetView } from '@cherrystudio/ui/materials';
 import { BlurView } from 'expo-blur';
 import { createRef } from 'react';
 import { Platform, View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { BlurBackdrop, BlurTargetView } from '..';
 
 jest.mock('expo-blur', () => ({ BlurView: 'BlurView', BlurTargetView: 'BlurTargetView' }));
 jest.mock('uniwind', () => ({ withUniwind: (component: unknown) => component }));

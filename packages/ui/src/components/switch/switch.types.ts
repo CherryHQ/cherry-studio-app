@@ -1,5 +1,3 @@
-import type { StyleProp, ViewStyle } from 'react-native';
-
 export type SwitchSize = 'default' | 'lg' | 'sm';
 
 export type SwitchProps = {
@@ -11,7 +9,6 @@ export type SwitchProps = {
   /** Resets the thumb immediately when a recycled list cell switches to a different item. */
   recyclingKey?: string;
   size?: SwitchSize;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
   value: boolean;
 };

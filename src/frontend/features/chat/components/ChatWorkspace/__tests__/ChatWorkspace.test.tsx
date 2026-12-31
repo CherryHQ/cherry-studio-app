@@ -239,11 +239,14 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
     useComposerExpansion: () => null,
-    useProgressiveBlurRescan: () => jest.fn(),
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
   };
 });
+jest.mock('@cherrystudio/ui/materials', () => ({
+  ...jest.requireActual('@cherrystudio/ui/materials'),
+  useProgressiveBlurRescan: () => jest.fn(),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({

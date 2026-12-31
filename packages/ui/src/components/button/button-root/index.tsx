@@ -24,8 +24,8 @@ import Animated from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { type PressHapticIntent, triggerHaptic } from '../../../haptics';
-import { pressMotion } from '../../../motion';
-import { cn } from '../../../utils';
+import { pressMotion } from '../../../motion/tokens';
+import { cn } from '../../../utils/cn';
 import { Spinner, type SpinnerSize } from '../../loading/spinner';
 import { MenuInteraction } from '../../menu/menu-interaction';
 import {

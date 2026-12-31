@@ -1,15 +1,12 @@
 import type { ReactNode } from 'react';
 
-import {
-  AreaChart,
-  BarChart,
-  DonutChart,
-  LineChart,
-  RankingBarChart,
-  SparklineChart,
-  type ChartSample,
-  type DonutChartProps,
-} from '../../../../charts';
+import { AreaChart } from '../../../../charts/area-chart';
+import { BarChart } from '../../../../charts/bar-chart';
+import { DonutChart, type DonutChartProps } from '../../../../charts/donut-chart';
+import { LineChart } from '../../../../charts/line-chart';
+import { RankingBarChart } from '../../../../charts/ranking-bar-chart';
+import type { ChartSample } from '../../../../charts/shared/scale';
+import { SparklineChart } from '../../../../charts/sparkline-chart';
 import { ContentStack } from '../../../../layout/content-stack';
 import { ValueRow } from '../../../section/value-row';
 import { Typography } from '../../../typography';

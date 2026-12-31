@@ -11,7 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { spring } from '../../motion/tokens';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 
 const DRAWER_SPRING = { ...spring.settle, reduceMotion: ReduceMotion.Never };
 

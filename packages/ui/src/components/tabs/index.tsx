@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { useLocked } from '../locked/locked-context';
 import { LockedTrigger } from '../locked/locked-trigger';
 import { Tabs as TabsControl } from './control';

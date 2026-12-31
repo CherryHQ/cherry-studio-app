@@ -9,7 +9,7 @@ import { ReduceMotion, withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
-import { duration, easing, pressMotion, spring } from '../../../motion';
+import { duration, easing, pressMotion, spring } from '../../../motion/tokens';
 import { LiquidBackdropScope } from '../../../utils/liquid-backdrop-context';
 import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';

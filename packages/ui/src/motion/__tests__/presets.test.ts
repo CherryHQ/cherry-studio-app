@@ -1,12 +1,7 @@
-import {
-  duration,
-  easing,
-  fadeEnter,
-  fadeExit,
-  fadeFastEnter,
-  rowLayoutTransition,
-} from '@cherrystudio/ui/motion';
 import { ReduceMotion } from 'react-native-reanimated';
+
+import { fadeEnter, fadeExit, fadeFastEnter, rowLayoutTransition } from '../presets';
+import { duration, easing } from '../tokens';
 
 jest.mock('react-native-reanimated', () => {
   const builder = (kind: string) => ({

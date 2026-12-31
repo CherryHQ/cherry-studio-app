@@ -3,8 +3,8 @@ import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { haptics } from '../../haptics';
-import { pressMotion } from '../../motion';
-import { cn } from '../../utils';
+import { pressMotion } from '../../motion/tokens';
+import { cn } from '../../utils/cn';
 import { pressSurface } from '../../utils/press-surface';
 import { useTactilePress } from '../button/use-tactile-press';
 import { DisclosureChevron } from '../disclosure/disclosure-chevron';

@@ -26,7 +26,7 @@ export const FEATURE_GUIDE_CATALOG = [
         titleKey: 'featureGuide.tour.agentHeader.title',
         bodyKey: 'featureGuide.tour.agentHeader.body',
         shape: 'rounded',
-        padding: 8,
+        padding: 'wide',
         placement: 'below',
       },
       {
@@ -35,7 +35,7 @@ export const FEATURE_GUIDE_CATALOG = [
         titleKey: 'featureGuide.tour.composerPlus.title',
         bodyKey: 'featureGuide.tour.composerPlus.body',
         shape: 'circle',
-        padding: 6,
+        padding: 'default',
         placement: 'above',
       },
       {
@@ -44,7 +44,7 @@ export const FEATURE_GUIDE_CATALOG = [
         titleKey: 'featureGuide.tour.moreTab.title',
         bodyKey: 'featureGuide.tour.moreTab.body',
         shape: 'pill',
-        padding: 0,
+        padding: 'none',
         placement: 'above',
       },
     ],

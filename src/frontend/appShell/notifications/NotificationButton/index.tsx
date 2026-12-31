@@ -1,6 +1,7 @@
 import BellIcon from '@cherrystudio/app-icons/icons/bell';
-import { ActivityDot, Drawer, NavigationDock, Surface } from '@cherrystudio/ui/components';
+import { ActivityDot, Drawer, NavigationDock } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
+import { Surface } from '@cherrystudio/ui/materials';
 import { usePathname, useRouter } from 'expo-router';
 import { memo, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';

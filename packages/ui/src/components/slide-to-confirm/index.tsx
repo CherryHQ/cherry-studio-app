@@ -28,7 +28,7 @@ import {
 } from '../../materials/glass-lens';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { glassMotion, spring } from '../../motion/tokens';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { Spinner } from '../loading/spinner';
 import { MorphSlot } from '../morph-slot';
 

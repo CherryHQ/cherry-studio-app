@@ -1,7 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { View } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 
 export const layoutGaps = {
   detail: 'gap-0.5',

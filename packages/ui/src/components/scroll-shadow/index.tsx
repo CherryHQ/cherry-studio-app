@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 
 import { EdgeScrim } from '../../materials/edge-scrim';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 
 export type ScrollShadowVisibility = 'auto' | 'top' | 'bottom' | 'both' | 'none';
 

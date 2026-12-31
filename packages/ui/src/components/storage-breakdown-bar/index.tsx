@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { Spinner } from '../loading/spinner';
 import { Typography } from '../typography';
 

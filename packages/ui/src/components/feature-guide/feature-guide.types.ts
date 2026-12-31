@@ -8,6 +8,7 @@ export type GuideAnchorRect = {
 };
 
 export type GuideSpotlightShape = 'rounded' | 'pill' | 'circle';
+export type GuideSpotlightPadding = 'none' | 'default' | 'wide';
 export type GuidePopoverPlacement = 'auto' | 'above' | 'below';
 export type GuideOverlayMode = 'spotlight' | 'popover';
 
@@ -49,7 +50,7 @@ export type FeatureGuideOverlayProps = {
   onPrimaryPress: () => void;
   onRemeasure?: () => void;
   onSkipPress?: () => void;
-  padding?: number;
+  padding?: GuideSpotlightPadding;
   placement?: GuidePopoverPlacement;
   shape?: GuideSpotlightShape;
   testID?: string;

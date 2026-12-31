@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from 'react';
-import type { LayoutChangeEvent, StyleProp, ViewInstance, ViewStyle } from 'react-native';
+import type { LayoutChangeEvent, ViewInstance } from 'react-native';
 
 /** Total touch-row height for the borderless bottom tab bar. */
 export const BOTTOM_TAB_BAR_ROW_HEIGHT = 48;
@@ -32,7 +32,6 @@ export type BottomTabBarProps<TValue extends string = string> = {
   onLayout?: (event: LayoutChangeEvent) => void;
   onValueChange: (value: TValue) => void;
   renderItemWrapper?: (item: BottomTabBarItem<TValue>, children: ReactNode) => ReactNode;
-  style?: StyleProp<ViewStyle>;
   suppressIndicator?: boolean;
   testID?: string;
   value: TValue | undefined;

@@ -1,6 +1,7 @@
-import { PAGE_GUTTER_CLASSES, PageContainer } from '@cherrystudio/ui/layout';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { PAGE_GUTTER_CLASSES, PageContainer } from '..';
 
 let renderer: ReactTestRenderer;
 

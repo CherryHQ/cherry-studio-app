@@ -1,12 +1,6 @@
-export { cn } from './cn';
-export { splitTextBlocks, type TextBlockLimits } from './text-blocks';
-export {
-  createTypographyCSSVariables,
-  normalizeFontSizeStep,
-  resolveTypographyScale,
-} from './typography-scale';
+export { createTypographyCSSVariables, normalizeFontSizeStep } from './typography-scale';
 export type { TypographyScale, TypographySizeStep } from './typography-scale';
-export { useThemeColor, useProductColorScheme } from './use-theme-color';
+export { useProductColorScheme } from './use-theme-color';
 export type { ThemeColorName } from './use-theme-color';
 export { useCommittedCallback } from './use-committed-callback';
 export { useNextFrame, useAfterNextFrame } from './use-next-frame';

@@ -3,7 +3,7 @@ import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { pressSurface } from '../../../utils/press-surface';
 import { BackgroundPressExclusion } from '../../background-press';
 import { ShimmerText } from '../../shimmer-text';

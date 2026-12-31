@@ -10,9 +10,9 @@ import Animated, {
 import { useResolveClassNames } from 'uniwind';
 
 import { triggerHaptic } from '../../haptics';
-import { pressMotion } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
-import { cn } from '../../utils';
+import { pressMotion } from '../../motion/tokens';
+import { cn } from '../../utils/cn';
 import { useTactilePress } from '../button/use-tactile-press';
 import { Spinner, type SpinnerSize } from '../loading/spinner';
 import { Surface } from '../surface';

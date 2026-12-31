@@ -1,4 +1,5 @@
-import { Analytics, BarChart, CardContent, RankingBarChart } from '@cherrystudio/ui/components';
+import { BarChart, RankingBarChart } from '@cherrystudio/ui/charts';
+import { Analytics, CardContent } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { fn } from 'storybook/test';

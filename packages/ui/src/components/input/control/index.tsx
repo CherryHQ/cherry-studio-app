@@ -22,7 +22,7 @@ import { useCSSVariable } from 'uniwind';
 
 import { duration, easing } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { useInputSelectionColors } from '../../../utils/text-selection';
 import { useIsInLockedGroup, useLocked } from '../../locked/locked-context';
 import { LockedMark } from '../../locked/locked-mark';

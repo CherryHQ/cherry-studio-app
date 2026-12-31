@@ -13,6 +13,7 @@ const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories
 
 const productOnlyRules = new Set([
   'no-presentation-props',
+  'no-icon-presentation-props',
   'no-manual-press-scale',
   'no-arbitrary-spacing-radius',
   'no-static-inline-style',
@@ -31,6 +32,7 @@ const namespaces: Record<string, readonly string[]> = {
   'cherry-haptics': ['no-press-in-trigger'],
   'cherry-ui': [
     'no-presentation-props',
+    'no-icon-presentation-props',
     'no-input-color-overrides',
     'no-arbitrary-spacing-radius',
     'no-arbitrary-pixel-size',
@@ -145,9 +147,71 @@ const productUiImportRestrictions: RestrictedImportPath[] = [
       'Use the corresponding CherryUI component. Native renderers and visual effects belong in packages/ui.',
   })),
   {
+    name: '@cherrystudio/ui',
+    message:
+      'The CherryUI root entry is retired. Import from an explicit subpath such as @cherrystudio/ui/components, /layout, /materials, or /shell.',
+  },
+  {
     name: '@cherrystudio/ui/utils',
-    importNames: ['cn'],
-    message: 'Keep class composition in packages/ui. Pass a semantic option or a slot.',
+    importNames: [
+      'cn',
+      'useThemeColor',
+      'createTypographyCSSVariables',
+      'resolveTypographyScale',
+      'splitTextBlocks',
+    ],
+    message:
+      'Keep class composition, theme colors, and typography scales in packages/ui. Pass a semantic option or slot.',
+  },
+  {
+    name: '@cherrystudio/ui/layout',
+    importNames: [
+      'layoutSpacing',
+      'layoutWidths',
+      'PAGE_GUTTER_CLASSES',
+      'CARD_PADDING_CLASSES',
+      'CONTENT_WIDTH_CLASSES',
+      'SHEET_GEOMETRY',
+      'SHEET_SURFACE_STYLE',
+      'computeKeyboardLift',
+      'KEYBOARD_CLEARANCE_GAP',
+    ],
+    message:
+      'Use semantic CherryUI layout containers (ContentStack, Inline, PageContainer, CardContainer) instead of low-level spacing/class maps in product code.',
+  },
+  {
+    name: '@cherrystudio/ui/motion',
+    importNames: [
+      'duration',
+      'easing',
+      'spring',
+      'ambientMotion',
+      'gestureMotion',
+      'glassMotion',
+      'pressMotion',
+      'shimmerTextMotion',
+      'fadeEnter',
+      'fadeFastEnter',
+      'fadeExit',
+      'rowLayoutTransition',
+      'Presence',
+      'useBreathingOpacity',
+    ],
+    message:
+      'Low-level Reanimated motion tokens and presets belong in packages/ui. Use semantic CherryUI motion components (MorphSlot) or hooks.',
+  },
+  {
+    name: '@cherrystudio/ui/materials',
+    importNames: [
+      'BlurBackdrop',
+      'BlurTargetView',
+      'EdgeScrim',
+      'getSidebarSurface',
+      'useGlassCapabilities',
+      'useLiveReducedTransparency',
+    ],
+    message:
+      'Low-level material primitives belong in packages/ui. Use Surface, ProgressiveBlur, EdgeGuard, or TranscriptEdges from @cherrystudio/ui/materials.',
   },
   {
     name: 'react-native-reanimated',

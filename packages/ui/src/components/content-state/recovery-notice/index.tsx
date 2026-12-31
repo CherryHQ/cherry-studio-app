@@ -2,7 +2,7 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { Button } from '../../button';
 import { Typography } from '../../typography';
 

@@ -5,14 +5,13 @@ import { useDerivedValue, useFrameCallback, useSharedValue } from 'react-native-
 import { useCSSVariable } from 'uniwind';
 
 import { useAmbientMotion } from '../../../motion-preferences';
-import { cn } from '../../../utils/cn';
 import { getImageGenerationLoaderEffect } from '../image-generation-loader-effect';
 
 const DEFAULT_SIZE = 208;
 // 500 complete 2.4-second light cycles.
 const CLOCK_WRAP_SECONDS = 1200;
 
-export type ImageGenerationLoaderProps = Omit<ViewProps, 'children'> &
+export type ImageGenerationLoaderProps = Omit<ViewProps, 'children' | 'className' | 'style'> &
   Readonly<{
     /** Runs the loader while true and shows its static state otherwise. */
     active?: boolean;
@@ -33,7 +32,6 @@ export type ImageGenerationLoaderProps = Omit<ViewProps, 'children'> &
 export function ImageGenerationLoader({
   accessibilityLabel = 'Generating image',
   active = true,
-  className,
   height,
   size = DEFAULT_SIZE,
   width,
@@ -48,7 +46,7 @@ export function ImageGenerationLoader({
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="progressbar"
       accessibilityState={{ busy: active }}
-      className={cn('items-center', className)}
+      className="items-center"
     >
       <View
         className="relative overflow-hidden rounded-xl border border-border-subtle border-continuous bg-secondary"

@@ -1,7 +1,8 @@
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Drawer, type MenuItem, Surface } from '@cherrystudio/ui/components';
+import { Drawer, type MenuItem } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
+import { Surface } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { memo } from 'react';
 

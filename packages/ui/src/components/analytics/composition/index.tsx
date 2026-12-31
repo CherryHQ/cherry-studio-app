@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { barColors, type ChartSeries } from '../../../charts';
+import { barColors, type ChartSeries } from '../../../charts/shared/palette';
 import { ContentStack, Inline } from '../../../layout/content-stack';
 import { Typography } from '../../typography';
 

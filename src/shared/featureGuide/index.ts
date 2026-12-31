@@ -21,6 +21,7 @@ export {
   type GuideAudience,
   type GuideDefinition,
   type GuideMachineState,
+  type GuidePadding,
   type GuidePlacement,
   type GuidePresentationMode,
   type GuideScopeId,

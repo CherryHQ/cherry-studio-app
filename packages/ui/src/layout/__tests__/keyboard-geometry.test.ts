@@ -1,4 +1,4 @@
-import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '@cherrystudio/ui/layout';
+import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../keyboard-geometry';
 
 jest.mock('react-native-keyboard-controller', () => {
   throw new Error('Reading keyboard geometry must not initialize native views');

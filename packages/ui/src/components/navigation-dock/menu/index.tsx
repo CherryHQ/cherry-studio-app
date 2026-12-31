@@ -5,7 +5,7 @@ import PinOffIcon from '@cherrystudio/app-icons/icons/pin-off';
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dimensions, type ScaledSize } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { AnchoredMenuSurface } from '../../menu/anchored-menu-surface';
 import { MenuRow } from '../../menu/menu-row';
 import type { MenuAnchor } from '../../menu/menu.types';

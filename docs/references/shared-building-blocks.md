@@ -141,17 +141,15 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Virtualized lists and grids | Choose the owning CherryUI family, such as `DirectoryList`, `FileCollection`, `TranscriptList` or `Gallery`. Their package implementations select the native list or grid. |
 | Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
 | Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur` (`Scope`, `Target`, `EdgeContainer`, `useProgressiveBlurRescan` backed by `modules/liquid-material` — official iOS 26 `UIScrollEdgeEffect` / `UIScrollEdgeElementContainerInteraction` + Android GPU `RenderNode`/AGSL), `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
-| Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
-| Content width limits | Use `PageContainer` with a named `maxWidth`, or `ReadingFrame` for a constrained route. CherryUI owns `layoutWidths` and `CONTENT_WIDTH_CLASSES`. |
+| Page gutters and card padding | `PageContainer` and `CardContainer` from `@cherrystudio/ui/layout`. The container owns external spacing. |
+| Content width limits | Use `PageContainer` with a named `maxWidth`, or `ReadingFrame` for a constrained route. CherryUI owns `layoutWidths` and `CONTENT_WIDTH_CLASSES` internally. |
 | Scrolling forms with keyboard avoidance and optional fixed actions | `FormPage` in `src/frontend/appShell/layout` supplies the header height to CherryUI `KeyboardForm`. Use `ScrollPage` for an ordinary scrolling page or `PageAction` for a standalone fixed action. |
 | Layout of related content | `ContentStack` and `Inline` from `@cherrystudio/ui/layout`. Choose a named gap or use a pattern that owns its internal spacing. |
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
-| Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
-| Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
+| Sheet width, top corners, and keyboard clearance | Owned internally by CherryUI sheets and layout containers (`KeyboardForm`, `ScrollPage`, `SheetLayer`). |
 | Compact conversation dock | CherryUI `NavigationDock.ReadingProvider` coordinates collapse and expansion. The field, reading button and task avatars share `dockMetrics.DOCK_HORIZONTAL_INSET` in [dock metrics](../../packages/ui/src/layout/dock-metrics.ts). |
 | Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) explains size and corner exceptions. [Oxlint](../../scripts/oxlint/cherryUiConfig.mts) defines the scope of each rule. |
-| Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
-| Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
+| Shared motion primitives | `@cherrystudio/ui/motion` exports `MorphSlot`, `useSelectionProgress`, and `useThemeTransition`. Timing/spring tokens, entering/exiting presets, and `Presence` are owned internally by CherryUI components; see [Motion](./ui-capabilities.md#motion). |
 | Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
 | Image zoom and translation bounds | CherryUI `ZoomableImage` and `AnnotatedImage` own clipping, gesture priority, resets and image-space hit testing. Features supply host insets and handle edits. |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview` supplies localized question and skill labels to CherryUI `TextChange` |

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Text, View, type ViewProps } from 'react-native';
 
-import { cn } from '../../utils';
+import { cn } from '../../utils/cn';
 import { Button, type ButtonProps } from '../button';
 import { Spinner } from '../loading/spinner';
 
@@ -25,7 +25,7 @@ type ContentStateBaseProps = Omit<ViewProps, 'children' | 'className' | 'style'>
 export type ContentStateEmptyProps = ContentStateBaseProps;
 export type ContentStateErrorProps = ContentStateBaseProps;
 export type ContentStateLoadingProps = ContentStateBaseProps;
-export type ContentStateIconProps = ViewProps;
+export type ContentStateIconProps = Omit<ViewProps, 'className' | 'style'>;
 
 type ContentStateKind = 'empty' | 'error' | 'loading';
 
@@ -139,12 +139,9 @@ function ContentStateFrame({
  * what goes inside is not always an icon — a provider's own mark belongs there
  * whenever the state is empty of that provider's things.
  */
-function ContentStateIcon({ className, ...props }: ContentStateIconProps) {
+function ContentStateIcon(props: ContentStateIconProps) {
   return (
-    <View
-      {...props}
-      className={cn('size-14 items-center justify-center rounded-full bg-secondary', className)}
-    />
+    <View {...props} className="size-14 items-center justify-center rounded-full bg-secondary" />
   );
 }
 

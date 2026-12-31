@@ -6,8 +6,12 @@ import {
   parseSync,
   type Program,
   type Statement,
+  type TSInterfaceDeclaration,
   type TSModuleDeclaration,
+  type TSType,
+  type TSTypeAliasDeclaration,
   type TSTypeName,
+  type TSTypeParameterInstantiation,
   Visitor,
 } from 'oxc-parser';
 
@@ -466,6 +470,439 @@ async function checkPrivateAdapters(targets?: string[]) {
   }
 }
 
+function collectRuntimeExports(program: Program): Set<string> {
+  const exported = new Set<string>();
+
+  for (const node of program.body) {
+    if (node.type !== 'ExportNamedDeclaration' || node.exportKind === 'type') continue;
+    for (const specifier of node.specifiers) {
+      if (specifier.exportKind === 'type') continue;
+      if (specifier.exported.type === 'Identifier') {
+        exported.add(specifier.exported.name);
+      } else if (specifier.exported.type === 'Literal') {
+        exported.add(String(specifier.exported.value));
+      }
+    }
+
+    const declaration = node.declaration;
+    if (!declaration) continue;
+    if (declaration.type === 'VariableDeclaration') {
+      if (declaration.declare) continue;
+      for (const declarator of declaration.declarations) {
+        if (declarator.id.type === 'Identifier') exported.add(declarator.id.name);
+      }
+    } else if (
+      (declaration.type === 'FunctionDeclaration' ||
+        declaration.type === 'ClassDeclaration' ||
+        declaration.type === 'TSEnumDeclaration') &&
+      !declaration.declare &&
+      declaration.id
+    ) {
+      exported.add(declaration.id.name);
+    } else if (
+      declaration.type === 'TSModuleDeclaration' &&
+      !declaration.declare &&
+      declaration.body?.type === 'TSModuleBlock' &&
+      hasRuntimeNamespaceValue(declaration.body.body)
+    ) {
+      const name = outermostModuleName(declaration.id);
+      if (name) exported.add(name);
+    } else if (
+      declaration.type === 'TSImportEqualsDeclaration' &&
+      declaration.importKind !== 'type'
+    ) {
+      exported.add(declaration.id.name);
+    }
+  }
+
+  return exported;
+}
+
+const primaryPublicBarrels = [
+  '@cherrystudio/ui/components',
+  '@cherrystudio/ui/charts',
+  '@cherrystudio/ui/materials',
+  '@cherrystudio/ui/layout',
+  '@cherrystudio/ui/motion',
+  '@cherrystudio/ui/motion-preferences',
+  '@cherrystudio/ui/haptics',
+  '@cherrystudio/ui/utils',
+  '@cherrystudio/ui/icons',
+  '@cherrystudio/ui/markdown',
+  '@cherrystudio/ui/image-annotations',
+  '@cherrystudio/ui/background-activity',
+] as const;
+
+const checkedUsageBarrels = [...primaryPublicBarrels, '@cherrystudio/ui/shell'] as const;
+
+/**
+ * Public contract exports intentionally kept available even when no current `src/` caller imports
+ * them directly. Stale entries (once an external consumer appears or the export is removed) fail.
+ */
+const contractOnlyPublicExports: Record<string, Record<string, string>> = {
+  '@cherrystudio/ui/haptics': {
+    getHapticsHardwareTier:
+      'public hardware capability inspection contract (tested in haptics.test.ts)',
+    isHapticsEnabled: 'public haptic preference inspection contract (tested in haptics.test.ts)',
+  },
+  '@cherrystudio/ui/motion-preferences': {
+    useAmbientMotion: 'documented live motion-preference entry referenced by Oxlint rules',
+    useLiveReducedMotion: 'documented live motion-preference entry referenced by Oxlint rules',
+  },
+};
+
+/**
+ * Shrink-only allowlist of CherryUI modules whose exported `*Props` intentionally accept
+ * presentation props (`className`, `style`, `hitSlop`, etc.) for package-internal composition.
+ * New CherryUI components must not add entries here; stale entries fail this check.
+ */
+const internalCompositionPropAllowlist: Record<string, string> = {
+  'packages/ui/src/components/anchored-drawer/index.tsx': 'internal motion primitive',
+  'packages/ui/src/components/avatar/avatar.types.ts': 'internal BrandAvatar composition',
+  'packages/ui/src/components/background-press/background-press.types.ts':
+    'internal selection press wrapper',
+  'packages/ui/src/components/chip/index.tsx': 'internal file-collection chip composition',
+  'packages/ui/src/components/composer/components/morph-menu/morph-menu.types.ts':
+    'internal morph menu styling',
+  'packages/ui/src/components/composer/composer.types.ts':
+    'internal effort-picker/input composition',
+  'packages/ui/src/components/dialog/modal-overlay/index.tsx': 'internal modal overlay container',
+  'packages/ui/src/components/disclosure/disclosure-content/index.tsx':
+    'internal attachment-tray composition',
+  'packages/ui/src/components/input/input.types.ts':
+    'internal form/agent-creation input composition',
+  'packages/ui/src/components/loading/spinner/spinner.types.ts':
+    'internal transcript/search spinner layout',
+  'packages/ui/src/components/menu/menu.types.ts': 'internal context-menu trigger pressable',
+  'packages/ui/src/components/morph-slot/index.tsx': 'internal recording-control slot sizing',
+  'packages/ui/src/components/progressive-blur/progressive-blur.types.ts':
+    'internal dock/drawer blur targets',
+  'packages/ui/src/components/radio-group/radio-group.types.ts':
+    'internal theme-choices grid layout',
+  'packages/ui/src/components/rolling-number/index.tsx': 'Storybook showcase sizing',
+  'packages/ui/src/components/scroll-shadow/index.tsx': 'internal gallery grid wrapper',
+  'packages/ui/src/components/search-field/search-field.types.ts': 'internal search-panel layout',
+  'packages/ui/src/components/section/section.types.ts':
+    'internal long-text/audio-options content layout',
+  'packages/ui/src/components/select-field/index.tsx': 'internal analytics report header layout',
+  'packages/ui/src/components/selection-indicator/index.tsx': 'internal first-use/picker layout',
+  'packages/ui/src/components/shimmer-text/index.tsx': 'internal shimmer text primitive',
+  'packages/ui/src/components/skeleton/index.tsx': 'internal placeholder/indicator sizing',
+  'packages/ui/src/components/sortable/sortable.types.ts': 'internal directory-list chrome layout',
+  'packages/ui/src/components/surface/surface.types.ts':
+    'internal chrome/glass primitive composition',
+  'packages/ui/src/components/tactile-pressable/index.tsx':
+    'internal tactile press primitive composition',
+  'packages/ui/src/components/text-animation/index.tsx': 'internal effort-picker text layout',
+  'packages/ui/src/components/toolbar/toolbar.types.ts': 'internal header action icon sizing',
+  'packages/ui/src/components/typography/glyph/index.tsx':
+    'internal brand-avatar/catalog glyph layout',
+  'packages/ui/src/components/typography/index.tsx': 'internal typography composition',
+  'packages/ui/src/layout/card-container/card-container.types.ts':
+    'internal media-workspace card layout',
+  'packages/ui/src/layout/page-container/page-container.types.ts':
+    'internal page/report/catalog layout',
+  'packages/ui/src/layout/tab-deck/ios-tab-screen/index.tsx':
+    'internal tab-deck screen base styles',
+  'packages/ui/src/materials/blur-backdrop/blur-backdrop.types.ts':
+    'internal blur backdrop primitive',
+  'packages/ui/src/materials/edge-scrim/edge-scrim.types.ts': 'internal edge scrim primitive',
+  'packages/ui/src/motion/presence/presence.types.ts': 'internal presence transition primitive',
+};
+
+const exportedPresentationPropRe =
+  /^(?:className|style|[a-zA-Z]+(?:ClassName|Style)|hitSlop|entering|exiting|animatedProps)$/;
+const semanticStylePropAllow = new Set(['effectStyle', 'markdownStyle', 'mosaicStyle']);
+const rnBasePropTypes = new Set([
+  'ViewProps',
+  'TextProps',
+  'PressableProps',
+  'TextInputProps',
+  'ScrollViewProps',
+]);
+
+async function checkGlobalCssBoundary() {
+  const cssRelPath = 'src/frontend/styles/global.css';
+  const cssPath = path.join(repoRoot, cssRelPath);
+  const cssSource = await readFile(cssPath, 'utf8');
+  const violations: string[] = [];
+
+  for (const match of cssSource.matchAll(/@source\s+['"]([^'"]+)['"]\s*;/g)) {
+    const rawTarget = match[1];
+    const resolved = path.resolve(path.dirname(cssPath), rawTarget);
+    if (isInside(resolved, appSourceRoot)) {
+      violations.push(
+        `${cssRelPath}: @source "${rawTarget}" scans product source under src/; keep Tailwind class generation scoped to packages/ui and packages/app-icons`,
+      );
+    }
+  }
+
+  if (violations.length > 0) {
+    throw new Error(
+      `[ui-boundaries] invalid global.css source boundary:\n${violations.join('\n')}`,
+    );
+  }
+}
+
+async function checkPublicBarrelHygiene() {
+  const violations: string[] = [];
+  const primaryOwners = new Map<string, string>();
+  const barrelExports = new Map<string, Set<string>>();
+
+  for (const specifier of checkedUsageBarrels) {
+    const target = publicUiImports.get(specifier);
+    if (!target) {
+      violations.push(`missing package export ${specifier} in packages/ui/package.json`);
+      continue;
+    }
+    const file = path.join(repoRoot, 'packages/ui', target);
+    const exported = collectRuntimeExports(parseStrict(file, await readFile(file, 'utf8')));
+    barrelExports.set(specifier, exported);
+
+    if ((primaryPublicBarrels as readonly string[]).includes(specifier)) {
+      for (const symbol of exported) {
+        const existing = primaryOwners.get(symbol);
+        if (existing) {
+          violations.push(
+            `duplicate public export "${symbol}" in both ${existing} and ${specifier}; keep one canonical entry point`,
+          );
+        } else {
+          primaryOwners.set(symbol, specifier);
+        }
+      }
+    }
+  }
+
+  // Scan all external consumers (src/, Storybook stories, .rnstorybook/) for @cherrystudio/ui/* imports.
+  const consumerRoots = [
+    appSourceRoot,
+    path.join(repoRoot, 'packages/ui/stories'),
+    path.join(repoRoot, '.rnstorybook'),
+  ];
+  const consumerFiles = (
+    await Promise.all(consumerRoots.map((root) => listTypeScriptFiles(root)))
+  ).flat();
+  const externalImports = new Map<string, Set<string>>();
+
+  for (const file of consumerFiles) {
+    const source = await readFile(file, 'utf8');
+    if (!source.includes('@cherrystudio/ui')) continue;
+    const program = parseStrict(file, source);
+    new Visitor({
+      ImportDeclaration(node) {
+        const mod = node.source.value;
+        if (!mod.startsWith('@cherrystudio/ui')) return;
+        let used = externalImports.get(mod);
+        if (!used) {
+          used = new Set();
+          externalImports.set(mod, used);
+        }
+        for (const spec of node.specifiers) {
+          if (spec.type === 'ImportSpecifier') {
+            const name =
+              spec.imported.type === 'Identifier'
+                ? spec.imported.name
+                : String(spec.imported.value);
+            used.add(name);
+          } else {
+            used.add('*');
+          }
+        }
+      },
+      ExportNamedDeclaration(node) {
+        const mod = node.source?.value;
+        if (!mod?.startsWith('@cherrystudio/ui')) return;
+        let used = externalImports.get(mod);
+        if (!used) {
+          used = new Set();
+          externalImports.set(mod, used);
+        }
+        for (const spec of node.specifiers) {
+          const name =
+            spec.local.type === 'Identifier' ? spec.local.name : String(spec.local.value);
+          used.add(name);
+        }
+      },
+    }).visit(program);
+  }
+
+  const usedContractExemptions = new Set<string>();
+  for (const [specifier, exported] of barrelExports) {
+    const used = externalImports.get(specifier);
+    if (used?.has('*')) continue;
+    for (const symbol of exported) {
+      if (used?.has(symbol)) continue;
+      if (contractOnlyPublicExports[specifier]?.[symbol]) {
+        usedContractExemptions.add(`${specifier}:${symbol}`);
+        continue;
+      }
+      violations.push(
+        `unused public export "${symbol}" in ${specifier}; keep internal-only symbols unexported from public barrels or remove dead exports`,
+      );
+    }
+  }
+
+  for (const [specifier, entries] of Object.entries(contractOnlyPublicExports)) {
+    for (const symbol of Object.keys(entries)) {
+      if (!usedContractExemptions.has(`${specifier}:${symbol}`)) {
+        violations.push(
+          `stale contractOnlyPublicExports entry ${specifier}:${symbol}; remove it now that the symbol is externally used or gone`,
+        );
+      }
+    }
+  }
+
+  if (violations.length > 0) {
+    throw new Error(`[ui-boundaries] public barrel hygiene violations:\n${violations.join('\n')}`);
+  }
+}
+
+function checkTypeRefForPresentation(
+  nameNode: TSTypeName | Expression | null | undefined,
+  typeArgs: TSTypeParameterInstantiation | null | undefined,
+  source: string,
+  hits: Set<string>,
+) {
+  const name = nameNode?.type === 'Identifier' ? nameNode.name : '';
+  if (rnBasePropTypes.has(name)) {
+    hits.add(`extends ${name}`);
+    return;
+  }
+  if (name === 'Omit' && typeArgs && typeArgs.params.length >= 2) {
+    const base = typeArgs.params[0];
+    const baseName =
+      base?.type === 'TSTypeReference' && base.typeName.type === 'Identifier'
+        ? base.typeName.name
+        : '';
+    if (rnBasePropTypes.has(baseName)) {
+      const omittedText = source.slice(typeArgs.params[1].start, typeArgs.params[1].end);
+      const omitsClass = /['"]className['"]/.test(omittedText);
+      const omitsStyle = /['"]style['"]/.test(omittedText);
+      if (!omitsClass || !omitsStyle) {
+        hits.add(`Omit<${baseName}, ...> without omitting className and style`);
+      }
+    }
+  }
+}
+
+function inspectTypeExprForPresentation(
+  expr: TSType | null | undefined,
+  source: string,
+  hits: Set<string>,
+) {
+  if (!expr) return;
+  if (expr.type === 'TSTypeLiteral') {
+    for (const member of expr.members) {
+      if (member.type !== 'TSPropertySignature' || member.computed) continue;
+      const key =
+        member.key.type === 'Identifier'
+          ? member.key.name
+          : member.key.type === 'Literal'
+            ? String(member.key.value)
+            : '';
+      if (exportedPresentationPropRe.test(key) && !semanticStylePropAllow.has(key)) {
+        hits.add(key);
+      }
+    }
+  } else if (expr.type === 'TSIntersectionType' || expr.type === 'TSUnionType') {
+    for (const part of expr.types) inspectTypeExprForPresentation(part, source, hits);
+  } else if (expr.type === 'TSParenthesizedType') {
+    inspectTypeExprForPresentation(expr.typeAnnotation, source, hits);
+  } else if (expr.type === 'TSTypeReference') {
+    checkTypeRefForPresentation(expr.typeName, expr.typeArguments, source, hits);
+  }
+}
+
+function inspectExportedPropsNode(
+  node: TSInterfaceDeclaration | TSTypeAliasDeclaration,
+  source: string,
+  hits: Set<string>,
+) {
+  if (node.type === 'TSInterfaceDeclaration') {
+    for (const heritage of node.extends ?? []) {
+      checkTypeRefForPresentation(heritage.expression, heritage.typeArguments, source, hits);
+    }
+    for (const member of node.body.body) {
+      if (member.type !== 'TSPropertySignature' || member.computed) continue;
+      const key =
+        member.key.type === 'Identifier'
+          ? member.key.name
+          : member.key.type === 'Literal'
+            ? String(member.key.value)
+            : '';
+      if (exportedPresentationPropRe.test(key) && !semanticStylePropAllow.has(key)) {
+        hits.add(key);
+      }
+    }
+  } else {
+    inspectTypeExprForPresentation(node.typeAnnotation, source, hits);
+  }
+}
+
+async function checkPublicPresentationProps(targets?: string[]) {
+  const scopeRoots = ['components', 'layout', 'materials', 'motion'].map((dir) =>
+    path.join(uiSourceRoot, dir),
+  );
+  const files = targets
+    ? targets.filter((file) => scopeRoots.some((root) => isInside(file, root)))
+    : (await Promise.all(scopeRoots.map((root) => listTypeScriptFiles(root)))).flat();
+  const violations: string[] = [];
+  const usedAllowlist = new Set<string>();
+
+  for (const file of files) {
+    const relativePath = path.relative(repoRoot, file).split(path.sep).join('/');
+    if (isTestFile(relativePath)) continue;
+    // Private platform adapters (*-control / *-frame) are never public product contracts.
+    if (
+      /-(?:control|frame)(?:\.(?:ios|android|types))?\.tsx?$/.test(relativePath) ||
+      /\/[^/]+-(?:control|frame)\//.test(relativePath)
+    ) {
+      continue;
+    }
+
+    const source = await readFile(file, 'utf8');
+    const program = parseStrict(file, source);
+    const hits = new Set<string>();
+
+    for (const stmt of program.body) {
+      if (stmt.type !== 'ExportNamedDeclaration' || !stmt.declaration) continue;
+      const decl = stmt.declaration;
+      if (
+        (decl.type === 'TSInterfaceDeclaration' || decl.type === 'TSTypeAliasDeclaration') &&
+        decl.id.name.endsWith('Props')
+      ) {
+        inspectExportedPropsNode(decl, source, hits);
+      }
+    }
+
+    if (hits.size > 0) {
+      if (relativePath in internalCompositionPropAllowlist) {
+        usedAllowlist.add(relativePath);
+      } else {
+        violations.push(
+          `${relativePath} exports *Props with presentation props (${[...hits].sort().join(', ')}); expose semantic props instead of className/style/RN base props`,
+        );
+      }
+    }
+  }
+
+  for (const relativePath of Object.keys(internalCompositionPropAllowlist)) {
+    const absPath = path.join(repoRoot, relativePath);
+    if (targets && !files.includes(absPath)) continue;
+    if (!usedAllowlist.has(relativePath)) {
+      violations.push(
+        `stale internalCompositionPropAllowlist entry ${relativePath}; remove it now that the file no longer exposes presentation props`,
+      );
+    }
+  }
+
+  if (violations.length > 0) {
+    throw new Error(
+      `[ui-boundaries] exported CherryUI *Props expose presentation props:\n${violations.join('\n')}`,
+    );
+  }
+}
+
 async function checkUiCapabilities() {
   const docPath = 'docs/references/ui-capabilities.md';
   const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
@@ -473,6 +910,7 @@ async function checkUiCapabilities() {
 
   for (const [heading, subpath] of [
     ['Components', 'components'],
+    ['Charts', 'charts'],
     ['Materials', 'materials'],
     ['Layout', 'layout'],
     ['Motion', 'motion'],
@@ -491,50 +929,7 @@ async function checkUiCapabilities() {
     if (!section.includes(link)) violations.push(`${heading}: link to ${link}`);
 
     const file = path.join(repoRoot, 'packages/ui', target);
-    const program = parseStrict(file, await readFile(file, 'utf8'));
-    const exported = new Set<string>();
-
-    for (const node of program.body) {
-      if (node.type !== 'ExportNamedDeclaration' || node.exportKind === 'type') continue;
-      for (const specifier of node.specifiers) {
-        if (specifier.exportKind === 'type') continue;
-        if (specifier.exported.type === 'Identifier') {
-          exported.add(specifier.exported.name);
-        } else if (specifier.exported.type === 'Literal') {
-          exported.add(String(specifier.exported.value));
-        }
-      }
-
-      const declaration = node.declaration;
-      if (!declaration) continue;
-      if (declaration.type === 'VariableDeclaration') {
-        if (declaration.declare) continue;
-        for (const declarator of declaration.declarations) {
-          if (declarator.id.type === 'Identifier') exported.add(declarator.id.name);
-        }
-      } else if (
-        (declaration.type === 'FunctionDeclaration' ||
-          declaration.type === 'ClassDeclaration' ||
-          declaration.type === 'TSEnumDeclaration') &&
-        !declaration.declare &&
-        declaration.id
-      ) {
-        exported.add(declaration.id.name);
-      } else if (
-        declaration.type === 'TSModuleDeclaration' &&
-        !declaration.declare &&
-        declaration.body?.type === 'TSModuleBlock' &&
-        hasRuntimeNamespaceValue(declaration.body.body)
-      ) {
-        const name = outermostModuleName(declaration.id);
-        if (name) exported.add(name);
-      } else if (
-        declaration.type === 'TSImportEqualsDeclaration' &&
-        declaration.importKind !== 'type'
-      ) {
-        exported.add(declaration.id.name);
-      }
-    }
+    const exported = collectRuntimeExports(parseStrict(file, await readFile(file, 'utf8')));
 
     const documented = new Set(
       Array.from(section.matchAll(/^\|[^|\r\n]*\|([^|\r\n]*)\|/gm), ([, cell]) =>
@@ -560,11 +955,31 @@ async function main() {
     const ui = targets.filter((file) => isInside(file, uiSourceRoot));
     if (app.length + ui.length !== targets.length)
       throw new Error('Expected source paths in src or packages/ui/src');
-    if (app.length) await checkAppImports(app);
-    if (ui.length) await checkPrivateAdapters(ui);
+    const appTs = app.filter((file) => /\.tsx?$/.test(file));
+    if (appTs.length) await checkAppImports(appTs);
+    if (app.some((file) => file.endsWith(path.join('src/frontend/styles/global.css')))) {
+      await checkGlobalCssBoundary();
+    }
+    if (ui.length) {
+      await checkPrivateAdapters(ui);
+      await checkPublicPresentationProps(ui);
+      const barrelPaths = new Set(
+        checkedUsageBarrels
+          .map((spec) => publicUiImports.get(spec))
+          .filter((target): target is string => Boolean(target))
+          .map((target) => path.join(repoRoot, 'packages/ui', target)),
+      );
+      if (ui.some((file) => barrelPaths.has(file))) {
+        await checkPublicBarrelHygiene();
+        await checkUiCapabilities();
+      }
+    }
   } else {
     await checkAppImports();
     await checkPrivateAdapters();
+    await checkGlobalCssBoundary();
+    await checkPublicBarrelHygiene();
+    await checkPublicPresentationProps();
     await checkUiCapabilities();
   }
   process.stdout.write('UI platform boundaries are current.\n');

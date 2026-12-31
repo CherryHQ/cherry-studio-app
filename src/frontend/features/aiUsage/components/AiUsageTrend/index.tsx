@@ -1,4 +1,5 @@
-import { Analytics, type BarChartPoint } from '@cherrystudio/ui/components';
+import { type BarChartPoint } from '@cherrystudio/ui/charts';
+import { Analytics } from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 

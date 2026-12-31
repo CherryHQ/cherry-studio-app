@@ -25,9 +25,9 @@ import { MessagePartTextBody } from '../message-part-text-body';
 import { MessagePartTranslation } from '../message-part-translation';
 import { MessagePartUnknown } from '../message-part-unknown';
 
-function MessagePartRoot({ children, className, ...props }: MessagePartRootProps) {
+function MessagePartRoot({ children, ...props }: MessagePartRootProps) {
   return (
-    <View className={`gap-1.5 ${className ?? ''}`} {...props}>
+    <View className="gap-1.5" {...props}>
       {children}
     </View>
   );

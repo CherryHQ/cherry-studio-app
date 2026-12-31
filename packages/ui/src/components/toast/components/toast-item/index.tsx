@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { duration, easing } from '../../../../motion';
 import { useLiveReducedMotion } from '../../../../motion-preferences';
-import { cn } from '../../../../utils';
+import { cn } from '../../../../utils/cn';
 import { Button } from '../../../button';
 import type { ActiveToast, ToastVariant } from '../../toast.types';
 

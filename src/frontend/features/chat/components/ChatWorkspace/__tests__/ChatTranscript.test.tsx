@@ -29,7 +29,6 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Transcript: jest.requireActual('@cherrystudio/ui/components').Transcript,
   useComposerExpansion: () =>
     mockComposerPresented ? { meta: {}, state: { isPresented: true } } : null,
-  useProgressiveBlurRescan: () => jest.fn(),
 }));
 
 jest.mock('../../../share/ChatShareDragSelection', () => ({
@@ -78,6 +77,7 @@ jest.mock('@test/cherry-ui/spinner', () => ({
 }));
 jest.mock('@cherrystudio/ui/materials', () => ({
   TranscriptEdges: (props: Parameters<typeof mockEdgeScrims>[0]) => mockEdgeScrims(props),
+  useProgressiveBlurRescan: () => jest.fn(),
 }));
 
 jest.mock('../components/ChatHistoryErrorBanner', () => {

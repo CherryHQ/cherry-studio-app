@@ -9,8 +9,8 @@ import { Pressable, View, type ViewProps } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { avatarMetrics } from '../../../layout/avatar-metrics';
-import { pressMotion } from '../../../motion';
 import { useAmbientMotion, useLiveReducedMotion } from '../../../motion-preferences';
+import { pressMotion } from '../../../motion/tokens';
 import { GestureTouchBarrier } from '../../../utils/gesture-touch-barrier';
 import { useTactilePress } from '../../button/use-tactile-press';
 import { DrawerPressable } from '../../drawer/pressable';

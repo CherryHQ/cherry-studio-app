@@ -6,8 +6,6 @@
   "author": "Cherry Studio",
   "license": "AGPL-3.0-only",
   "private": true,
-  "main": "src/index.ts",
-  "types": "src/index.ts",
   "sideEffects": false,
   "codegenConfig": {
     "name": "CherryStudioUISpec",
@@ -26,12 +24,6 @@
     "native:codegen": "nitrogen"
   },
   "exports": {
-    ".": {
-      "types": "./src/index.ts",
-      "react-native": "./src/index.ts",
-      "import": "./src/index.ts",
-      "default": "./src/index.ts"
-    },
     "./components": {
       "types": "./src/components/index.ts",
       "react-native": "./src/components/index.ts",

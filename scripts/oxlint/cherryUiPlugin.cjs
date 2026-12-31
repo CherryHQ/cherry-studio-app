@@ -775,15 +775,29 @@ function noStaticInlineStyle({ sourceCode, report }) {
 
 // Check what reaches the JSX surface, not objects named "style" used by formatters or APIs.
 const presentationProp =
-  /^(?:[a-zA-Z]+(?:Style|ClassName)|style|className|hitSlop|textZoom|entering|exiting|animatedProps)$/;
+  /^(?:[a-zA-Z]+(?:Style|ClassName)|style|className|hitSlop|textZoom|entering|exiting|animatedProps|backgroundColor|borderColor|textColor|iconColor|fillColor|strokeColor)$/;
 const dimensionProp =
-  /^(?:size|iconSize|gap|width|height|inset|preferredWidth|(?:min|max)(?:Height|Width)|[a-zA-Z]+Inset|estimated(?:Item)?Height)$/;
+  /^(?:size|iconSize|gap|width|height|padding|margin|radius|borderRadius|borderWidth|fontSize|lineHeight|inset|preferredWidth|(?:padding|margin)(?:Horizontal|Vertical|Top|Bottom|Left|Right|Start|End)|(?:min|max)(?:Height|Width)|[a-zA-Z]+Inset|estimated(?:Item)?Height)$/;
+const rawColorProp = /^(?:color|tintColor|fill|stroke)$/;
+const cssColorLiteral = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(/i;
+function staticColorLiteral(sourceCode, node) {
+  const value = localValue(sourceCode, node);
+  if (value?.type === 'Literal' && typeof value.value === 'string') {
+    return cssColorLiteral.test(value.value);
+  }
+  if (value?.type === 'TemplateLiteral' && value.expressions.length === 0) {
+    const cooked = value.quasis[0]?.value.cooked;
+    return typeof cooked === 'string' && cssColorLiteral.test(cooked);
+  }
+  return false;
+}
 function noPresentationProps({ sourceCode, report }) {
   function check(node, prop, value) {
     if (!prop) return;
     if (
       presentationProp.test(prop) ||
-      (dimensionProp.test(prop) && numericLiteral(localValue(sourceCode, value)) !== undefined)
+      (dimensionProp.test(prop) && numericLiteral(localValue(sourceCode, value)) !== undefined) ||
+      (rawColorProp.test(prop) && staticColorLiteral(sourceCode, value))
     ) {
       report({ node, messageId: 'presentation', data: { prop } });
     }
@@ -1669,6 +1683,68 @@ function noFlattenableRoundedView({ sourceCode, report }) {
   };
 }
 
+const iconPresentationProp = new Set([
+  'size',
+  'width',
+  'height',
+  'color',
+  'fill',
+  'stroke',
+  'strokeWidth',
+  'className',
+  'style',
+]);
+function isAppIconTag(sourceCode, nameNode) {
+  const target = localValue(sourceCode, nameNode);
+  if (!target) return false;
+  if (target.type === 'JSXIdentifier' || target.type === 'Identifier') {
+    const def = binding(sourceCode, target)?.defs[0]?.node;
+    if (
+      (def?.type === 'ImportDefaultSpecifier' || def?.type === 'ImportSpecifier') &&
+      typeof def.parent?.source?.value === 'string'
+    ) {
+      return def.parent.source.value.startsWith('@cherrystudio/app-icons/icons/');
+    }
+    return false;
+  }
+  const imported = importedBinding(sourceCode, target);
+  return Boolean(imported?.source?.startsWith('@cherrystudio/app-icons/icons/'));
+}
+function noIconPresentationProps({ sourceCode, report }) {
+  function check(node, prop) {
+    if (prop && iconPresentationProp.has(prop)) {
+      report({ node, messageId: 'iconPresentation', data: { prop } });
+    }
+  }
+  const seen = new Set();
+  function spread(node) {
+    const value = localValue(sourceCode, node);
+    if (!value || seen.has(value)) return;
+    seen.add(value);
+    if (value.type === 'ObjectExpression') {
+      for (const entry of value.properties) {
+        if (entry.type === 'SpreadElement') spread(entry.argument);
+        else check(entry, propertyName(entry));
+      }
+    } else if (value.type === 'ConditionalExpression') {
+      spread(value.consequent);
+      spread(value.alternate);
+    } else if (value.type === 'LogicalExpression') {
+      if (value.operator !== '&&') spread(value.left);
+      spread(value.right);
+    }
+  }
+  return {
+    JSXOpeningElement({ name, attributes }) {
+      if (!isAppIconTag(sourceCode, name)) return;
+      for (const attr of attributes) {
+        if (attr.type === 'JSXAttribute') check(attr, attr.name.name);
+        else if (attr.type === 'JSXSpreadAttribute') spread(attr.argument);
+      }
+    },
+  };
+}
+
 module.exports = {
   rules: {
     'no-presentation-props': {
@@ -1680,6 +1756,16 @@ module.exports = {
         },
       },
       create: noPresentationProps,
+    },
+    'no-icon-presentation-props': {
+      meta: {
+        schema: [],
+        messages: {
+          iconPresentation:
+            '[cherry-ui] Do not pass "{{prop}}" to @cherrystudio/app-icons in product code. Pass the icon bare into the owning CherryUI slot so CherryUI controls its size and color.',
+        },
+      },
+      create: noIconPresentationProps,
     },
     'no-static-inline-style': {
       meta: {

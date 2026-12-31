@@ -9,7 +9,8 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { haptics } from '../../../haptics';
-import { duration, easing, fadeFastEnter, fadeExit, rowLayoutTransition } from '../../../motion';
+import { fadeFastEnter, fadeExit, rowLayoutTransition } from '../../../motion/presets';
+import { duration, easing } from '../../../motion/tokens';
 import { Surface } from '../../surface';
 import { TactilePressable } from '../../tactile-pressable';
 import type { DockFeedback, DockIcon, DockTabs } from '../types';

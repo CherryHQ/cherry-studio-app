@@ -3,7 +3,7 @@ import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Chip } from '..';
-import { pressMotion } from '../../../motion';
+import { pressMotion } from '../../../motion/tokens';
 
 let mockReducedMotion = false;
 

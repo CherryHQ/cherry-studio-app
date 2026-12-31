@@ -4,7 +4,9 @@ import { Keyboard, type TextInputInstance, View } from 'react-native';
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { CONTENT_WIDTH_CLASSES, layoutSpacing, PageFooter } from '../../../layout';
+import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
+import { PageFooter } from '../../../layout/page-footer';
+import { layoutSpacing } from '../../../layout/spacing';
 import { Button } from '../../button';
 import { Input } from '../../input';
 import { Section } from '../../section';

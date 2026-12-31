@@ -1,4 +1,4 @@
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { useLockedAppearance } from '../locked-context';
 
 /** The owner's mark in a locked component's affordance slot, or after a managed item's name. */

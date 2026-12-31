@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { cn } from '../../../utils';
+import { cn } from '../../../utils/cn';
 import { ActionMenu } from '../../menu';
 import { Surface } from '../../surface';
 import { TactilePressable } from '../../tactile-pressable';

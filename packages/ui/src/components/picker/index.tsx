@@ -6,8 +6,9 @@ import Svg, { Ellipse, Line, Path } from 'react-native-svg';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
-import { cn, useThemeColor } from '../../utils';
+import { cn } from '../../utils/cn';
 import { pressSurface } from '../../utils/press-surface';
+import { useThemeColor } from '../../utils/use-theme-color';
 import { Image, type ImageProps } from '../image';
 import { Spinner } from '../loading/spinner';
 import { TactilePressable } from '../tactile-pressable';

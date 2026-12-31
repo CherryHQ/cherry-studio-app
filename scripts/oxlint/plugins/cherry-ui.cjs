@@ -4,6 +4,7 @@ module.exports = {
   meta: { name: 'cherry-ui' },
   rules: {
     'no-presentation-props': rules['no-presentation-props'],
+    'no-icon-presentation-props': rules['no-icon-presentation-props'],
     'no-input-color-overrides': rules['no-input-color-overrides'],
     'no-arbitrary-spacing-radius': rules['no-arbitrary-spacing-radius'],
     'no-arbitrary-pixel-size': rules['no-arbitrary-pixel-size'],

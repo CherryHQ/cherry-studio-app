@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
 
 export type TabsItemState = {
   isDisabled: boolean;
@@ -31,7 +30,6 @@ export type TabsProps<TValue extends string> = {
   /** The choice belongs to someone else: every option stays visible, none can be picked. */
   locked?: boolean;
   onValueChange: (value: TValue) => void;
-  style?: StyleProp<ViewStyle>;
   testID?: string;
   value: TValue;
   /**

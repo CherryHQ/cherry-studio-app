@@ -1,5 +1,6 @@
 export type GuidePresentationMode = 'spotlight' | 'popover';
 export type GuideShape = 'rounded' | 'pill' | 'circle';
+export type GuidePadding = 'none' | 'default' | 'wide';
 export type GuideAudience = 'new-user' | 'upgraded-user' | 'all';
 export type GuidePlacement = 'auto' | 'above' | 'below';
 
@@ -18,7 +19,7 @@ export type GuideStepDefinition = {
   titleKey: `featureGuide.${string}.title`;
   bodyKey: `featureGuide.${string}.body`;
   shape?: GuideShape;
-  padding?: number;
+  padding?: GuidePadding;
   placement?: GuidePlacement;
   /**
    * When true (spotlight mode), tapping inside the cutout forwards the touch

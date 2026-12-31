@@ -2,7 +2,7 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { seriesColorAt } from '../../../charts';
+import { seriesColorAt } from '../../../charts/shared/palette';
 import { ContentStack, Inline } from '../../../layout/content-stack';
 import { TactilePressable } from '../../tactile-pressable';
 import { Typography } from '../../typography';

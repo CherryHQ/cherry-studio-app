@@ -12,8 +12,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
-import { shimmerTextMotion } from '../../motion';
 import { useAmbientMotion } from '../../motion-preferences';
+import { shimmerTextMotion } from '../../motion/tokens';
 import { cn } from '../../utils/cn';
 
 const MINIMUM_BAND_WIDTH = 44;

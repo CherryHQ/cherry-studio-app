@@ -20,7 +20,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { MenuInteraction, useMenuInteraction } from '../../../menu/menu-interaction';
+import { MenuInteraction } from '../../../menu/menu-interaction';
 import {
   menuFadeMotion,
   menuOpenMotion,
@@ -53,17 +53,6 @@ const panelWidthReferenceMax = 440;
 // Only ever on screen for the frame before the first measurement lands.
 const fallbackPanelHeight = 172;
 const anchorSettleFrames = 6;
-
-/**
- * The open menu's own controls, for content rendered inside it. Anything that
- * finishes what the menu was opened for — a picker's confirm button, a second
- * level's cancel — needs to close it, and only something inside the panel can
- * be sure it is talking to the menu it lives in.
- */
-export function useComposerMenu() {
-  const { close } = useMenuInteraction();
-  return { close };
-}
 
 /**
  * `Composer.Menu` — a circular trigger that morphs into a panel: the container

@@ -43,13 +43,11 @@ export type VoiceVisualizerProps = PropsWithChildren<{
 }>;
 
 export type VoiceVisualizerStageProps = {
-  className?: string;
   height?: number;
   testID?: string;
 };
 
 export type VoiceVisualizerBackdropProps = {
-  className?: string;
   height?: number;
   /** Optional portal/backdrop host (such as `Composer.Backdrop`) while retaining visualizer context. */
   host?: ComponentType<PropsWithChildren>;

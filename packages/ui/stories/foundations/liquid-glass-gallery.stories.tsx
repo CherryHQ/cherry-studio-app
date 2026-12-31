@@ -15,10 +15,10 @@ import {
   SlideToConfirm,
   type SlideToConfirmState,
   Slider,
-  Surface,
   Switch,
   Tabs,
 } from '@cherrystudio/ui/components';
+import { Surface } from '@cherrystudio/ui/materials';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
 import { Text, View } from 'react-native';

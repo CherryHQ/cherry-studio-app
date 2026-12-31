@@ -9,9 +9,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { CONTENT_WIDTH_CLASSES } from '../../../layout';
-import { ambientMotion, easing, fadeFastEnter, rowLayoutTransition } from '../../../motion';
+import { CONTENT_WIDTH_CLASSES } from '../../../layout/content-width';
 import { useLiveReducedMotion } from '../../../motion-preferences';
+import { fadeFastEnter, rowLayoutTransition } from '../../../motion/presets';
+import { ambientMotion, easing } from '../../../motion/tokens';
 import { Typography } from '../../typography';
 import { Glyph } from '../../typography/glyph';
 import { AgentCreationHero } from '../agent-creation-hero';

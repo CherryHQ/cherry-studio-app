@@ -1,6 +1,7 @@
-import { CARD_PADDING_CLASSES, CardContainer } from '@cherrystudio/ui/layout';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { CARD_PADDING_CLASSES, CardContainer } from '..';
 
 let renderer: ReactTestRenderer;
 
