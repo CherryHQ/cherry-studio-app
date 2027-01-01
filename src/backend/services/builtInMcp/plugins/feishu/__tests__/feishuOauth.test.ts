@@ -1,3 +1,4 @@
+import { createHttpClient } from '@/backend/services/http';
 import { HttpError } from '@/backend/services/http/HttpError';
 
 import { feishuOauth } from '../feishuOauth';
@@ -5,9 +6,9 @@ import { FEISHU_REQUESTED_TOOL_SCOPES } from '../feishuTools';
 
 const mockRequest = jest.fn();
 jest.mock('@/backend/services/http', () => ({
-  createHttpClient: ({ baseUrl }: { baseUrl: string }) => ({
-    request: (request: unknown) => mockRequest(baseUrl, request),
-  }),
+  createHttpClient: jest.fn((options: { baseUrl: string; serviceName?: string }) => ({
+    request: (request: unknown) => mockRequest(options.baseUrl, request),
+  })),
   isHttpError: (error: unknown) =>
     error instanceof jest.requireActual('@/backend/services/http/HttpError').HttpError,
 }));
@@ -31,8 +32,13 @@ it('begins registration without credentials and uses the official user-code page
   expect(challenge).toMatchObject({ expiresAt: 601000, nextPollAt: 6000, intervalMs: 5000 });
   const [baseUrl, request] = mockRequest.mock.calls[0];
   expect(baseUrl).toBe('https://accounts.feishu.cn');
+  expect(jest.mocked(createHttpClient).mock.calls.map(([options]) => options)).toEqual([
+    expect.objectContaining({ baseUrl: 'https://accounts.feishu.cn', serviceName: 'FeishuOAuth' }),
+    expect.objectContaining({ baseUrl: 'https://open.feishu.cn', serviceName: 'FeishuOAuth' }),
+  ]);
   expect(request).toMatchObject({
     method: 'POST',
+    operation: 'feishu.oauth.registration.begin',
     path: '/oauth/v1/app/registration',
     redirect: 'error',
   });
@@ -144,6 +150,7 @@ it('rotates refresh tokens using JSON and preserves omitted scope/refresh-expiry
   expect(mockRequest.mock.calls[0]).toEqual([
     'https://open.feishu.cn',
     expect.objectContaining({
+      operation: 'feishu.oauth.token.refresh',
       path: '/open-apis/authen/v2/oauth/token',
       headers: { 'Content-Type': 'application/json' },
       body: {
@@ -153,5 +160,34 @@ it('rotates refresh tokens using JSON and preserves omitted scope/refresh-expiry
         client_secret: 'private-secret',
       },
     }),
+  ]);
+});
+
+it('attaches closed caller operations for polling and account lookup', async () => {
+  await feishuOauth.pollRegistration('private-device', signal);
+  mockRequest.mockResolvedValueOnce({
+    data: {
+      ...response,
+      expires_in: 240,
+      verification_uri_complete: 'https://accounts.feishu.cn/oauth/confirm?code=confirm-code',
+    },
+  });
+  await feishuOauth.beginUser(application, signal);
+  mockRequest.mockResolvedValueOnce({
+    data: {
+      access_token: 'private-user-token',
+      expires_in: 300,
+    },
+  });
+  await feishuOauth.pollUser(application, 'private-device', signal);
+  mockRequest.mockResolvedValueOnce({
+    data: { code: 0, data: { open_id: 'ou_123' } },
+  });
+  await feishuOauth.getAccountLabel('private-user-token', signal);
+  expect(mockRequest.mock.calls.map(([, req]) => req.operation)).toEqual([
+    'feishu.oauth.registration.poll',
+    'feishu.oauth.device_authorization',
+    'feishu.oauth.token.poll',
+    'feishu.oauth.user_info',
   ]);
 });

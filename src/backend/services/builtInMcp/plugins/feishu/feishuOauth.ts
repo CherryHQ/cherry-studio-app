@@ -12,8 +12,16 @@ import { FEISHU_REQUESTED_TOOL_SCOPES } from './feishuTools';
 
 // Protocol reference: larksuite/cli 9aaedb981b036ca94bd8ec9c630adf0ead9b6d1c,
 // internal/auth/{app_registration,device_flow,uat_client}.go. No CLI process or private web API.
-const accounts = createHttpClient({ baseUrl: 'https://accounts.feishu.cn', timeoutMs: 15_000 });
-const open = createHttpClient({ baseUrl: 'https://open.feishu.cn', timeoutMs: 15_000 });
+const accounts = createHttpClient({
+  baseUrl: 'https://accounts.feishu.cn',
+  serviceName: 'FeishuOAuth',
+  timeoutMs: 15_000,
+});
+const open = createHttpClient({
+  baseUrl: 'https://open.feishu.cn',
+  serviceName: 'FeishuOAuth',
+  timeoutMs: 15_000,
+});
 const REGISTRATION_PATH = '/oauth/v1/app/registration';
 const TOKEN_PATH = '/open-apis/authen/v2/oauth/token';
 
@@ -39,6 +47,7 @@ const OAUTH_ERRORS = new Set([
 /** Decode only closed OAuth codes on non-2xx responses, never descriptions or secret payloads. */
 async function request(
   client: typeof accounts,
+  operation: string,
   path: string,
   body: Record<string, string>,
   signal: AbortSignal,
@@ -47,6 +56,7 @@ async function request(
   try {
     const response = await client.request<unknown>({
       method: 'POST',
+      operation,
       path,
       signal,
       body: options.json ? body : new URLSearchParams(body).toString(),
@@ -181,6 +191,7 @@ export const feishuOauth = {
     const startedAt = Date.now();
     const data = await request(
       accounts,
+      'feishu.oauth.registration.begin',
       REGISTRATION_PATH,
       {
         action: 'begin',
@@ -195,6 +206,7 @@ export const feishuOauth = {
   async pollRegistration(deviceCode: string, signal: AbortSignal) {
     const data = await request(
       accounts,
+      'feishu.oauth.registration.poll',
       REGISTRATION_PATH,
       { action: 'poll', device_code: deviceCode },
       signal,
@@ -217,6 +229,7 @@ export const feishuOauth = {
     const startedAt = Date.now();
     const data = await request(
       accounts,
+      'feishu.oauth.device_authorization',
       '/oauth/v1/device_authorization',
       {
         client_id: application.appId,
@@ -231,6 +244,7 @@ export const feishuOauth = {
     const startedAt = Date.now();
     const data = await request(
       open,
+      'feishu.oauth.token.poll',
       TOKEN_PATH,
       {
         grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
@@ -247,6 +261,7 @@ export const feishuOauth = {
     const startedAt = Date.now();
     const data = await request(
       open,
+      'feishu.oauth.token.refresh',
       TOKEN_PATH,
       {
         grant_type: 'refresh_token',
@@ -263,6 +278,7 @@ export const feishuOauth = {
     try {
       const response = await open.request<unknown>({
         method: 'GET',
+        operation: 'feishu.oauth.user_info',
         path: '/open-apis/authen/v1/user_info',
         signal,
         headers: { Authorization: `Bearer ${accessToken}` },

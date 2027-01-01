@@ -1,4 +1,4 @@
-import { HttpError } from '@/backend/services/http';
+import { createHttpClient, HttpError } from '@/backend/services/http';
 import { PluginError } from '@/shared/contracts/plugins';
 
 import { trackNativeAbortSignals } from '../../../authorization/__tests__/_nativeAbortSignal';
@@ -10,9 +10,11 @@ import { FEISHU_API_TOOLS, FEISHU_REQUESTED_TOOL_SCOPES, FEISHU_TOOL_POLICY } fr
 const mockRequest = jest.fn();
 jest.mock('@/backend/services/http', () => ({
   ...jest.requireActual('@/backend/services/http'),
-  createHttpClient: (options: { baseUrl: string }) => ({
-    request: (input: unknown) => mockRequest(options.baseUrl, input),
-  }),
+  createHttpClient: jest.fn(
+    (options: { baseUrl: string; serviceName?: string; operation?: string }) => ({
+      request: (input: unknown) => mockRequest(options.baseUrl, input),
+    }),
+  ),
 }));
 jest.mock('../../../transport/createOfficialMcpClient', () => ({
   createOfficialMcpClient: jest.fn(),
@@ -39,6 +41,7 @@ const mockRemote = {
   callTool: jest.fn(),
   close: jest.fn(),
 };
+const createdClientOptions = jest.mocked(createHttpClient).mock.calls.map(([options]) => options);
 let context: PluginClientContext;
 let client: PluginClient;
 
@@ -110,6 +113,13 @@ it('routes documents remotely and Base directly, preserving provider pagination 
       },
     ],
   });
+  expect(createdClientOptions).toEqual([
+    expect.objectContaining({
+      baseUrl: 'https://open.feishu.cn',
+      serviceName: 'FeishuOpenApi',
+      operation: 'feishu.openapi',
+    }),
+  ]);
   expect(mockRequest).toHaveBeenCalledWith(
     'https://open.feishu.cn',
     expect.objectContaining({
