@@ -31,7 +31,7 @@ export type BrowserActivity = Readonly<{
 /** The UI can take over a running page, but cannot run a model command or read its contents. */
 export interface BrowserModule {
   activity(sessionId: string): BrowserActivity | null;
-  clearData(): Promise<'busy' | 'cleared'>;
+  clearData(): Promise<'busy' | 'cleared' | 'unavailable'>;
   subscribe(listener: () => void): () => void;
   control(
     sessionId: string,

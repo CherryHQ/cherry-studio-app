@@ -30,6 +30,10 @@ export function PrivacySettingsScreen() {
       onConfirm: async () => {
         try {
           const result = await browser.clearData();
+          if (result === 'unavailable') {
+            toast.show({ label: t('browser.isolationUnavailable'), variant: 'danger' });
+            return;
+          }
           toast.show({ label: result === 'busy' ? t('browser.busy') : t('browser.cleared') });
         } catch {
           toast.show({ label: t('browser.failed'), variant: 'danger' });

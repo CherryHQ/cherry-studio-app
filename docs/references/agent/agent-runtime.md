@@ -774,6 +774,7 @@ type RuntimeUsageContext = {
 
 type RuntimeError = {
   code: string
+  sourceCode?: string
   message: string
   retryable: boolean
   origin?: 'provider' | 'runtime' | 'host' | 'tool'

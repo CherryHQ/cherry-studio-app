@@ -1,15 +1,20 @@
 import { URL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
+import { loggerService } from '@logger';
 import { AppState } from 'react-native';
 
 import { getActiveProfile, LOCAL_PROFILE } from '@/shared/data/activeProfile';
 
 import { getBrowserDriver } from '../../../../../modules/agent-browser';
 import { BrowserRuntime } from '../BrowserRuntime';
+import { BrowserRuntimeError } from '../errors';
 import { browserAction, pageScript } from '../page';
 
-jest.mock('../../../../../modules/agent-browser', () => ({ getBrowserDriver: jest.fn() }));
+jest.mock('../../../../../modules/agent-browser', () => ({
+  ...jest.requireActual('../../../../../modules/agent-browser'),
+  getBrowserDriver: jest.fn(),
+}));
 jest.mock('expo-crypto', () => ({ randomUUID: () => require('node:crypto').randomUUID() }));
 jest.mock('@/shared/data/activeProfile', () => ({
   ...jest.requireActual('@/shared/data/activeProfile'),
@@ -1438,3 +1443,184 @@ test.each(['transparent', 'aria-hidden', 'inert', 'clipped'])(
     expect(link.click).toHaveBeenCalledTimes(1);
   },
 );
+
+test.each([
+  [
+    { code: 'ERR_BROWSER_MULTI_PROFILE_UNSUPPORTED', message: 'no multi profile' },
+    'browser_isolation_unavailable',
+    false,
+    'missing_multi_profile',
+  ],
+  [
+    { code: 'ERR_BROWSER_ACTIVITY_UNAVAILABLE', message: 'no activity' },
+    'browser_backgrounded',
+    true,
+    'no_activity',
+  ],
+  [
+    { code: 'ERR_BROWSER_WEBVIEW_UNAVAILABLE', message: 'webview crashed' },
+    'browser_webview_unavailable',
+    true,
+    'webview_init_failed',
+  ],
+  [
+    { code: 'ERR_BROWSER_PROFILE_INIT_FAILED', message: 'profile init failed' },
+    'browser_webview_unavailable',
+    false,
+    'profile_init_failed',
+  ],
+  [
+    { code: 'ERR_BROWSER_INVALID_REQUEST', message: 'invalid https://secret.example' },
+    'browser_access_blocked',
+    false,
+    'invalid_request',
+  ],
+  [
+    new Error('Isolated browsing unavailable'),
+    'browser_isolation_unavailable',
+    false,
+    'isolated_browsing_unavailable',
+  ],
+  [
+    Object.assign(
+      new Error(
+        "Call to function 'AgentBrowser.open' has been rejected.\n→ Caused by: java.lang.IllegalStateException: Isolated browsing unavailable",
+      ),
+      { code: 'ERR_UNEXPECTED' },
+    ),
+    'browser_isolation_unavailable',
+    false,
+    'isolated_browsing_unavailable',
+  ],
+  [
+    {
+      code: 'ERR_UNEXPECTED',
+      message: 'IllegalStateException: Isolated browsing unavailable',
+    },
+    'browser_isolation_unavailable',
+    false,
+    'isolated_browsing_unavailable',
+  ],
+  [
+    new Error('Unexpected OEM crash for https://secret.example'),
+    'browser_open_failed',
+    true,
+    'unknown_native_error',
+  ],
+] as const)(
+  'classifies native open error %j, cleans up the failed tab, and strips raw URLs',
+  async (nativeError, code, retryable, sourceCode) => {
+    const { runtime, driver, open } = fixture();
+    driver.open.mockRejectedValueOnce(nativeError);
+    let caught: unknown;
+    try {
+      await open();
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(BrowserRuntimeError);
+    expect(caught).toMatchObject({ code, retryable, sourceCode });
+    expect((caught as Error).message).not.toContain('secret.example');
+    expect(driver.close).toHaveBeenCalledTimes(1);
+    expect(runtime.activity('session')).toBeNull();
+  },
+);
+
+test('classifies stopped, backgrounded, missing-driver, and no-active-browser errors', async () => {
+  const { runtime, open, control } = fixture();
+  await open();
+  await control('stop');
+  await expect(open()).rejects.toMatchObject({
+    name: 'BrowserRuntimeError',
+    code: 'browser_stopped',
+    retryable: false,
+    sourceCode: 'stopped_by_user',
+  });
+
+  Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true });
+  await expect(runtime.open({ ...scope, turnId: 'bg' }, site)).rejects.toMatchObject({
+    name: 'BrowserRuntimeError',
+    code: 'browser_backgrounded',
+    retryable: true,
+    sourceCode: 'app_backgrounded',
+  });
+
+  Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+  await expect(
+    runtime.use({ ...scope, turnId: 'missing' }, { action: 'read' }),
+  ).rejects.toMatchObject({
+    name: 'BrowserRuntimeError',
+    code: 'browser_unavailable',
+    retryable: false,
+    sourceCode: 'no_active_browser',
+  });
+
+  jest.mocked(getBrowserDriver).mockReturnValueOnce(null);
+  await expect(runtime.open({ ...scope, turnId: 'no-driver' }, site)).rejects.toMatchObject({
+    name: 'BrowserRuntimeError',
+    code: 'browser_unavailable',
+    retryable: false,
+    sourceCode: 'native_module_missing',
+  });
+});
+
+test('clearData returns unavailable on isolation-unsupported errors and rethrows others', async () => {
+  const { runtime, driver } = fixture();
+  driver.clearData.mockRejectedValueOnce({
+    code: 'ERR_BROWSER_MULTI_PROFILE_UNSUPPORTED',
+    message: 'unsupported',
+  });
+  await expect(runtime.clearData()).resolves.toBe('unavailable');
+
+  driver.clearData.mockRejectedValueOnce({
+    code: 'ERR_UNEXPECTED',
+    message: 'IllegalStateException: Isolated browsing unavailable',
+  });
+  await expect(runtime.clearData()).resolves.toBe('unavailable');
+
+  driver.clearData.mockRejectedValueOnce(new Error('disk error'));
+  await expect(runtime.clearData()).rejects.toThrow('disk error');
+});
+
+test('stopping during an in-flight open or read rejects with browser_stopped without logging open failure', async () => {
+  const warn = jest.spyOn(loggerService, 'warn').mockImplementation(() => {});
+  try {
+    const first = fixture();
+    let rejectOpen!: (error: Error) => void;
+    first.driver.open.mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectOpen = reject;
+        }),
+    );
+    const opening = first.open();
+    await flush();
+    await first.control('stop');
+    await expect(opening).rejects.toMatchObject({
+      name: 'BrowserRuntimeError',
+      code: 'browser_stopped',
+      retryable: false,
+      sourceCode: 'stopped_by_user',
+    });
+    rejectOpen(new Error('late native failure'));
+    await flush();
+    expect(first.runtime.activity('session')).toBeNull();
+    expect(first.driver.close).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalledWith('Browser open failed', expect.anything());
+
+    const second = fixture();
+    await second.open();
+    second.driver.evaluate.mockImplementationOnce(() => new Promise(() => {}));
+    const reading = second.use('read');
+    await flush();
+    await second.control('stop');
+    await expect(reading).rejects.toMatchObject({
+      name: 'BrowserRuntimeError',
+      code: 'browser_stopped',
+      retryable: false,
+      sourceCode: 'stopped_by_user',
+    });
+  } finally {
+    warn.mockRestore();
+  }
+});

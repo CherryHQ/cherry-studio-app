@@ -1,3 +1,5 @@
+import { BrowserRuntimeError } from '@/backend/services/browser';
+
 import { selectTurnTools } from '../../host/turnToolPolicy';
 import { createBrowserTools } from '../browser';
 
@@ -370,4 +372,125 @@ test('adds actionable hints for cross-origin clicks and non-scrollable ref scrol
     reason: 'unsupported',
     actions: [],
   });
+});
+
+test('assigns browser failureGroup and maps open errors to distinct actionable results', async () => {
+  const [open, use, capture] = createBrowserTools(browser, 'chat', true);
+  expect([open.failureGroup, use.failureGroup, capture.failureGroup]).toEqual([
+    'browser',
+    'browser',
+    'browser',
+  ]);
+
+  browser.open.mockRejectedValueOnce(
+    new BrowserRuntimeError('browser_isolation_unavailable', 'No Multi-Profile', {
+      retryable: false,
+      sourceCode: 'missing_multi_profile',
+    }),
+  );
+  const isolated = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect' },
+  });
+  expect(isolated.failure).toMatchObject({
+    scope: 'tool',
+    failureGroup: 'browser',
+    error: {
+      code: 'browser_isolation_unavailable',
+      sourceCode: 'missing_multi_profile',
+      retryable: false,
+      origin: 'tool',
+    },
+  });
+  expect(isolated.failure?.error.message).toContain('Android System WebView');
+  expect(isolated.failure?.error.message).toContain('web_fetch');
+  expect(isolated.failure?.error.message).not.toContain('No active browser');
+
+  browser.open.mockRejectedValueOnce(
+    new BrowserRuntimeError('browser_webview_unavailable', 'WebView init failed', {
+      retryable: true,
+      sourceCode: 'webview_init_failed',
+    }),
+  );
+  const webview = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect' },
+  });
+  expect(webview.failure).toMatchObject({
+    scope: 'call',
+    error: {
+      code: 'browser_webview_unavailable',
+      sourceCode: 'webview_init_failed',
+      retryable: true,
+      origin: 'tool',
+    },
+  });
+
+  browser.open.mockRejectedValueOnce(
+    new BrowserRuntimeError('browser_stopped', 'Browser stopped by user.', {
+      retryable: false,
+      sourceCode: 'stopped_by_user',
+    }),
+  );
+  const stopped = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect' },
+  });
+  expect(stopped.failure).toMatchObject({
+    scope: 'tool',
+    failureGroup: 'browser',
+    error: {
+      code: 'browser_stopped',
+      sourceCode: 'stopped_by_user',
+      retryable: false,
+      origin: 'tool',
+    },
+  });
+
+  browser.open.mockRejectedValueOnce(new Error('raw native error'));
+  const unknownOpen = await open.execute({
+    ...call,
+    input: { url: 'https://example.org', purpose: 'Inspect' },
+  });
+  expect(unknownOpen.failure).toMatchObject({
+    scope: 'call',
+    error: {
+      code: 'browser_open_failed',
+      sourceCode: 'unknown_native_error',
+      retryable: true,
+      origin: 'tool',
+    },
+  });
+  expect(unknownOpen.failure?.error.message).toContain('web_fetch');
+
+  browser.use.mockRejectedValueOnce(new Error('interrupted'));
+  const [_, liveUse] = createBrowserTools(
+    {
+      ...browser,
+      activity: () => ({
+        turnId: 'turn',
+        control: 'agent',
+        step: 'read',
+        site: 'https://example.org',
+        tabId: 'tab',
+        tabIds: ['tab'],
+      }),
+    },
+    'chat',
+    false,
+  );
+  const interrupted = await liveUse.execute({
+    ...call,
+    input: { command: { action: 'read' } },
+  });
+  expect(interrupted.failure).toMatchObject({
+    scope: 'call',
+    error: {
+      code: 'browser_interrupted',
+      sourceCode: 'interrupted',
+      retryable: true,
+      origin: 'tool',
+    },
+  });
+  expect(interrupted.failure?.error.message).toContain('Outcome uncertain');
 });

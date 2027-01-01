@@ -536,6 +536,7 @@ export const RUNTIME_EXECUTION_LIMIT_CODE = 'RUNTIME_EXECUTION_LIMIT';
 
 export type RuntimeError = {
   code: string;
+  sourceCode?: string;
   message: string;
   retryable: boolean;
   origin?: 'provider' | 'runtime' | 'host' | 'tool';

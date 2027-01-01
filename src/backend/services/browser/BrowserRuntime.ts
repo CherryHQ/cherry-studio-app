@@ -19,6 +19,13 @@ import type {
 import { getActiveProfile } from '@/shared/data/activeProfile';
 
 import { getBrowserDriver, type BrowserDriver } from '../../../../modules/agent-browser';
+import {
+  BrowserRuntimeError,
+  classifyNativeBrowserOpenError,
+  isNativeIsolationUnsupportedError,
+  type BrowserErrorCode,
+  type BrowserErrorSourceCode,
+} from './errors';
 import { browserUrl, pageResult, pageScript, type BrowserAction, type BrowserPage } from './page';
 import {
   observePage,
@@ -117,7 +124,13 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     if (!task || task.state.turnId !== turn) return;
     if (action === 'stop') {
       this.stopped.set(session, turn);
-      await this.close(session);
+      await this.close(
+        session,
+        new BrowserRuntimeError('browser_stopped', 'Browser stopped by user.', {
+          retryable: false,
+          sourceCode: 'stopped_by_user',
+        }),
+      );
       return;
     }
     const epoch = ++task.epoch;
@@ -145,21 +158,29 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
   async clearData() {
     if (this.tasks.size || this.clearing) return 'busy' as const;
     const driver = getBrowserDriver();
-    if (!driver) throw new Error('Browser not installed.');
+    if (!driver) {
+      throw new BrowserRuntimeError('browser_unavailable', 'Browser not installed.', {
+        retryable: false,
+        sourceCode: 'native_module_missing',
+      });
+    }
     this.clearing = true;
     try {
       await driver.clearData(browserProfile());
       return 'cleared' as const;
+    } catch (error) {
+      if (isNativeIsolationUnsupportedError(error)) return 'unavailable' as const;
+      throw error;
     } finally {
       this.clearing = false;
     }
   }
 
-  private async close(session: string) {
+  private async close(session: string, reason?: unknown) {
     const task = this.tasks.get(session);
     if (!task) return;
     this.tasks.delete(session);
-    task.lifetime.abort();
+    task.lifetime.abort(reason);
     this.interrupt(task, 'paused');
     await Promise.all(
       task.state.tabIds.map((id) =>
@@ -172,8 +193,18 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
 
   private validate({ sessionId, turnId, signal }: Scope) {
     signal.throwIfAborted();
-    if (this.stopped.get(sessionId) === turnId) throw new Error('Browser stopped by user.');
-    if (AppState.currentState !== 'active') throw new Error('Browser is paused in background.');
+    if (this.stopped.get(sessionId) === turnId) {
+      throw new BrowserRuntimeError('browser_stopped', 'Browser stopped by user.', {
+        retryable: false,
+        sourceCode: 'stopped_by_user',
+      });
+    }
+    if (AppState.currentState !== 'active') {
+      throw new BrowserRuntimeError('browser_backgrounded', 'Browser is paused in background.', {
+        retryable: true,
+        sourceCode: 'app_backgrounded',
+      });
+    }
   }
 
   private async ready(scope: Scope, task: Task) {
@@ -188,8 +219,14 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
             return;
           unsubscribe();
           scope.signal.removeEventListener('abort', wake);
-          if (scope.signal.aborted) reject(new Error('Cancelled'));
-          else resolve();
+          if (scope.signal.aborted) {
+            reject(
+              new BrowserRuntimeError('browser_interrupted', 'Cancelled', {
+                retryable: false,
+                sourceCode: 'interrupted',
+              }),
+            );
+          } else resolve();
         };
         const unsubscribe = this.subscribe(wake);
         scope.signal.addEventListener('abort', wake, { once: true });
@@ -197,8 +234,12 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       });
     }
     this.validate(scope);
-    if (this.tasks.get(scope.sessionId) !== task || scope.turnId !== task.state.turnId)
-      throw new Error('Browser closed.');
+    if (this.tasks.get(scope.sessionId) !== task || scope.turnId !== task.state.turnId) {
+      throw new BrowserRuntimeError('browser_unavailable', 'Browser closed.', {
+        retryable: false,
+        sourceCode: 'browser_closed',
+      });
+    }
     const epoch = task.epoch;
     return () => {
       this.validate(scope);
@@ -207,8 +248,10 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         task.state.control !== 'agent' ||
         this.tasks.get(scope.sessionId) !== task
       ) {
-        throw new Error(
+        throw new BrowserRuntimeError(
+          'browser_interrupted',
           'Control changed. Outcome unknown. Read again; do not repeat the last action.',
+          { retryable: true, sourceCode: 'control_changed' },
         );
       }
     };
@@ -220,8 +263,19 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     execute: (task: Task, check: () => void) => Promise<T>,
   ) {
     const task = this.tasks.get(scope.sessionId);
-    if (!task || task.state.turnId !== scope.turnId) throw new Error('Open the website first.');
-    if (task.busy) throw new Error('Wait for the current browser operation.');
+    if (!task || task.state.turnId !== scope.turnId) {
+      throw new BrowserRuntimeError('browser_unavailable', 'Open the website first.', {
+        retryable: false,
+        sourceCode: 'no_active_browser',
+      });
+    }
+    if (task.busy) {
+      throw new BrowserRuntimeError(
+        'browser_access_blocked',
+        'Wait for the current browser operation.',
+        { retryable: true, sourceCode: 'busy' },
+      );
+    }
     task.busy = true;
     const cancel = () => this.finish(scope.sessionId, scope.turnId);
     scope.signal.addEventListener('abort', cancel, { once: true });
@@ -240,26 +294,72 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     sessionId: string,
     turnId: string,
     address: string,
-  ): { url: URL; task: Task | undefined } | { block: string } {
-    if (this.clearing) return { block: 'Clearing browser data.' };
-    if (this.stopped.get(sessionId) === turnId)
-      return { block: 'Browser stopped by user. Do not reopen.' };
+  ):
+    | { url: URL; task: Task | undefined }
+    | {
+        block: string;
+        code: BrowserErrorCode;
+        sourceCode: BrowserErrorSourceCode;
+        retryable: boolean;
+      } {
+    if (this.clearing) {
+      return {
+        block: 'Clearing browser data.',
+        code: 'browser_access_blocked',
+        sourceCode: 'clearing_data',
+        retryable: true,
+      };
+    }
+    if (this.stopped.get(sessionId) === turnId) {
+      return {
+        block: 'Browser stopped by user. Do not reopen.',
+        code: 'browser_stopped',
+        sourceCode: 'stopped_by_user',
+        retryable: false,
+      };
+    }
     const url = browserUrl(address);
-    if (!url) return { block: 'Use a public HTTPS website without embedded credentials.' };
+    if (!url) {
+      return {
+        block: 'Use a public HTTPS website without embedded credentials.',
+        code: 'browser_access_blocked',
+        sourceCode: 'invalid_url',
+        retryable: false,
+      };
+    }
     const task = this.tasks.get(sessionId);
     if (task) {
-      if (task.state.turnId !== turnId) return { block: 'Another turn owns the browser.' };
-      if (task.state.tabIds.length >= 4)
-        return { block: 'Four tabs are already open. Switch to an existing tab.' };
-      if (task.busy || task.state.control !== 'agent')
-        return { block: 'Wait for the current browser operation or user handback.' };
+      if (task.state.turnId !== turnId) {
+        return {
+          block: 'Another turn owns the browser.',
+          code: 'browser_access_blocked',
+          sourceCode: 'turn_mismatch',
+          retryable: false,
+        };
+      }
+      if (task.state.tabIds.length >= 4) {
+        return {
+          block: 'Four tabs are already open. Switch to an existing tab.',
+          code: 'browser_access_blocked',
+          sourceCode: 'tab_limit_reached',
+          retryable: false,
+        };
+      }
+      if (task.busy || task.state.control !== 'agent') {
+        return {
+          block: 'Wait for the current browser operation or user handback.',
+          code: 'browser_access_blocked',
+          sourceCode: 'busy',
+          retryable: true,
+        };
+      }
     }
     return { url, task };
   }
 
   checkOpenAccess(sessionId: string, turnId: string, address: string) {
     const result = this.resolveOpen(sessionId, turnId, address);
-    if ('block' in result) return result;
+    if ('block' in result) return { block: result.block };
     // Each origin requires its own approval until a tab at that origin has returned a shareable page.
     return result.task?.sharedSites.has(result.url.origin) ? ('granted' as const) : undefined;
   }
@@ -268,12 +368,22 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
     this.validate(scope);
     const { sessionId, turnId } = scope;
     const result = this.resolveOpen(sessionId, turnId, address);
-    if ('block' in result) throw new Error(result.block);
+    if ('block' in result) {
+      throw new BrowserRuntimeError(result.code, result.block, {
+        retryable: result.retryable,
+        sourceCode: result.sourceCode,
+      });
+    }
     const { url } = result;
     let task = result.task;
     if (!task) {
       const driver = getBrowserDriver();
-      if (!driver) throw new Error('Browser not installed.');
+      if (!driver) {
+        throw new BrowserRuntimeError('browser_unavailable', 'Browser not installed.', {
+          retryable: false,
+          sourceCode: 'native_module_missing',
+        });
+      }
       task = {
         driver,
         sharedSites: new Set(),
@@ -302,8 +412,16 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         check();
       } catch (error) {
         await current.driver.close(id).catch(() => {});
-        if (first && this.tasks.get(sessionId) === current) await this.close(sessionId);
-        throw error;
+        if (scope.signal.aborted || current.lifetime.signal.aborted) {
+          if (first && this.tasks.get(sessionId) === current) await this.close(sessionId);
+          throw error;
+        }
+        const normalized = classifyNativeBrowserOpenError(error);
+        logger.warn('Browser open failed', { operation: 'browser.open', error: normalized });
+        if (first && this.tasks.get(sessionId) === current) {
+          await this.close(sessionId, normalized);
+        }
+        throw normalized;
       }
       current.view = undefined;
       current.tabSites.set(id, url.origin);
@@ -321,7 +439,12 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       if (command.action === 'switch') {
         const id = task.state.tabIds[command.tab - 1];
         const site = id ? task.tabSites.get(id) : undefined;
-        if (!id || !site) throw new Error('Unknown tab.');
+        if (!id || !site) {
+          throw new BrowserRuntimeError('browser_access_blocked', 'Unknown tab.', {
+            retryable: false,
+            sourceCode: 'unknown_tab',
+          });
+        }
         task.view = undefined;
         this.update(task, { tabId: id, site });
         return this.interact(scope, task, { action: 'read' }, check);
@@ -357,7 +480,12 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
         login = true;
         continue;
       }
-      if (page.kind !== 'page') throw new Error('No shareable page after handback.');
+      if (page.kind !== 'page') {
+        throw new BrowserRuntimeError('browser_interrupted', 'No shareable page after handback.', {
+          retryable: true,
+          sourceCode: 'no_shareable_page',
+        });
+      }
       this.update(task, { step: login ? 'read' : 'answering' });
       return { ...page, handover: login ? ('login' as const) : ('completed' as const) };
     }
@@ -426,8 +554,12 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
           }
           return result;
         }
-        if (Date.now() >= deadline || !['read', 'find', 'wait'].includes(action.action))
-          throw new Error('Page loading. Read again.');
+        if (Date.now() >= deadline || !['read', 'find', 'wait'].includes(action.action)) {
+          throw new BrowserRuntimeError('browser_interrupted', 'Page loading. Read again.', {
+            retryable: true,
+            sourceCode: 'load_timeout',
+          });
+        }
         await new Promise((resolve) => setTimeout(resolve, 120));
       }
     };
@@ -449,10 +581,21 @@ export class BrowserRuntime extends BaseService implements BrowserModule {
       check();
       // The private preflight snapshot was never offered to the model.
       task.view = undefined;
-      if (page.kind !== 'page') throw new Error('Capture blocked. Check page manually.');
+      if (page.kind !== 'page') {
+        throw new BrowserRuntimeError(
+          'browser_access_blocked',
+          'Capture blocked. Check page manually.',
+          { retryable: false, sourceCode: 'capture_blocked' },
+        );
+      }
       const image = await task.driver.capture(task.state.tabId);
       check();
-      if (!image) throw new Error('Capture unavailable.');
+      if (!image) {
+        throw new BrowserRuntimeError('browser_unavailable', 'Capture unavailable.', {
+          retryable: true,
+          sourceCode: 'capture_unavailable',
+        });
+      }
       return image;
     });
   }

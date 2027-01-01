@@ -171,6 +171,7 @@ export type PiStoredConfiguration = z.infer<typeof PiConfigurationSchema>;
 
 const ErrorSchema = z.object({
   code: z.string(),
+  sourceCode: z.string().optional(),
   message: z.string(),
   retryable: z.boolean(),
   origin: z.enum(['provider', 'runtime', 'host', 'tool']).optional(),
