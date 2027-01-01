@@ -9,7 +9,12 @@ import type { PluginClientContext } from '../../pluginDefinition';
 import type { FeishuApiTool } from './feishuApiTool';
 import { FeishuUserCredentialSchema } from './feishuCredentials';
 
-const open = createHttpClient({ baseUrl: 'https://open.feishu.cn', timeoutMs: 30_000 });
+const open = createHttpClient({
+  baseUrl: 'https://open.feishu.cn',
+  serviceName: 'FeishuOpenApi',
+  operation: 'feishu.openapi',
+  timeoutMs: 30_000,
+});
 const MAX_REQUEST_BYTES = 256 * 1024;
 // Leave room for the MCP text envelope and JSON escaping in the runtime's 256 KiB result limit.
 const MAX_RESPONSE_BYTES = 120 * 1024;
