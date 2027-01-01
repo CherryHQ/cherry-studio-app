@@ -460,14 +460,20 @@ function deviceName(): string {
 function translate(error: unknown): unknown {
   if (error instanceof RelayAdmissionError) return desktopError(error.reason, error.message);
   if (error instanceof DesktopUnreachableError) {
-    logger.warn('Desktop unreachable', { attempts: error.attempts });
+    logger.warn('Desktop unreachable', {
+      'error.type': error.name,
+      'error.code': error.reason,
+    });
     return new DataApiError(ErrorCode.INVALID_OPERATION, 'Could not connect to the desktop', {
       reason: error.reason,
       connectionFailures: error.connectionFailures,
     });
   }
   if (error instanceof RemoteTransportError) {
-    logger.warn('Desktop request lost', { kind: error.kind });
+    logger.warn('Desktop request lost', {
+      'error.type': error.name,
+      'error.kind': error.kind,
+    });
     return desktopError('unreachable', 'Could not connect to the desktop');
   }
   if (!(error instanceof RemoteFailureError)) {
@@ -476,7 +482,10 @@ function translate(error: unknown): unknown {
     }
     return error;
   }
-  logger.warn('Desktop refused the request', { reason: error.reason, message: error.message });
+  logger.warn('Desktop refused the request', {
+    'error.type': error.name,
+    'error.code': error.reason,
+  });
   switch (error.reason) {
     case 'UPGRADE_REQUIRED':
       return desktopError('unsupported-version', 'This desktop protocol version is not supported');
