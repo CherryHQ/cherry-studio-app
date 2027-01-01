@@ -544,6 +544,18 @@ test('exports byte counts and closed compaction decisions without accepting text
   expect(projectDiagnosticTrace({ ...decision, attributes: invalid })?.attributes).toEqual({});
 });
 
+test('exports only closed Google safety_settings metadata values', () => {
+  const request = { ...trace, name: 'pi.generate_content' };
+  for (const mode of ['block_none', 'custom', 'omitted'] as const) {
+    const attributes = { 'gen_ai.request.safety_settings': mode };
+    expect(sanitizeTraceAttributes(attributes)).toEqual(attributes);
+    expect(projectDiagnosticTrace({ ...request, attributes })?.attributes).toEqual(attributes);
+  }
+  const invalid = { 'gen_ai.request.safety_settings': 'private-policy' };
+  expect(sanitizeTraceAttributes(invalid)).toEqual({});
+  expect(projectDiagnosticTrace({ ...request, attributes: invalid })?.attributes).toEqual({});
+});
+
 test('projects safe final Responses request facts through capture and archive export', () => {
   const attributes = sanitizeTraceAttributes({
     'gen_ai.request.message_roles': 'user',

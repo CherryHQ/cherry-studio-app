@@ -20,6 +20,16 @@ import type { Model } from '@/shared/data/types/model';
 import type { RuntimeOptions } from '../types';
 import type { SupportedPiApi } from './piApiAdapters';
 
+const BUILTIN_GEMINI_PROVIDER_IDS = new Set(['gemini', 'google']);
+
+export const GEMINI_DEFAULT_SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' },
+] as const;
+
 export type PiRequestParameters = {
   model: Model;
   providerId?: string;
@@ -163,9 +173,16 @@ export function applyPiRequestParameters(
   }
 
   stripUnsupportedSampling(result, parameters.model, providerId);
-  if (usesGoogleConfig && isRecord(result.config)) {
-    const config = { ...result.config };
+  if (usesGoogleConfig) {
+    const config = isRecord(result.config) ? { ...result.config } : {};
     stripUnsupportedSampling(config, parameters.model, providerId);
+    if (
+      api === 'google-generative-ai' &&
+      BUILTIN_GEMINI_PROVIDER_IDS.has(providerId) &&
+      config.safetySettings === undefined
+    ) {
+      config.safetySettings = GEMINI_DEFAULT_SAFETY_SETTINGS.map((setting) => ({ ...setting }));
+    }
     if (Object.keys(config).length === 0) delete result.config;
     else result.config = config;
   }

@@ -372,6 +372,34 @@ describe('ErrorPart', () => {
     expect(standalone.root.findByType('MessagePartDetail').props.footer).toBeUndefined();
   });
 
+  test.each([false, true])(
+    'shows provider-attributed content_filter guidance and safety details (retryable: %s)',
+    (retryable) => {
+      const renderer = render(
+        <ErrorPart
+          part={errorPart({
+            code: 'EXECUTION_FAILED',
+            message: 'Provider stopped with: SAFETY',
+            reasonCode: 'content_filter',
+            retryable,
+            source: { layer: 'provider', code: 'provider_error' },
+            context: { finishReason: 'SAFETY' },
+          })}
+        />,
+      );
+
+      const props = renderer.root.findByType('MessagePartError').props;
+      expect(props.title).toBe('chat.errorPart.reason.contentFilter');
+      expect(props.message).toBe('chat.errorPart.message.contentFilter');
+      act(() => props.onPress());
+      const detail = renderer.root.findByType('MessagePartDetail');
+      expect(detail.findByType('MessagePartValueSection').props.value).toMatchObject({
+        'chat.errorPart.detail.reason': 'content_filter',
+        'chat.errorPart.detail.finishReason': 'SAFETY',
+      });
+    },
+  );
+
   test('never uses raw names or codes as the title', () => {
     const renderer = render(
       <ErrorPart

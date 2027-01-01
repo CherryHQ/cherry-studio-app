@@ -111,4 +111,25 @@ describe('resolveAiFailurePresentation', () => {
       message: 'chat.errorPart.message.streamingRequired',
     });
   });
+
+  test.each([false, true])(
+    'shows provider-attributed content_filter guidance even when retryable is %s',
+    (retryable) => {
+      expect(
+        resolveAiFailurePresentation({
+          data: {
+            reasonCode: 'content_filter',
+            retryable,
+            context: { finishReason: 'SAFETY' },
+          },
+          sourceLayer: 'provider',
+          code: 'provider_error',
+          t,
+        }),
+      ).toEqual({
+        title: 'chat.errorPart.reason.contentFilter',
+        message: 'chat.errorPart.message.contentFilter',
+      });
+    },
+  );
 });

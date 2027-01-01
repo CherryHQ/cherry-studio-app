@@ -600,4 +600,55 @@ describe('AiFailureMessage', () => {
       act(() => renderer.unmount());
     },
   );
+
+  describe('content_filter guidance', () => {
+    test.each(
+      APP_LANGUAGES.flatMap(({ value: language }) =>
+        [false, true].map((retryable) => ({ language, retryable })),
+      ),
+    )(
+      'attributes safety filtering to the model provider for $language (retryable: $retryable)',
+      async ({ language, retryable }) => {
+        const catalog = loadLocaleCatalog(language);
+        const i18n = await createTestI18n(language, catalog);
+        let renderer!: ReturnType<typeof create>;
+        act(() => {
+          renderer = create(
+            <I18nextProvider i18n={i18n}>
+              <AiFailureMessage
+                data={{
+                  code: 'EXECUTION_FAILED',
+                  reasonCode: 'content_filter',
+                  retryable,
+                  source: { layer: 'provider', code: 'provider_error' },
+                  context: { finishReason: 'SAFETY' },
+                }}
+              />
+            </I18nextProvider>,
+          );
+        });
+        const { title, message } = renderer.root.findByType('MessagePartError').props;
+        act(() => renderer.unmount());
+
+        expect(title).toBe(catalog['chat.errorPart.reason.contentFilter']);
+        expect(message).toBe(catalog['chat.errorPart.message.contentFilter']);
+        expect(message).not.toBe(catalog['chat.errorPart.retryable']);
+        expect(message).not.toBe(catalog['chat.errorPart.message']);
+        if (language === 'en-US') {
+          expect(title).toBe("Blocked by model provider's safety filter");
+          expect(message).toBe(
+            'The model provider filtered this response under its safety policy. Edit your message or switch to another model.',
+          );
+        } else if (language === 'zh-CN') {
+          expect(title).toBe('被模型服务商安全策略拦截');
+          expect(message).toBe(
+            '模型服务商根据其安全策略拦截了本次回复。请修改内容后重发，或切换其他模型。',
+          );
+        } else {
+          expect(title).not.toBe(englishCatalog['chat.errorPart.reason.contentFilter']);
+          expect(message).not.toBe(englishCatalog['chat.errorPart.message.contentFilter']);
+        }
+      },
+    );
+  });
 });

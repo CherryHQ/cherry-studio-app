@@ -82,8 +82,10 @@ also depends on the retry budget and context
 overflow handling. Cancellation remains a cancelled outcome. Correlate existing retry attempt logs
 with model requests and the final `ai.turn_state` to distinguish a failed attempt from a turn that
 later succeeded. Retry backoff ending alone does not establish success.
-Turn errors use `error.retry_scope: user` for eligibility to retry from the UI. The two scopes need
-not agree and neither asserts that a retry actually occurred. Older records have no explicit scope.
+Turn errors use `error.retry_scope: user` only when `error.retryable` is `true` for eligibility to
+retry from the UI; non-retryable terminal errors (such as `content_filter`) omit `error.retry_scope`.
+The two scopes need not agree and neither asserts that a retry actually occurred. Older records have
+no explicit scope.
 
 For a serialized model request, `gen_ai.request.model` takes the model ID from the payload when present.
 If that ID fails identifier validation, `gen_ai.request.model_omitted` records the omission.
@@ -101,6 +103,9 @@ limit under `gen_ai.model.*`. These are local configuration, not provider-confir
 `max_tokens` and `max_tokens_field` record its serialized cap after application payload transforms.
 An `omitted` field means the serialized request supplied no cap; absence of the field means the
 payload boundary was not observed. No provider default is invented.
+For `google-generative-ai` and `google-vertex`, `gen_ai.request.safety_settings` records
+`block_none` when all configured entries use `BLOCK_NONE`, `custom` for any other non-empty array,
+or `omitted` when absent or empty.
 `estimated_input_tokens` reuses Pi's transcript estimator, with `estimate_source` distinguishing a
 pure estimate (`pi_estimate`) from prior usage plus estimated trailing messages
 (`pi_usage_and_estimate`). Message and current tool counts describe the same logical transcript.

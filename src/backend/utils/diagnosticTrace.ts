@@ -251,6 +251,7 @@ export const TRACE_FIELDS = new Set([
   'gen_ai.request.output_budget_source',
   'gen_ai.request.output_context_clamped',
   'gen_ai.request.max_tokens_field',
+  'gen_ai.request.safety_settings',
   'gen_ai.request.payload_bytes',
   'gen_ai.provider.id',
   'gen_ai.provider.api',
@@ -336,6 +337,8 @@ export function sanitizeTraceAttributeValue(
     return typeof value === 'boolean' ? value : undefined;
   if (key === 'gen_ai.request.max_tokens_field')
     return typeof value === 'string' && MAX_TOKENS_FIELDS.has(value) ? value : undefined;
+  if (key === 'gen_ai.request.safety_settings')
+    return value === 'block_none' || value === 'custom' || value === 'omitted' ? value : undefined;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   return diagnosticIdentifier(value);
@@ -378,6 +381,7 @@ function traceAttributePriority(key: string): number {
   if (
     key === 'gen_ai.request.max_tokens' ||
     key === 'gen_ai.request.max_tokens_field' ||
+    key === 'gen_ai.request.safety_settings' ||
     key === 'gen_ai.request.output_budget_tokens' ||
     key === 'gen_ai.request.output_budget_source' ||
     key === 'gen_ai.request.output_context_clamped' ||
