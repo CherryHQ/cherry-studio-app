@@ -1,4 +1,5 @@
 import { AgentSessionPartInvariantError } from '@/backend/data/services/utils/MessagePartBody';
+import { BrowserRuntimeError } from '@/backend/services/browser/errors';
 import { CloudGatewayRequestError } from '@/backend/services/cloud/cloudGatewayError';
 import { ManagedTextError } from '@/backend/services/file/text';
 import { HttpError } from '@/backend/services/http';
@@ -1602,4 +1603,30 @@ test('preserves closed AgentSessionPartInvariantError reasons and save warning t
   expect(exported?.facts).toEqual(log?.facts);
   expect(JSON.stringify(exported)).not.toContain('secret-part-id');
   expect(JSON.stringify(exported)).not.toContain('secret-message');
+});
+
+test('preserves Browser open failed diagnostic log metadata without raw URLs or messages', () => {
+  const error = new BrowserRuntimeError(
+    'browser_isolation_unavailable',
+    'Isolated browsing unavailable for https://secret.example',
+    {
+      retryable: false,
+      sourceCode: 'missing_multi_profile',
+      cause: new Error('raw native cause https://secret.example/private'),
+    },
+  );
+  const log = projectDiagnosticLog(
+    createLogRecord('warn', 'Browser open failed', 'BrowserRuntime', {}, [
+      { operation: 'browser.open', error },
+    ]),
+  );
+  expect(log?.message).toBe('Browser open failed');
+  expect(log?.facts).toMatchObject({
+    operation: 'browser.open',
+    'error.code': 'browser_isolation_unavailable',
+    'error.source.code': 'missing_multi_profile',
+    'error.retryable': false,
+  });
+  expect(JSON.stringify(log)).not.toContain('secret.example');
+  expect(JSON.stringify(log)).not.toContain('raw native cause');
 });

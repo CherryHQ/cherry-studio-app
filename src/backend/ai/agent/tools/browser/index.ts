@@ -1,10 +1,17 @@
 import * as z from 'zod';
 
-import { browserAction, type BrowserAction, type BrowserRuntime } from '@/backend/services/browser';
+import {
+  browserAction,
+  BrowserRuntimeError,
+  type BrowserAction,
+  type BrowserErrorSourceCode,
+  type BrowserRuntime,
+} from '@/backend/services/browser';
 import { BUILT_IN_TOOL_CATALOG } from '@/shared/data/builtInTools/catalog';
 
 import {
-  createCallErrorToolResult,
+  createErrorToolResult,
+  type RuntimeError,
   type RuntimeTool,
   type RuntimeToolCall,
   type RuntimeToolResult,
@@ -12,6 +19,11 @@ import {
 import { toRuntimeInputSchema, toolValidationError } from '../runtimeToolSchema';
 
 export const BROWSER_GUIDANCE_KEY = 'browser:guidance';
+const BROWSER_FAILURE_GROUP = 'browser';
+const INTERRUPTED_MESSAGE =
+  'Browser interrupted, loading or reference stale. Outcome uncertain. Read again before deciding. Never replay a change.';
+const NO_ACTIVE_BROWSER_MESSAGE =
+  'No active browser. Open a website with browser_open first, or check whether it was stopped.';
 const liveGuidance =
   'Continue on the open page via browser_use. Use tool_search for other deferred actions if needed.';
 const loginGuidance = `## Control returned
@@ -39,12 +51,128 @@ const open = z.strictObject({
 const usePage = z.strictObject({ command: browserAction, next: handover });
 const capture = z.strictObject({ purpose: z.string().trim().min(1).max(160) });
 
-function failure(message: string) {
-  return createCallErrorToolResult({
-    code: 'browser_unavailable',
+function toolErrorResult(
+  code: string,
+  message: string,
+  options: {
+    retryable: boolean;
+    sourceCode?: BrowserErrorSourceCode;
+    scope?: 'call' | 'tool';
+  },
+): RuntimeToolResult {
+  const error: RuntimeError = {
+    code,
     message,
-    retryable: false,
+    retryable: options.retryable,
     origin: 'tool',
+    ...(options.sourceCode ? { sourceCode: options.sourceCode } : {}),
+  };
+  return {
+    ...createErrorToolResult(error),
+    failure: {
+      error,
+      scope: options.scope ?? 'call',
+      ...(options.scope === 'tool' ? { failureGroup: BROWSER_FAILURE_GROUP } : {}),
+    },
+  };
+}
+
+function isolationUnavailableMessage(sourceCode?: BrowserErrorSourceCode) {
+  if (sourceCode === 'missing_multi_profile') {
+    return 'Built-in isolated browser is unavailable on this device because Android System WebView does not support Multi-Profile isolation. Update Android System WebView and retry, ask the user to open the URL in the system browser, or use web_fetch for public page text. Do not call browser_open again this turn.';
+  }
+  return 'Built-in isolated browser is unavailable on this device because required WebView isolation features are missing. Update Android System WebView and retry, ask the user to open the URL in the system browser, or use web_fetch for public page text. Do not call browser_open again this turn.';
+}
+
+function mapBrowserError(
+  name: 'browser_open' | 'browser_use' | 'browser_capture',
+  error: unknown,
+  activeTurn: boolean,
+): RuntimeToolResult {
+  if (error instanceof BrowserRuntimeError) {
+    switch (error.code) {
+      case 'browser_isolation_unavailable':
+        return toolErrorResult(error.code, isolationUnavailableMessage(error.sourceCode), {
+          retryable: false,
+          sourceCode: error.sourceCode,
+          scope: 'tool',
+        });
+      case 'browser_webview_unavailable': {
+        const isProfileInit = error.sourceCode === 'profile_init_failed';
+        return toolErrorResult(
+          error.code,
+          isProfileInit
+            ? 'Built-in isolated browser profile could not be initialized on this device. Update Android System WebView and retry, ask the user to open the URL in the system browser, or use web_fetch for public page text. Do not call browser_open again this turn.'
+            : 'Android System WebView could not be initialized right now (it may be updating or temporarily unavailable). Try again later, update Android System WebView, ask the user to open the URL in the system browser, or use web_fetch for public page text.',
+          {
+            retryable: !isProfileInit,
+            sourceCode: error.sourceCode,
+            scope: isProfileInit ? 'tool' : 'call',
+          },
+        );
+      }
+      case 'browser_backgrounded':
+        return toolErrorResult(
+          error.code,
+          'Built-in browser requires Cherry Studio to stay in the foreground. Return to the app and retry.',
+          { retryable: true, sourceCode: error.sourceCode, scope: 'call' },
+        );
+      case 'browser_stopped':
+        return toolErrorResult(
+          error.code,
+          'Browser stopped by user. Do not reopen automatically in this turn.',
+          { retryable: false, sourceCode: error.sourceCode, scope: 'tool' },
+        );
+      case 'browser_open_failed':
+        return toolErrorResult(
+          error.code,
+          'Failed to open the built-in browser. You can retry, ask the user to open the URL in the system browser, or use web_fetch for public page text.',
+          { retryable: error.retryable, sourceCode: error.sourceCode, scope: 'call' },
+        );
+      case 'browser_interrupted':
+        return toolErrorResult(error.code, INTERRUPTED_MESSAGE, {
+          retryable: error.retryable,
+          sourceCode: error.sourceCode,
+          scope: 'call',
+        });
+      case 'browser_access_blocked':
+        return toolErrorResult(error.code, error.message, {
+          retryable: error.retryable,
+          sourceCode: error.sourceCode,
+          scope: 'call',
+        });
+      case 'browser_unavailable':
+        return toolErrorResult(
+          error.code,
+          error.sourceCode === 'native_module_missing'
+            ? 'Built-in browser is not available in this build. Ask the user to open the URL in the system browser or use web_fetch for public page text.'
+            : NO_ACTIVE_BROWSER_MESSAGE,
+          {
+            retryable: error.retryable,
+            sourceCode: error.sourceCode,
+            scope: error.sourceCode === 'native_module_missing' ? 'tool' : 'call',
+          },
+        );
+    }
+  }
+  if (activeTurn) {
+    return toolErrorResult('browser_interrupted', INTERRUPTED_MESSAGE, {
+      retryable: true,
+      sourceCode: 'interrupted',
+      scope: 'call',
+    });
+  }
+  if (name === 'browser_open') {
+    return toolErrorResult(
+      'browser_open_failed',
+      'Failed to open the built-in browser. You can retry, ask the user to open the URL in the system browser, or use web_fetch for public page text.',
+      { retryable: true, sourceCode: 'unknown_native_error', scope: 'call' },
+    );
+  }
+  return toolErrorResult('browser_unavailable', NO_ACTIVE_BROWSER_MESSAGE, {
+    retryable: false,
+    sourceCode: 'no_active_browser',
+    scope: 'call',
   });
 }
 
@@ -72,22 +200,25 @@ export function createBrowserTools(
       inputSchema: toRuntimeInputSchema(schema),
       approval: BUILT_IN_TOOL_CATALOG[name].defaultApproval,
       autoApprovalEligible: BUILT_IN_TOOL_CATALOG[name].autoApprovalEligible,
+      failureGroup: BROWSER_FAILURE_GROUP,
       // Opening a page is a first-class action. The other commands require an approved page.
       deferred: name !== 'browser_open',
       async execute({ input, signal, turnId }) {
         signal.throwIfAborted();
         const parsed = schema.safeParse(input);
-        if (!parsed.success) return failure(toolValidationError(parsed.error));
+        if (!parsed.success) {
+          return toolErrorResult('browser_invalid_input', toolValidationError(parsed.error), {
+            retryable: false,
+            sourceCode: 'invalid_request',
+            scope: 'call',
+          });
+        }
         try {
           return await run(parsed.data, { sessionId, turnId, signal });
-        } catch {
+        } catch (error) {
           signal.throwIfAborted();
           const state = browser.activity(sessionId);
-          return failure(
-            state?.turnId === turnId
-              ? 'Browser interrupted, loading or reference stale. Outcome uncertain. Read again before deciding. Never replay a change.'
-              : 'No active browser. It may have been stopped or isolation is unavailable. Do not reopen automatically.',
-          );
+          return mapBrowserError(name, error, state?.turnId === turnId);
         }
       },
     };

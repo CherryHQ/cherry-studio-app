@@ -18,6 +18,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -28,6 +29,12 @@ import java.util.concurrent.Executors
 
 private const val PICK_DOCUMENT = 47152
 private const val PROFILE_PREFIX = "cherry-browser-"
+
+private class BrowserNativeException(
+  code: String,
+  message: String,
+  cause: Throwable? = null,
+) : CodedException(code, message, cause)
 
 class BrowserSurface(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onHostChange by EventDispatcher()
@@ -105,55 +112,90 @@ class AgentBrowserModule : Module() {
     }
 
     AsyncFunction("open") { id: String, address: String, profile: String ->
-      check(WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
-        WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) { "Isolated browsing unavailable" }
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        throw BrowserNativeException(
+          "ERR_BROWSER_MULTI_PROFILE_UNSUPPORTED",
+          "Isolated browsing requires Android System WebView Multi-Profile support",
+        )
+      }
       val uri = Uri.parse(address)
-      require(uri.scheme == "https" && uri.host != null && uri.userInfo == null && id !in tabs)
+      if (uri.scheme != "https" || uri.host == null || uri.userInfo != null || id in tabs) {
+        throw BrowserNativeException(
+          "ERR_BROWSER_INVALID_REQUEST",
+          "Invalid browser open request",
+        )
+      }
       val name = PROFILE_PREFIX + profile
-      val activity = checkNotNull(appContext.currentActivity)
-      val page = WebView(activity)
-      WebViewCompat.setProfile(page, name)
-      val tab = Tab(page, name, uri)
-      tabs[id] = tab
-      tab.manual = false
-      page.settings.apply {
-        javaScriptEnabled = true
-        domStorageEnabled = true
-        allowFileAccess = false
-        allowContentAccess = false
-        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        mediaPlaybackRequiresUserGesture = true
-        setGeolocationEnabled(false)
+      val activity = appContext.currentActivity ?: throw BrowserNativeException(
+        "ERR_BROWSER_ACTIVITY_UNAVAILABLE",
+        "Android activity is unavailable",
+      )
+      val page = try {
+        WebView(activity)
+      } catch (error: Throwable) {
+        throw BrowserNativeException(
+          "ERR_BROWSER_WEBVIEW_UNAVAILABLE",
+          "Android System WebView could not be initialized",
+          error,
+        )
       }
-      page.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-      page.webViewClient = tab
-      page.webChromeClient = object : WebChromeClient() {
-        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
-          result.cancel()
-          return true
+      try {
+        WebViewCompat.setProfile(page, name)
+      } catch (error: Throwable) {
+        runCatching { page.destroy() }
+        throw BrowserNativeException(
+          "ERR_BROWSER_PROFILE_INIT_FAILED",
+          "Isolated browser profile could not be initialized",
+          error,
+        )
+      }
+      try {
+        val tab = Tab(page, name, uri)
+        tab.manual = false
+        page.settings.apply {
+          javaScriptEnabled = true
+          domStorageEnabled = true
+          allowFileAccess = false
+          allowContentAccess = false
+          mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+          mediaPlaybackRequiresUserGesture = true
+          setGeolocationEnabled(false)
         }
-        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
-          onJsAlert(view, url, message, result)
-        override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult) =
-          onJsAlert(view, url, message, result)
-        override fun onJsPrompt(view: WebView, url: String, message: String, value: String?, result: JsPromptResult) =
-          onJsAlert(view, url, message, result)
-        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-          if (!tab.manual || picker != null || !page.isShown) return false
-          val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-          picker = tab to callback
-          try {
-            activity.startActivityForResult(intent, PICK_DOCUMENT)
-          } catch (_: android.content.ActivityNotFoundException) {
-            picker = null
-            callback.onReceiveValue(null)
+        page.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        page.webViewClient = tab
+        page.webChromeClient = object : WebChromeClient() {
+          override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            result.cancel()
+            return true
           }
-          return true
+          override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) =
+            onJsAlert(view, url, message, result)
+          override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult) =
+            onJsAlert(view, url, message, result)
+          override fun onJsPrompt(view: WebView, url: String, message: String, value: String?, result: JsPromptResult) =
+            onJsAlert(view, url, message, result)
+          override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            if (!tab.manual || picker != null || !page.isShown) return false
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            picker = tab to callback
+            try {
+              activity.startActivityForResult(intent, PICK_DOCUMENT)
+            } catch (_: android.content.ActivityNotFoundException) {
+              picker = null
+              callback.onReceiveValue(null)
+            }
+            return true
+          }
         }
+        val metrics = activity.resources.displayMetrics
+        page.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+        tabs[id] = tab
+        page.loadUrl(address)
+      } catch (error: Throwable) {
+        tabs.remove(id)
+        runCatching { page.destroy() }
+        throw error
       }
-      val metrics = activity.resources.displayMetrics
-      page.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
-      page.loadUrl(address)
     }.runOnQueue(Queues.MAIN)
 
     OnActivityResult { _, (code, result, intent) ->
@@ -204,10 +246,36 @@ class AgentBrowserModule : Module() {
 
     AsyncFunction("close") { id: String -> close(id) }.runOnQueue(Queues.MAIN)
     AsyncFunction("clearData") { profile: String, promise: Promise ->
+      if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        promise.reject(
+          "ERR_BROWSER_MULTI_PROFILE_UNSUPPORTED",
+          "Isolated browsing requires Android System WebView Multi-Profile support",
+          null,
+        )
+        return@AsyncFunction
+      }
       val name = PROFILE_PREFIX + profile
-      check(tabs.values.none { it.profile == name })
-      val store = ProfileStore.getInstance().getOrCreateProfile(name).webStorage
-      WebStorageCompat.deleteBrowsingData(store) { promise.resolve(null) }
+      if (tabs.values.any { it.profile == name }) {
+        promise.reject("ERR_BROWSER_BUSY", "Close the browser first", null)
+        return@AsyncFunction
+      }
+      try {
+        val isolatedProfile = ProfileStore.getInstance().getOrCreateProfile(name)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+          WebStorageCompat.deleteBrowsingData(isolatedProfile.webStorage) {
+            promise.resolve(null)
+          }
+        } else {
+          isolatedProfile.webStorage.deleteAllData()
+          val cookies = isolatedProfile.cookieManager
+          cookies.removeAllCookies {
+            runCatching { cookies.flush() }
+            promise.resolve(null)
+          }
+        }
+      } catch (error: Throwable) {
+        promise.reject("ERR_BROWSER_CLEAR_DATA_FAILED", "Failed to clear browser data", error)
+      }
     }.runOnQueue(Queues.MAIN)
 
     OnDestroy {

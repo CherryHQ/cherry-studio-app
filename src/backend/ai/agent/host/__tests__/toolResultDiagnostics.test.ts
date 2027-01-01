@@ -68,3 +68,56 @@ test('retains trusted failures and partial success without copying payloads', ()
     },
   });
 });
+
+test.each([
+  ['browser_isolation_unavailable', 'missing_multi_profile', false],
+  ['browser_webview_unavailable', 'webview_init_failed', true],
+  ['browser_stopped', 'stopped_by_user', false],
+] as const)(
+  'preserves structured browser error sourceCode (%s / %s) in tool diagnostics',
+  (code, sourceCode, retryable) => {
+    const diagnostic = toolResultDiagnostics(
+      { source: 'builtin', capabilityId: 'browser_open' },
+      {
+        value: { status: 'error', error: { code, message: 'private detail', retryable } },
+        artifacts: [],
+        failure: {
+          scope: retryable ? 'call' : 'tool',
+          error: { code, sourceCode, message: 'private detail', retryable, origin: 'tool' },
+        },
+      },
+    );
+    expect(diagnostic).toEqual({
+      status: 'error',
+      attributes: {
+        'tool.result.status': 'error',
+        'error.code': code,
+        'error.source.code': sourceCode,
+        'error.origin': 'tool',
+        'error.retryable': retryable,
+      },
+    });
+    expect(JSON.stringify(diagnostic)).not.toContain('private');
+  },
+);
+
+test('drops unsafe sourceCode values such as URLs or free text from tool diagnostics', () => {
+  const diagnostic = toolResultDiagnostics(
+    { source: 'builtin', capabilityId: 'browser_open' },
+    {
+      value: { status: 'error' },
+      artifacts: [],
+      failure: {
+        scope: 'call',
+        error: {
+          code: 'browser_open_failed',
+          sourceCode: 'https://secret.example/path',
+          message: 'private',
+          retryable: true,
+          origin: 'tool',
+        },
+      },
+    },
+  );
+  expect(diagnostic.attributes['error.source.code']).toBeUndefined();
+});

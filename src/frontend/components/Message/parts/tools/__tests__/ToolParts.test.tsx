@@ -295,6 +295,44 @@ describe('tool message detail sheets', () => {
     },
   );
 
+  it.each([
+    {
+      state: 'output-error' as const,
+      errorCode: 'browser_isolation_unavailable',
+      errorText: 'private native message',
+      expected: 'browser.result.isolationUnavailable',
+    },
+    {
+      state: 'output-error' as const,
+      errorCode: 'browser_open_failed',
+      errorText: 'private native message',
+      expected: 'chat.tool.callError',
+    },
+    {
+      state: 'output-available' as const,
+      output: {
+        status: 'error',
+        error: { code: 'browser_isolation_unavailable', message: 'private native message' },
+      },
+      expected: 'browser.result.isolationUnavailable',
+    },
+  ])(
+    'maps browser error receipts safely ($state -> $expected)',
+    async ({ state, errorCode, errorText, output, expected }) => {
+      const part = makeToolPart({
+        toolName: 'browser_open',
+        input: { url: 'https://private.example', purpose: 'private purpose' },
+        state,
+        ...(errorCode ? { errorCode } : {}),
+        ...(errorText ? { errorText } : {}),
+        ...(output ? { output } : {}),
+      });
+      await render(<MessagePartRenderer isStreaming={false} part={part} />);
+      expect(findText(`browser.open · ${expected}`)).toHaveLength(1);
+      expect(JSON.stringify(renderer?.toJSON())).not.toContain('private');
+    },
+  );
+
   it('opens generic tool details from the message status row', async () => {
     await render(
       <GenericToolPart

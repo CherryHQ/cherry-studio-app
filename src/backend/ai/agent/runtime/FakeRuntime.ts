@@ -80,6 +80,9 @@ function normalizeError(error: unknown): RuntimeError {
     const runtimeError = error as RuntimeError;
     return {
       code: runtimeError.code,
+      ...(typeof runtimeError.sourceCode === 'string'
+        ? { sourceCode: runtimeError.sourceCode }
+        : {}),
       message: runtimeError.message,
       retryable: runtimeError.retryable,
       ...(runtimeError.origin === 'provider' ||

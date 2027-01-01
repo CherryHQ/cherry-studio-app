@@ -8,11 +8,20 @@ import { isRecord, type ToolMessagePart } from '../toolPartState';
 
 function outcomeKey(part: ToolMessagePart): TextKey | undefined {
   if (readCherryMeta(part)?.settledByApp) return 'chat.tool.unfinished';
-  if (part.state === 'output-error') return 'chat.tool.callError';
+  if (part.state === 'output-error') {
+    return part.errorCode === 'browser_isolation_unavailable'
+      ? 'browser.result.isolationUnavailable'
+      : 'chat.tool.callError';
+  }
   if (part.state === 'output-denied' || part.state === 'approval-responded')
     return 'chat.tool.runDenied';
   if (part.state !== 'output-available' || !isRecord(part.output)) return;
-  if (part.output.status === 'error') return 'chat.tool.callError';
+  if (part.output.status === 'error') {
+    const errorCode = isRecord(part.output.error) ? part.output.error.code : undefined;
+    return errorCode === 'browser_isolation_unavailable'
+      ? 'browser.result.isolationUnavailable'
+      : 'chat.tool.callError';
+  }
   if (part.output.status === 'stale') return 'browser.result.stale';
   if (part.output.status === 'unavailable') return 'browser.result.unavailable';
   switch (part.output.outcome) {

@@ -478,9 +478,11 @@ function extractSingleErrorAttributes(error: unknown): TraceAttributes {
   const sourceCode =
     typeof failureSource?.code === 'string'
       ? failureSource.code
-      : resolvedName === 'ConversationImportError' && typeof wrapper.reasonCode === 'string'
-        ? wrapper.reasonCode
-        : undefined;
+      : typeof source.sourceCode === 'string'
+        ? source.sourceCode
+        : resolvedName === 'ConversationImportError' && typeof wrapper.reasonCode === 'string'
+          ? wrapper.reasonCode
+          : undefined;
   return {
     'error.type': resolvedName,
     'error.code': directCode ?? stringFailureCode ?? remoteFailureReason ?? reasonCode,
