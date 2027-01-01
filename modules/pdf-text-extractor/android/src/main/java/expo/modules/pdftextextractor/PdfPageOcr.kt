@@ -20,18 +20,36 @@ internal fun hasUsablePdfText(text: String): Boolean =
     text.any { !it.isWhitespace() && !it.isISOControl() && it != '\uFFFD' } &&
         !text.contains('\uFFFD')
 
+internal val ANDROID_SUPPORTED_OCR_SCRIPTS = listOf("Latn", "Hans", "Hant", "Jpan")
+internal val ANDROID_SUPPORTED_OCR_LANGUAGES = listOf("en", "zh-Hans", "zh-Hant", "ja")
+
+internal fun resolveOcrScript(language: String?): String? =
+    language?.takeIf { it.isNotBlank() }?.let {
+        ULocale.addLikelySubtags(ULocale.forLanguageTag(it)).script
+    }
+
 /**
- * The bundled recognizer reads Chinese and Latin only. Another script, such as Cyrillic, Greek or
- * Japanese kana, yields plausible garbage rather than an error, so those languages skip OCR.
+ * The bundled ML Kit recognizers cover Chinese, Japanese, and Latin scripts. Scripts outside
+ * ML Kit v2 (such as Cyrillic or Greek) yield plausible garbage rather than an error, so they
+ * skip on-device OCR.
  */
 internal fun isPdfOcrLanguageSupported(language: String?): Boolean =
-    language == null ||
-        ULocale.addLikelySubtags(ULocale.forLanguageTag(language)).script in setOf("Latn", "Hans", "Hant")
+    resolveOcrScript(language)?.let { it in ANDROID_SUPPORTED_OCR_SCRIPTS } ?: true
+
+internal fun androidOcrCapabilities(language: String?): Map<String, Any> = mapOf(
+    "available" to true,
+    "engine" to "mlkit-bundled",
+    "supportedScripts" to ANDROID_SUPPORTED_OCR_SCRIPTS,
+    "supportedLanguages" to ANDROID_SUPPORTED_OCR_LANGUAGES,
+    "supportsLanguage" to isPdfOcrLanguageSupported(language),
+    "supportsDocumentStructure" to false,
+    "supportsAutoLanguageDetection" to false
+)
 
 internal data class PdfPageRecognition(val text: String, val unrecognized: Boolean = false)
 
 /** One document owns the renderer and recognizer; only one bounded bitmap is alive at a time. */
-internal class PdfPageOcr(file: File) : Closeable {
+internal class PdfPageOcr(file: File, private val language: String? = null) : Closeable {
     private val renderer: PdfRenderer
     private var recognizer: ImageTextRecognizer? = null
 
@@ -72,7 +90,7 @@ internal class PdfPageOcr(file: File) : Closeable {
         try {
             checkCancelled()
             if (!hasVisibleContent(bitmap)) return PdfPageRecognition("")
-            val reader = recognizer ?: ImageTextRecognizer().also { recognizer = it }
+            val reader = recognizer ?: ImageTextRecognizer(language).also { recognizer = it }
             val text = reader.read(bitmap, checkCancelled)
             // A successful OCR call with no text may be a photograph, cover or scan noise.
             return if (hasUsablePdfText(text)) PdfPageRecognition(text)

@@ -11,14 +11,21 @@ import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import kotlin.math.ceil
 
 /** Shared bundled recognizer for PDF pages and standalone images. */
-internal class ImageTextRecognizer : Closeable {
-    private val reader = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+internal class ImageTextRecognizer(language: String? = null) : Closeable {
+    private val reader = TextRecognition.getClient(
+        if (resolveOcrScript(language) == "Jpan") {
+            JapaneseTextRecognizerOptions.Builder().build()
+        } else {
+            ChineseTextRecognizerOptions.Builder().build()
+        }
+    )
 
     fun read(bitmap: Bitmap, checkCancelled: () -> Unit): String {
         checkCancelled()
@@ -31,10 +38,14 @@ internal class ImageTextRecognizer : Closeable {
     override fun close() = reader.close()
 }
 
-internal fun recognizeImageFile(file: File, checkCancelled: () -> Unit): String {
+internal fun recognizeImageFile(
+    file: File,
+    language: String? = null,
+    checkCancelled: () -> Unit
+): String {
     val bitmap = decodeImageForOcr(file, checkCancelled)
     try {
-        return ImageTextRecognizer().use { it.read(bitmap, checkCancelled) }
+        return ImageTextRecognizer(language).use { it.read(bitmap, checkCancelled) }
     } finally {
         bitmap.recycle()
     }

@@ -742,6 +742,7 @@ export function createBackend(
 
   const getFile = deferModule((): Backend['file'] => ({
     observeFileOcr: services.fileContent.observeFileOcr,
+    getOcrCapabilities: services.fileContent.getOcrCapabilities,
     async createInternalEntry(input) {
       // Picker and MCP sources stay live until the managed copy is complete.
       pendingFileImports++;

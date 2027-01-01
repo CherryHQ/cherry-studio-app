@@ -5,7 +5,7 @@ import ImageIO
 /** Decode the first frame at a bounded size, applying camera orientation before recognition. */
 internal func recognizeImageFile(
   _ url: URL, request: PdfExtractionRequest, languages: [String]
-) throws -> String {
+) throws -> RecognizedTextResult {
   try request.checkCancellation()
   guard let source = CGImageSourceCreateWithURL(
     url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary

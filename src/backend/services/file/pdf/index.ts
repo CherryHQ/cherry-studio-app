@@ -4,6 +4,7 @@ import {
   canProcessPdf,
   extractPdfText,
   processPdf,
+  type ExtractResult,
 } from '../../../../../modules/pdf-text-extractor';
 import { FileOperationError } from '../errors';
 import { readImageText } from '../textExtraction';
@@ -84,6 +85,21 @@ export function tableFromText(text: string) {
   return rows;
 }
 
+export function selectTableRows(result: Pick<ExtractResult, 'text' | 'tables'>): string[][] {
+  for (const table of result.tables ?? []) {
+    if (
+      table.length >= 2 &&
+      table.length <= 500 &&
+      table[0]!.length >= 2 &&
+      table.every((row) => row.length === table[0]!.length) &&
+      table.some((row) => row.some((cell) => cell.trim().length > 0))
+    ) {
+      return table;
+    }
+  }
+  return tableFromText(result.text);
+}
+
 export async function recognizePage(job: PdfJob, uri: string, signal: AbortSignal, table: boolean) {
   await writePdfJob(job, uri, signal);
   const result = await readImageText(new File(uri), signal);
@@ -97,5 +113,5 @@ export async function recognizePage(job: PdfJob, uri: string, signal: AbortSigna
     throw new FileOperationError('Could not recognize a complete page locally.');
   if (result.text.length > 24000)
     throw new FileOperationError('Page exceeds recognition output budget.');
-  return { text: result.text, rows: table ? tableFromText(result.text) : null };
+  return { text: result.text, rows: table ? selectTableRows(result) : null };
 }

@@ -1,7 +1,7 @@
 import { File } from 'expo-file-system';
 
 import { createConcurrencySlots } from '@/backend/utils/concurrencySlots';
-import type { FileOcrState } from '@/shared/contracts/file';
+import type { FileOcrCapabilities, FileOcrState } from '@/shared/contracts/file';
 import { normalizeOcrEngine, type OcrEngine } from '@/shared/contracts/fileAttachment';
 import { MAX_PDF_ATTACHMENT_PAGES } from '@/shared/utils/fileAttachmentPolicy';
 import { DEFAULT_APP_LANGUAGE, type AppLanguage } from '@/shared/utils/languages';
@@ -9,6 +9,7 @@ import { DEFAULT_APP_LANGUAGE, type AppLanguage } from '@/shared/utils/languages
 import {
   extractImageText,
   extractPdfText,
+  getOcrCapabilities,
   type ExtractResult,
 } from '../../../../../modules/pdf-text-extractor';
 import { fileTextCacheFile, readFileTextCache, writeFileTextCache } from './cache';
@@ -41,6 +42,11 @@ export function getFileOcrEngine(): OcrEngine {
 /** Composition supplies the shared language resolver; recognition languages follow it. */
 export function configureFileOcrLanguage(resolve: () => AppLanguage): void {
   appLanguage = resolve;
+}
+
+/** Reports what the current device's on-device OCR engine supports for the active app language. */
+export function getFileOcrCapabilities(language: AppLanguage = appLanguage()): FileOcrCapabilities {
+  return getOcrCapabilities(language);
 }
 
 export function observeFileOcr(key: string, observer: OcrObserver): () => void {

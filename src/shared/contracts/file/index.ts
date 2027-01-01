@@ -1,4 +1,5 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
+import type { AppLanguage } from '@/shared/utils/languages';
 
 import type {
   DocumentParserMode,
@@ -58,12 +59,26 @@ export type FileOcrState =
   | { status: 'queued' }
   | { status: 'recognizing'; kind: 'pdf' | 'image'; completedPages: number; totalPages: number };
 
+export type NativeOcrEngineId = 'apple-vision' | 'mlkit-bundled' | 'unavailable';
+
+export type FileOcrCapabilities = {
+  available: boolean;
+  engine: NativeOcrEngineId;
+  supportedScripts: string[];
+  supportedLanguages: string[];
+  supportsLanguage: boolean;
+  supportsDocumentStructure: boolean;
+  supportsAutoLanguageDetection: boolean;
+};
+
 export interface FileModule {
   /**
    * Recognition of one file, keyed by its entry ID or by the running read_file call reading it.
    * Calls back immediately, then on change. Undefined when idle.
    */
   observeFileOcr(key: string, observer: (state: FileOcrState | undefined) => void): () => void;
+  /** Runtime capabilities of the device's on-device OCR engine for the active or given language. */
+  getOcrCapabilities(language?: AppLanguage): FileOcrCapabilities;
   /** Imports a transient source into managed storage, optionally cropping it first. */
   createInternalEntry(input: CreateInternalEntryInput): Promise<ResolvedFile>;
   /** Reuse a workspace file or copy an explicitly attached outside version into it. */

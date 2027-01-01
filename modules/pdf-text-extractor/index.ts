@@ -5,14 +5,77 @@ import type {
   ExtractOptions,
   ExtractResult,
   ExtractionControl,
+  NativeOcrEngineId,
+  OcrCapabilities,
   PdfTextExtractorModule,
 } from './src/PdfTextExtractor.types';
 
-export type { ExtractOptions, ExtractResult, ExtractionControl };
+export type {
+  ExtractOptions,
+  ExtractResult,
+  ExtractionControl,
+  NativeOcrEngineId,
+  OcrCapabilities,
+};
 export type { ExtractionProgress } from './src/PdfTextExtractor.types';
 
 const NativeModule: PdfTextExtractorModule | null =
   Platform.OS === 'web' ? null : requireOptionalNativeModule('PdfTextExtractor');
+
+const UNAVAILABLE_OCR_CAPABILITIES: OcrCapabilities = {
+  available: false,
+  engine: 'unavailable',
+  supportedScripts: [],
+  supportedLanguages: [],
+  supportsLanguage: false,
+  supportsDocumentStructure: false,
+  supportsAutoLanguageDetection: false,
+};
+
+function fallbackSupportsLanguage(platform: string, language?: string): boolean {
+  const tag = (language ?? '').trim().toLowerCase().replaceAll('_', '-');
+  if (!tag) return true;
+  const primary = tag.split('-')[0];
+  if (primary === 'el') return false;
+  if (platform === 'android' && (primary === 'ru' || primary === 'ja')) return false;
+  return true;
+}
+
+/** Reports what the current device/build's on-device OCR engine actually supports. */
+export function getOcrCapabilities(language?: string): OcrCapabilities {
+  if (!NativeModule) return UNAVAILABLE_OCR_CAPABILITIES;
+  if (typeof NativeModule.getOcrCapabilities === 'function') {
+    try {
+      return NativeModule.getOcrCapabilities(language ?? null);
+    } catch {
+      return UNAVAILABLE_OCR_CAPABILITIES;
+    }
+  }
+  // Older native clients predate the runtime capability probe; reflect their shipped engines.
+  if (Platform.OS === 'ios') {
+    return {
+      available: true,
+      engine: 'apple-vision',
+      supportedScripts: ['Latn', 'Hans', 'Hant', 'Jpan', 'Kore', 'Cyrl'],
+      supportedLanguages: [],
+      supportsLanguage: fallbackSupportsLanguage('ios', language),
+      supportsDocumentStructure: false,
+      supportsAutoLanguageDetection: true,
+    };
+  }
+  if (Platform.OS === 'android') {
+    return {
+      available: true,
+      engine: 'mlkit-bundled',
+      supportedScripts: ['Latn', 'Hans', 'Hant'],
+      supportedLanguages: ['en', 'zh-Hans', 'zh-Hant'],
+      supportsLanguage: fallbackSupportsLanguage('android', language),
+      supportsDocumentStructure: false,
+      supportsAutoLanguageDetection: false,
+    };
+  }
+  return UNAVAILABLE_OCR_CAPABILITIES;
+}
 
 const getNativeModule = (): PdfTextExtractorModule => {
   if (!NativeModule) {

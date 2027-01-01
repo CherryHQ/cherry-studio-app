@@ -1,11 +1,12 @@
 import { requireOptionalNativeModule } from 'expo';
 
-import { extractImageText, extractPdfText } from '../../index';
-import type { ExtractionProgress, ExtractResult } from '../PdfTextExtractor.types';
+import { extractImageText, extractPdfText, getOcrCapabilities } from '../../index';
+import type { ExtractionProgress, ExtractResult, OcrCapabilities } from '../PdfTextExtractor.types';
 
 jest.mock('expo', () => {
   const native = {
     createRequest: jest.fn(),
+    getOcrCapabilities: jest.fn(),
     cancelRequest: jest.fn(),
     extractText: jest.fn(),
     extractImageText: jest.fn(),
@@ -17,6 +18,7 @@ jest.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
 
 const native = jest.mocked(requireOptionalNativeModule).mock.results[0].value as {
   createRequest: jest.Mock;
+  getOcrCapabilities?: jest.Mock;
   cancelRequest: jest.Mock;
   extractText: jest.Mock;
   extractImageText: jest.Mock;
@@ -124,4 +126,50 @@ test('a failed native request removes its abort listener and progress subscripti
   controller.abort();
   expect(native.cancelRequest).toHaveBeenCalledTimes(cancellationCount);
   expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test('queries native OCR capabilities with explicit language or null and falls back safely', () => {
+  const capabilities: OcrCapabilities = {
+    available: true,
+    engine: 'apple-vision',
+    supportedScripts: ['Cyrl', 'Hans', 'Hant', 'Jpan', 'Latn'],
+    supportedLanguages: ['en-US', 'zh-Hans', 'ja-JP'],
+    supportsLanguage: true,
+    supportsDocumentStructure: true,
+    supportsAutoLanguageDetection: true,
+  };
+  native.getOcrCapabilities!.mockReturnValueOnce(capabilities);
+  expect(getOcrCapabilities('ja-JP')).toEqual(capabilities);
+  expect(native.getOcrCapabilities).toHaveBeenCalledWith('ja-JP');
+
+  native.getOcrCapabilities!.mockReturnValueOnce({ ...capabilities, supportsLanguage: false });
+  expect(getOcrCapabilities()).toMatchObject({ supportsLanguage: false });
+  expect(native.getOcrCapabilities).toHaveBeenLastCalledWith(null);
+
+  native.getOcrCapabilities!.mockImplementationOnce(() => {
+    throw new Error('probe failed');
+  });
+  expect(getOcrCapabilities('en-US')).toMatchObject({
+    available: false,
+    engine: 'unavailable',
+    supportsLanguage: false,
+  });
+
+  const saved = native.getOcrCapabilities;
+  try {
+    delete native.getOcrCapabilities;
+    expect(getOcrCapabilities('el-GR')).toMatchObject({
+      available: true,
+      engine: 'apple-vision',
+      supportsLanguage: false,
+      supportsDocumentStructure: false,
+    });
+    expect(getOcrCapabilities('zh-CN')).toMatchObject({
+      available: true,
+      engine: 'apple-vision',
+      supportsLanguage: true,
+    });
+  } finally {
+    native.getOcrCapabilities = saved;
+  }
 });

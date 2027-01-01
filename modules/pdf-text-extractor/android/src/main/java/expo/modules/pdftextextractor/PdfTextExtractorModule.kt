@@ -84,6 +84,9 @@ class PdfTextExtractorModule : Module() {
             requests[id] = AtomicBoolean(false)
             id
         }
+        Function("getOcrCapabilities") { language: String? ->
+            androidOcrCapabilities(language)
+        }
         Function("cancelRequest") { id: String ->
             requests.remove(id)?.set(true)
         }
@@ -139,7 +142,7 @@ class PdfTextExtractorModule : Module() {
                                     "requestId" to requestId, "completedPages" to 0,
                                     "totalPages" to 1, "phase" to "ocr"
                                 ))
-                                recognizeImageFile(file, ::checkCancelled).let {
+                                recognizeImageFile(file, options?.language, ::checkCancelled).let {
                                     if (hasUsablePdfText(it)) it else ""
                                 }
                             } else ""
@@ -242,7 +245,7 @@ class PdfTextExtractorModule : Module() {
                             } else {
                                 recognizingPage = true
                                 progress(pageIndex, "ocr")
-                                val reader = ocr ?: PdfPageOcr(file).also { ocr = it }
+                                val reader = ocr ?: PdfPageOcr(file, options?.language).also { ocr = it }
                                 val recognized = reader.read(pageIndex, ::checkCancelled)
                                 if (recognized.unrecognized) unrecognizedPages.add(pageIndex + 1)
                                 mergePdfPageText(nativeText, recognized.text)

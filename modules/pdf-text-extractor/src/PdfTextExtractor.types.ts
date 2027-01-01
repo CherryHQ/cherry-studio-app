@@ -23,6 +23,24 @@ export type ExtractionControl = {
   onProgress?: (progress: ExtractionProgress) => void;
 };
 
+export type NativeOcrEngineId = 'apple-vision' | 'mlkit-bundled' | 'unavailable';
+
+/** Runtime facts about the on-device OCR engine available on the current OS/build. */
+export type OcrCapabilities = {
+  available: boolean;
+  engine: NativeOcrEngineId;
+  /** ISO 15924 script codes supported by the on-device recognizer (e.g. Latn, Hans, Hant, Jpan). */
+  supportedScripts: string[];
+  /** BCP-47 language tags reported by the platform recognizer. */
+  supportedLanguages: string[];
+  /** Whether the queried language (or default language) is supported on-device. */
+  supportsLanguage: boolean;
+  /** Native structured document/table recognition (iOS 26+ RecognizeDocumentsRequest). */
+  supportsDocumentStructure: boolean;
+  /** Native automatic multi-language detection. */
+  supportsAutoLanguageDetection: boolean;
+};
+
 /**
  * Native text extraction result. A standalone image is one recognition page.
  */
@@ -58,6 +76,8 @@ export interface ExtractResult {
   ocrUnavailable: boolean;
   /** One-based nonblank pages whose visual content yielded no usable text. */
   unrecognizedPages: number[];
+  /** Structured tables extracted natively when the OS provides document layout analysis. */
+  tables?: string[][][];
 }
 
 /**
@@ -66,6 +86,7 @@ export interface ExtractResult {
 export interface PdfTextExtractorModule {
   /** Reserve before dispatch so cancellation cannot overtake a queued extraction. */
   createRequest(): string;
+  getOcrCapabilities?(language: string | null): OcrCapabilities;
   processPdf?(job: string, output: string, requestId: string): Promise<void>;
   cancelRequest(requestId: string): void;
   addListener(

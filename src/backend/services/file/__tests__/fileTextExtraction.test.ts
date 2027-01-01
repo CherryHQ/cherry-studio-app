@@ -3,10 +3,12 @@ import { File } from 'expo-file-system';
 import {
   extractImageText,
   extractPdfText,
+  getOcrCapabilities,
   type ExtractResult,
 } from '../../../../../modules/pdf-text-extractor';
 import {
   configureFileOcrLanguage,
+  getFileOcrCapabilities,
   linkFileOcr,
   observeFileOcr,
   readPdfText,
@@ -18,6 +20,7 @@ jest.mock('expo-file-system', () => ({ File: jest.fn() }));
 jest.mock('../../../../../modules/pdf-text-extractor', () => ({
   extractPdfText: jest.fn(),
   extractImageText: jest.fn(),
+  getOcrCapabilities: jest.fn(),
 }));
 jest.mock('../textExtraction/cache', () => ({
   fileTextCacheFile: (source: File, language: string) => ({
@@ -174,6 +177,28 @@ test('recognizes in the resolved app language and keys results by it', async () 
       expect.anything(),
     );
     expect(writeFileTextCache).toHaveBeenCalledWith({ uri: `${source.uri}.ru-RU.cache` }, result);
+  } finally {
+    configureFileOcrLanguage(() => 'en-US');
+  }
+});
+
+test('delegates device OCR capabilities using the active or explicit app language', () => {
+  const caps = {
+    available: true,
+    engine: 'mlkit-bundled' as const,
+    supportedScripts: ['Latn', 'Hans', 'Hant', 'Jpan'],
+    supportedLanguages: ['en', 'zh-Hans', 'zh-Hant', 'ja'],
+    supportsLanguage: true,
+    supportsDocumentStructure: false,
+    supportsAutoLanguageDetection: false,
+  };
+  jest.mocked(getOcrCapabilities).mockReturnValue(caps);
+  configureFileOcrLanguage(() => 'ja-JP');
+  try {
+    expect(getFileOcrCapabilities()).toEqual(caps);
+    expect(getOcrCapabilities).toHaveBeenCalledWith('ja-JP');
+    expect(getFileOcrCapabilities('ru-RU')).toEqual(caps);
+    expect(getOcrCapabilities).toHaveBeenLastCalledWith('ru-RU');
   } finally {
     configureFileOcrLanguage(() => 'en-US');
   }

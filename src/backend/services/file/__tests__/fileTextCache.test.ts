@@ -132,6 +132,22 @@ test('persists the complete extraction result across reader instances without de
   expect(fileTextCacheFile(relocated, 'zh-CN').uri).toBe(cache.uri);
 });
 
+test('persists optional native structured tables alongside extracted text', async () => {
+  source().writeSync('pdf bytes');
+  const cache = fileTextCacheFile(source(), 'zh-CN');
+  const structured: ExtractResult = {
+    ...result,
+    tables: [
+      [
+        ['Item', 'Amount'],
+        ['Tea', '18.00'],
+      ],
+    ],
+  };
+  await writeFileTextCache(cache, structured);
+  await expect(readFileTextCache(new File(cache.uri))).resolves.toEqual(structured);
+});
+
 test('invalidates a replaced source and rejects truncated cache writes', async () => {
   source().writeSync('pdf bytes');
   const original = fileTextCacheFile(source(), 'zh-CN');

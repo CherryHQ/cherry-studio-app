@@ -112,8 +112,11 @@ class PdfPageOcrTest {
         assertFalse(isSparsePdfText("word ".repeat(60)))
         assertTrue(isPdfOcrLanguageSupported("zh-TW"))
         assertTrue(isPdfOcrLanguageSupported("vi-VN"))
+        assertTrue(isPdfOcrLanguageSupported("ja-JP"))
         assertFalse(isPdfOcrLanguageSupported("ru-RU"))
-        assertFalse(isPdfOcrLanguageSupported("ja-JP"))
+        assertFalse(isPdfOcrLanguageSupported("el-GR"))
+        assertEquals(true, androidOcrCapabilities("ja-JP")["supportsLanguage"])
+        assertEquals(false, androidOcrCapabilities("ru-RU")["supportsLanguage"])
     }
 
     @Test

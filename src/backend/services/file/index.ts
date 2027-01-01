@@ -51,7 +51,7 @@ import {
   resolveFileEntry,
   rewriteInternalTextEntry,
 } from './storage';
-import { observeFileOcr } from './textExtraction';
+import { getFileOcrCapabilities, observeFileOcr } from './textExtraction';
 
 const logger = loggerService.withContext('fileContent');
 
@@ -102,6 +102,7 @@ async function resolveCreatedEntry(entry: FileEntry): Promise<ResolvedFile> {
  */
 export const fileContent = {
   observeFileOcr,
+  getOcrCapabilities: getFileOcrCapabilities,
   editImage: editFileImage,
   async prepareWorkspaceAttachment(
     input: {

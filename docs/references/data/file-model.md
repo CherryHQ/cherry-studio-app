@@ -233,9 +233,13 @@ limits, not a bound on all native allocations.
 
 The [native PDF module](../../../modules/pdf-text-extractor/README.md) reads each page's text layer
 first. Pages lacking usable text, or drawing images with fewer than 200 letters or digits of native
-text, are rendered for Apple Vision (iOS) or bundled ML Kit Chinese/Latin recognition (Android).
-Recognition follows the resolved app language and is skipped when the engine cannot read its
-script. OCR runs locally, sequentially, with at most a 2560-pixel edge and four million rendered
+text, are rendered for Apple Vision (iOS, using `RecognizeDocumentsRequest` on iOS 26+ for layout
+and structured table rows with fallback to `VNRecognizeTextRequest`) or bundled ML Kit
+Chinese/Japanese/Latin recognition (Android).
+Recognition follows the resolved app language (supplemented on iOS by Vision-supported device
+preferred languages) and is skipped when the engine cannot read its script.
+`getOcrCapabilities()` reports live on-device engine, script, language, and structured-document
+support to the OCR settings page. OCR runs locally, sequentially, with at most a 2560-pixel edge and four million rendered
 pixels per page. Text and recognized pages are joined in order with blank-line separators. Blank
 pages are accepted. Successful OCR with no usable text retains the other text and records one-based
 `unrecognizedPages`, included in the attachment report, tool metadata and a leading model-facing

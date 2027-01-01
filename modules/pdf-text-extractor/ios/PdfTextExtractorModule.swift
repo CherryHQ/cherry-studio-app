@@ -22,6 +22,9 @@ public class PdfTextExtractorModule: Module {
       self.requestsLock.unlock()
       return id
     }
+    Function("getOcrCapabilities") { (language: String?) -> [String: Any] in
+      pdfOcrCapabilities(for: language)
+    }
     Function("cancelRequest") { (id: String) in
       self.requestsLock.lock()
       let request = self.requests.removeValue(forKey: id)
@@ -84,22 +87,30 @@ public class PdfTextExtractorModule: Module {
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
         let languages = try pdfOcrLanguages(for: options?.language)
         var text = ""
+        var tables: [[[String]]] = []
         if let languages {
           self.sendEvent("onProgress", [
             "requestId": requestId, "completedPages": 0, "totalPages": 1, "phase": "ocr"
           ])
-          text = try recognizeImageFile(url, request: request, languages: languages)
+          let recognized = try recognizeImageFile(url, request: request, languages: languages)
+          text = recognized.text
+          tables = Array(recognized.tables.prefix(50))
         }
         try request.checkCancellation()
-        if !hasUsablePdfText(text) { text = "" }
+        if !hasUsablePdfText(text) {
+          text = ""
+          tables = []
+        }
         let value = text as NSString
         var end = min(value.length, maxPdfTextCharacters)
         if end > 0 && (0xD800...0xDBFF).contains(value.character(at: end - 1)) { end -= 1 }
-        return [
+        var output: [String: Any] = [
           "text": value.substring(to: end), "totalPages": 1, "extractedPages": 1,
           "isTruncated": end < value.length, "extractionError": false, "ocrError": false,
           "ocrUnavailable": languages == nil, "unrecognizedPages": text.isEmpty ? [1] : []
         ]
+        if !tables.isEmpty { output["tables"] = tables }
+        return output
       }
     }.runOnQueue(extractionQueue)
   }
@@ -121,6 +132,7 @@ public class PdfTextExtractorModule: Module {
     let totalPages = document.pageCount
     let endPage = min(max(0, min(options?.maxPages ?? defaultMaxPages, defaultMaxPages)), totalPages)
     var pages: [String] = []
+    var tables: [[[String]]] = []
     var unrecognizedPages: [Int] = []
     var characterCount = 0
     var isTruncated = endPage < totalPages
@@ -171,6 +183,9 @@ public class PdfTextExtractorModule: Module {
           try progress(pageIndex, phase: "ocr")
           let recognized = try recognizePdfPage(page, request: request, languages: languages)
           if recognized.unrecognized { unrecognizedPages.append(pageIndex + 1) }
+          if !recognized.tables.isEmpty && tables.count < 50 {
+            tables.append(contentsOf: recognized.tables.prefix(50 - tables.count))
+          }
           return mergePdfPageText(nativeText, recognized.text)
         }
         let separatorCount = pages.isEmpty ? 0 : 2
@@ -196,7 +211,7 @@ public class PdfTextExtractorModule: Module {
       }
     }
     try request.checkCancellation()
-    return [
+    var output: [String: Any] = [
       "text": pages.joined(separator: "\n\n"),
       "totalPages": totalPages,
       "extractedPages": pages.count,
@@ -206,6 +221,8 @@ public class PdfTextExtractorModule: Module {
       "ocrUnavailable": ocrUnavailable,
       "unrecognizedPages": unrecognizedPages
     ]
+    if !tables.isEmpty { output["tables"] = tables }
+    return output
   }
 
   // MARK: - 辅助方法
