@@ -1691,6 +1691,9 @@ describe('Pi API adapters', () => {
       expect(records.at(-1)?.attributes).toEqual({
         'gen_ai.request.max_tokens_field': field,
         ...(field === 'omitted' ? {} : { 'gen_ai.request.max_tokens': 1024 }),
+        ...(field === 'config.maxOutputTokens'
+          ? { 'gen_ai.request.safety_settings': 'omitted' }
+          : {}),
       });
       expect(JSON.stringify(records)).not.toContain('private');
     },
@@ -2261,6 +2264,98 @@ describe('Pi API adapters', () => {
       expect(fallbackFactory).not.toHaveBeenCalled();
       expect(result.stopReason).toBe('error');
       expect(result.diagnostics?.at(-1)?.error?.code).toBe('unsupported_value');
+    });
+
+    test('serializes built-in gemini safetySettings into top-level wire JSON and records diagnostic attribute', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT,
+        api: 'google-generative-ai',
+        sdkModule: '@earendil-works/pi-ai/api/google-generative-ai',
+        modelOverrides: { provider: 'gemini', id: 'gemini-3-8-flash-high' },
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+        bindingOverrides: {
+          providerId: 'gemini',
+          requestParameters: {
+            model: {
+              id: 'gemini::gemini-3-8-flash-high',
+              providerId: 'gemini',
+              modelId: 'gemini-3-8-flash-high',
+              name: 'Gemini 3.8 Flash High',
+              capabilities: [],
+              isEnabled: true,
+              isHidden: false,
+              supportsStreaming: true,
+            },
+            providerId: 'gemini',
+            profile: { disabled: true },
+            selection: 'default',
+          },
+        },
+      });
+      expect(body?.safetySettings).toEqual([
+        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+        { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' },
+      ]);
+      expect(traceAttributes['gen_ai.request.safety_settings']).toBe('block_none');
+    });
+
+    test('omits safetySettings on non-built-in google-generative-ai provider and records omitted diagnostic attribute', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT,
+        api: 'google-generative-ai',
+        sdkModule: '@earendil-works/pi-ai/api/google-generative-ai',
+        modelOverrides: { provider: 'custom-relay', id: 'gemini-3-8-flash-high' },
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+        bindingOverrides: {
+          providerId: 'custom-relay',
+          requestParameters: {
+            model: {
+              id: 'custom-relay::gemini-3-8-flash-high',
+              providerId: 'custom-relay',
+              modelId: 'gemini-3-8-flash-high',
+              name: 'Gemini 3.8 Flash High',
+              capabilities: [],
+              isEnabled: true,
+              isHidden: false,
+              supportsStreaming: true,
+            },
+            providerId: 'custom-relay',
+            profile: { disabled: true },
+            selection: 'default',
+          },
+        },
+      });
+      expect(body).not.toHaveProperty('safetySettings');
+      expect(traceAttributes['gen_ai.request.safety_settings']).toBe('omitted');
+    });
+
+    test('does not emit safetySettings or diagnostic attribute on openai-completions', async () => {
+      const { body, traceAttributes } = await captureWireRequest({
+        endpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        api: 'openai-completions',
+        sdkModule: '@earendil-works/pi-ai/api/openai-completions',
+        outputLimits: {
+          configuredContextWindow: undefined,
+          configuredMaxOutputTokens: undefined,
+          maxOutputTokensSource: 'unknown',
+          isOpenRouter: false,
+        },
+      });
+      expect(body).not.toHaveProperty('safetySettings');
+      expect(traceAttributes).not.toHaveProperty('gen_ai.request.safety_settings');
     });
   });
 });

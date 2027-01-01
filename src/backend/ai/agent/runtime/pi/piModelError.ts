@@ -1,9 +1,16 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 
 import { normalizeAiError, normalizeAiErrorSource } from '@/backend/utils/normalizeAiError';
+import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
 
 import type { RuntimeError } from '../types';
 import { isPiNonStreamingError } from './piNonStreamingFetch';
+
+function applyContentFilterRetryPolicy(error: RuntimeError): RuntimeError {
+  return error.retryable && classifyAiFailureReason(error) === 'content_filter'
+    ? { ...error, retryable: false }
+    : error;
+}
 
 function piErrorSource(message: AssistantMessage, preferDiagnosticMessage = false) {
   if (message.stopReason !== 'error') return undefined;
@@ -39,7 +46,7 @@ function piErrorSource(message: AssistantMessage, preferDiagnosticMessage = fals
 /** Recovery can only use the direct attempt. Wrapped diagnostics are for reporting. */
 export function readPiAttemptError(message: AssistantMessage) {
   const source = piErrorSource(message);
-  return source && normalizeAiErrorSource(source);
+  return source && applyContentFilterRetryPolicy(normalizeAiErrorSource(source));
 }
 
 export function readPiTerminalError(
@@ -48,6 +55,9 @@ export function readPiTerminalError(
 ): RuntimeError | undefined {
   const source = piErrorSource(message, preferDiagnosticMessage);
   return (
-    source && normalizeAiError(source, [], { providerId: message.provider, modelId: message.model })
+    source &&
+    applyContentFilterRetryPolicy(
+      normalizeAiError(source, [], { providerId: message.provider, modelId: message.model }),
+    )
   );
 }

@@ -12,6 +12,7 @@ import {
 
 const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, TextKey>>> = {
   auth: 'chat.errorPart.message.auth',
+  content_filter: 'chat.errorPart.message.contentFilter',
   context_length: 'chat.errorPart.message.contextLength',
   model_not_found: 'chat.errorPart.message.modelNotFound',
   payload_too_large: 'chat.errorPart.message.payloadTooLarge',

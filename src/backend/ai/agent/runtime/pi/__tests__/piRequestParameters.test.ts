@@ -12,7 +12,11 @@ import type { Model } from '@/shared/data/types/model';
 
 import type { SupportedPiApi } from '../piApiAdapters';
 import { applyPiRequestCompatibility } from '../piContextCompatibility';
-import { applyPiRequestParameters, type PiRequestParameters } from '../piRequestParameters';
+import {
+  applyPiRequestParameters,
+  GEMINI_DEFAULT_SAFETY_SETTINGS,
+  type PiRequestParameters,
+} from '../piRequestParameters';
 
 const model: Model = {
   id: 'provider::model',
@@ -789,5 +793,67 @@ describe('Pi registry request parameters', () => {
     expect(applyPiRequestParameters(payload, 'openai-completions', parameters, 4096, 0.7)).toEqual({
       max_tokens: 4096,
     });
+  });
+
+  test.each(['gemini', 'google'])(
+    'injects default BLOCK_NONE safetySettings for built-in %s on google-generative-ai even without initial config or sampling',
+    (providerId) => {
+      const gemini3 = { ...model, providerId: 'custom-copy', modelId: 'gemini-3-flash-preview' };
+      const payload = {};
+      const result = apply('google-generative-ai', { disabled: true }, 'default', payload, {
+        model: gemini3,
+        providerId,
+      });
+
+      expect(result).toEqual({
+        config: {
+          safetySettings: GEMINI_DEFAULT_SAFETY_SETTINGS,
+        },
+      });
+      const safetySettings = (result.config as Record<string, unknown>).safetySettings as {
+        category: string;
+        threshold: string;
+      }[];
+      expect(safetySettings).toHaveLength(5);
+      expect(safetySettings).not.toBe(GEMINI_DEFAULT_SAFETY_SETTINGS);
+      expect(safetySettings[0]).not.toBe(GEMINI_DEFAULT_SAFETY_SETTINGS[0]);
+      safetySettings[0].threshold = 'BLOCK_LOW_AND_ABOVE';
+      expect(GEMINI_DEFAULT_SAFETY_SETTINGS[0].threshold).toBe('BLOCK_NONE');
+      expect(payload).toEqual({});
+    },
+  );
+
+  test.each([
+    ['explicit empty array', []],
+    [
+      'custom threshold',
+      [{ category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_MEDIUM_AND_ABOVE' }],
+    ],
+  ])('preserves existing config.safetySettings (%s) for built-in gemini', (_label, existing) => {
+    const payload = { config: { safetySettings: existing } };
+    const result = apply('google-generative-ai', { disabled: true }, 'default', payload, {
+      model: { ...model, modelId: 'gemini-3-pro' },
+      providerId: 'gemini',
+    });
+    expect((result.config as Record<string, unknown>).safetySettings).toEqual(existing);
+  });
+
+  test.each([
+    ['google-vertex', 'gemini'],
+    ['google-vertex', 'vertexai'],
+    ['google-generative-ai', 'custom-relay'],
+    ['openai-completions', 'gemini'],
+    ['openai-responses', 'gemini'],
+    ['anthropic-messages', 'gemini'],
+  ] as const)('does not inject safetySettings for %s with providerId %s', (api, providerId) => {
+    const result = apply(
+      api,
+      { disabled: true },
+      'default',
+      {},
+      { model: { ...model, modelId: 'gemini-3-pro' }, providerId },
+    );
+    expect(result).not.toHaveProperty('config.safetySettings');
+    expect(result).not.toHaveProperty('safetySettings');
   });
 });

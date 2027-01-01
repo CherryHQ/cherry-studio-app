@@ -7125,6 +7125,45 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     },
   );
 
+  test('omits error.retry_scope on ai.turn_state for non-retryable content_filter failures', async () => {
+    const { traces, records } = createTraceRecorder();
+    const state = fixture({ traces });
+    const first = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      state.emit({
+        ...first,
+        status: 'failed',
+        error: {
+          code: 'provider_error',
+          message: 'Provider stopped with: SAFETY',
+          retryable: false,
+          origin: 'provider',
+          context: { finishReason: 'SAFETY' },
+        },
+      });
+      await state.host.close();
+      const terminal = records.filter(
+        (record) =>
+          record.name === 'ai.turn_state' &&
+          record.revision === 2 &&
+          record.context.turnId === first.identity.turnId &&
+          record.attributes['agent.turn.status'] === 'failed',
+      );
+      expect(terminal).toHaveLength(1);
+      expect(terminal[0]?.attributes).toMatchObject({
+        'agent.turn.status': 'failed',
+        'error.code': 'EXECUTION_FAILED',
+        'error.source.code': 'provider_error',
+        'error.product_reason': 'content_filter',
+        'error.retryable': false,
+      });
+      expect(terminal[0]?.attributes).not.toHaveProperty('error.retry_scope');
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('reserves the full input and assistant identity before native execution starts', async () => {
     const state = fixture();
     await state.host.initialize();

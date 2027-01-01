@@ -1336,7 +1336,7 @@ describe('Pi turn projection', () => {
     });
 
     expect(toAgentErrorView(turn.error!)).toMatchObject({
-      retryable: true,
+      retryable: category !== 'content_filter',
       failure: {
         reasonCode: category,
         context: { finishReason: raw ?? 'error' },
@@ -2456,7 +2456,7 @@ describe('terminal provider reason parity', () => {
       expect(view).toMatchObject({
         code: 'EXECUTION_FAILED',
         message: terminal.errorMessage,
-        retryable: true,
+        retryable: scenario.reason !== 'content_filter',
         failure: {
           version: 1,
           source: {

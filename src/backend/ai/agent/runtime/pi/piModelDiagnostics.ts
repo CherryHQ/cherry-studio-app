@@ -127,6 +127,21 @@ export function piModelRequestAttributes(
   }
 }
 
+function summarizeGoogleSafetySettings(
+  config: Record<string, unknown> | undefined,
+): 'block_none' | 'custom' | 'omitted' {
+  const settings = config?.safetySettings;
+  if (!Array.isArray(settings) || settings.length === 0) return 'omitted';
+  const allBlockNone = settings.every(
+    (entry) =>
+      entry !== null &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      (entry as Record<string, unknown>).threshold === 'BLOCK_NONE',
+  );
+  return allBlockNone ? 'block_none' : 'custom';
+}
+
 /** Project bounded protocol facts after application payload transforms. */
 export function piModelPayloadAttributes(
   payload: unknown,
@@ -166,6 +181,9 @@ export function piModelPayloadAttributes(
         'gen_ai.request.reasoning.effort',
         body.reasoning_effort,
       ),
+    }),
+    ...((api === 'google-generative-ai' || api === 'google-vertex') && {
+      'gen_ai.request.safety_settings': summarizeGoogleSafetySettings(config),
     }),
     ...(isResponses
       ? summarizeResponsesRequestParameters(body)
